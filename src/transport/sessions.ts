@@ -70,8 +70,8 @@ export interface SessionOptions {
    *
    * It does not make sessions portable — an `McpServer` cannot move — but it
    * turns a misrouted request from an unexplained 404 into one that names the
-   * instance that should have received it. See {@link SessionDirectory} and the
-   * README's deployment notes.
+   * instance that should have received it. See {@link SessionDirectory} and
+   * `_agents/docs/sessions.md`.
    */
   directory?: SessionDirectory;
   /**

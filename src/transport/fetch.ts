@@ -31,8 +31,8 @@ export interface FetchHandlerOptions extends CreateMcpServerOptions {
    * Derive per-request GraphQL context from the incoming `Request` (e.g. read an
    * auth header). Takes precedence over the `context` option.
    *
-   * With `sessions` enabled this runs only on the request that creates the
-   * session and is then reused for its lifetime — see the same note on
+   * With `sessions` enabled every call is given the request that created the
+   * session, for its lifetime — see the same note on
    * {@link HttpHandlerOptions.contextFromRequest}.
    */
   contextFromRequest?: (request: Request) => unknown | Promise<unknown>;

@@ -165,8 +165,8 @@ export type SelectionDepth =
  * `{ byType }` deciding per named input type.
  *
  * A callback fits a generated CRUD surface, where reads never legitimately take an explicit null and writes use one
- * to clear a column. A per-kind callback can render one input type two ways across the tool listing, so see the
- * README before flattening every tool's `$defs` into a single downstream namespace. `{ byType }` gives one named
+ * to clear a column. A per-kind callback can render one input type two ways across the tool listing, so see
+ * `_agents/docs/input-size.md` before flattening every tool's `$defs` into a single downstream namespace. `{ byType }` gives one named
  * type one rendered body, so it stays safe under a flattened `$defs` and carries into `operations`, where the field
  * callback cannot.
  *

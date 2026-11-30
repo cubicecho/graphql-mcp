@@ -35,9 +35,9 @@ export interface HttpHandlerOptions extends CreateMcpServerOptions {
    * header). Takes precedence over the `context` option for HTTP calls and lets
    * you key context off the real request rather than the MCP `extra`.
    *
-   * With `sessions` enabled this runs on the request that *creates* the session,
-   * and the resulting context is reused for that session's lifetime — the
-   * server outlives the request it was built from. Keep per-call authorization
+   * With `sessions` enabled every call in a session is given the request that
+   * *created* it, for that session's lifetime — the server outlives the request
+   * it was built from. Keep per-call authorization
    * on the `context` factory (which sees each call's `extra`) rather than here
    * if it has to be re-checked on every tool call.
    */
@@ -65,8 +65,8 @@ export interface HttpHandlerOptions extends CreateMcpServerOptions {
   /**
    * Refuses a request body larger than this many bytes with a `413`, before anything is parsed. When set, the handler
    * reads and parses a `POST` body itself and an unparseable one is a `400`; a body already on `req.body` was parsed
-   * upstream and is used as it is, so cap it there. Unset, the transport reads the body, which SDK 1.25 and later do
-   * with no cap at all.
+   * upstream and is used as it is, so cap it there. Unset, the transport reads the body, with no cap at all
+   * under some SDK releases.
    */
   maxBodyBytes?: number;
   /**
