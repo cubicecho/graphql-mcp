@@ -1,3 +1,5 @@
 node_modules/
 dist/
 coverage/
+/llms.txt
+/_agents/docs/exports/
