@@ -1,3 +1,10 @@
+# [3.2.0](https://github.com/cubicecho/graphql-mcp/compare/v3.1.0...v3.2.0) (2026-11-30)
+
+
+### Features
+
+* ship agent docs in the package ([83b9e72](https://github.com/cubicecho/graphql-mcp/commit/83b9e7208db3cfee05552307e2f0ada876106187))
+
 # [3.1.0](https://github.com/cubicecho/graphql-mcp/compare/v3.0.0...v3.1.0) (2026-11-11)
 
 
