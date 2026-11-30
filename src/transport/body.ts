@@ -1,6 +1,6 @@
 /**
  * Reads a JSON request body under a byte cap, for the handlers' `maxBodyBytes`. The SDK's transports read the body
- * themselves with no cap (1.25 and later) or a fixed 4 MB one (earlier), so a host serving MCP beside a bare
+ * themselves with no cap or a fixed 4 MB one, depending on its release, so a host serving MCP beside a bare
  * `node:http` server had nothing to set. A refusal is spelled as the SDK spells its own transport errors, a JSON-RPC
  * error with a null id, so a client sees one shape whichever layer refused it.
  */

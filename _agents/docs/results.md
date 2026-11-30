@@ -1,0 +1,87 @@
+# What a tool returns
+
+The JSON envelope every generated tool answers with, how errors and truncation read in it, and which results are plain text instead.
+
+## The envelope
+
+A generated or operation tool returns one text block of JSON:
+
+```json
+{
+  "data": { "todos": [{ "id": "1", "__typename": "Todo" }] },
+  "errors": [{ "message": "…", "path": ["todos", 1, "owner"] }],
+  "note": "Partial result: some fields failed and are null in `data`; …"
+}
+```
+
+- `isError` is set only when there are errors and no root field came back non-null. Otherwise the result is partial, and carries a `note`.
+- Errors keep `message`, `path` and a non-empty `extensions`. `locations` are dropped, because they point into a query the agent never wrote.
+- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`.
+
+Read it in a client:
+
+```ts
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+
+export async function callTool(client: Client, name: string, args: Record<string, unknown>) {
+  const result = await client.callTool({ name, arguments: args });
+  const [block] = result.content as { type: string; text: string }[];
+  return { failed: result.isError === true, ...JSON.parse(block?.text ?? '{}') };
+}
+```
+
+## Error codes
+
+| `extensions.code` | Exported as | Means | The agent should |
+| --- | --- | --- | --- |
+| `BAD_INPUT` | `BAD_INPUT` | The arguments failed the input schema, or a `mapArgs` mapper threw | Fix the arguments and retry |
+| `BAD_TOOL_CONFIG` | `BAD_TOOL_CONFIG` | A `mapArgs` mapper returned a variable the operation does not declare | Stop. Retrying cannot help |
+
+Each rejected argument is its own error, naming its path:
+
+```json
+{
+  "errors": [
+    { "message": "Invalid input: expected number, received string at `limit`", "extensions": { "code": "BAD_INPUT" } },
+    { "message": "Invalid option: expected one of \"LOW\"|\"HIGH\" at `filter.priority`", "extensions": { "code": "BAD_INPUT" } }
+  ]
+}
+```
+
+Every other code comes from your GraphQL server unchanged.
+
+## Truncation
+
+A result is limited to `maxChars` (default 50,000):
+
+```ts
+import { createMcpServer } from '@cubicecho/graphql-mcp';
+import { schema } from './schema.js';
+
+export const server = createMcpServer({ schema, maxChars: 20_000 });
+```
+
+Whole array elements are dropped, evenly across every list, so the body stays valid JSON and `errors` and `note` survive. A `truncated` record says what went and names the field's paging arguments, when it has any:
+
+```json
+{
+  "data": { "todos": [{ "id": "1" }] },
+  "truncated": {
+    "droppedItems": 419,
+    "totalItems": 420,
+    "advice": "narrow the query or request fewer fields. This field paginates: pass `first` to cap the page size, then `after` to continue from where this page ended."
+  }
+}
+```
+
+Paging arguments are recognised by name, in any casing: `first`/`after`, `last`/`before`, `limit` with `offset`, `cursor` or `skip`, `take`/`skip`, `page` with `pageSize` or `perPage`, and `count`/`offset`. When nothing can be dropped, such as one huge string, `data` is left out and `truncated.dataOmitted` is `true`. The record itself may exceed a very small `maxChars`.
+
+## Results that are not the envelope
+
+- The meta tools `introspect`, `search` and `validate` answer in prose, and `execute` refuses a document in prose. A document that runs is answered with the envelope.
+- A [custom tool](custom-tools.md) returns whatever its handler returns, with no size limit. Use `toCallToolResult` for the envelope.
+- A `context` factory, `contextFromRequest` or custom handler that throws inside a call is answered by the SDK with the bare message and `isError`.
+- Tools added with `registerGraphqlTools` or in `decorateServer` have no argument guard, so bad arguments are the SDK's `-32602` text.
+- A call to a tool that is not registered is the SDK's `Tool … not found`.
+
+`descriptor.outputSchema` describes `data` for code that reads descriptors. It is not registered with the SDK, because a partial result would not match it.
