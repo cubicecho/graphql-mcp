@@ -52,3 +52,20 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # llms.txt is generated at pack time and not committed. Writing it here fails
+      # on a bad page or export, and gives the check an index whose links it
+      # follows. One leg is enough, because neither peer major changes the docs.
+      - name: Agent docs
+        if: matrix.zod == '^4.0' && matrix.graphql == '^16'
+        run: |
+          npx agent-docs llms
+          npx agent-docs check
+
+      # `--ignore-scripts` because the steps above already wrote dist and llms.txt.
+      - name: The package ships the agent docs
+        if: matrix.zod == '^4.0' && matrix.graphql == '^16'
+        run: |
+          npm pack --dry-run --ignore-scripts 2>&1 | tee pack.log
+          grep -q ' llms.txt$' pack.log
+          grep -q ' _agents/docs/01-install.md$' pack.log
