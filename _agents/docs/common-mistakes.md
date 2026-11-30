@@ -285,7 +285,7 @@ The session table is the memory of one process. A request on another instance is
 
 ## Serving bare node:http without maxBodyBytes or a catch
 
-The body has no size limit, and a hook that throws is an unhandled rejection, which ends the process. See [transports](transports.md#node).
+The body has no size limit under some SDK releases, and a hook that throws is an unhandled rejection, which ends the process. See [transports](transports.md#node).
 
 ## Parsing every result as JSON
 

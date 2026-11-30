@@ -24,7 +24,7 @@ http
   .listen(4000);
 ```
 
-Set `maxBodyBytes` wherever no body parser runs: from SDK 1.25 the transport reads the body with no limit. A larger body is answered `413`, and one that is not JSON `400`, as JSON-RPC errors. A body already on `req.body` is used as it is, so cap that one in its parser.
+Set `maxBodyBytes` wherever no body parser runs: unset, the SDK's transport reads the body, with a 4 MB limit or none, depending on its release. A larger body is answered `413`, and one that is not JSON `400`, as JSON-RPC errors. A body already on `req.body` is used as it is, so cap that one in its parser.
 
 ## Handle a rejection
 
