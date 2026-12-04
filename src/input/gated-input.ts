@@ -11,7 +11,7 @@
  * listing would convert every tool's schema again.
  */
 
-import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server';
+import type { StandardSchemaWithJSON } from '@cubicecho/mcp-host';
 import type { AnyZodType } from '../core/zod-compat.ts';
 
 /** A tool input schema that describes like Zod and passes every value on, as sent, for the callback to check. */

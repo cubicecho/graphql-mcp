@@ -48,7 +48,6 @@
   },
   "peerDependencies": {
     "@cubicecho/mcp-host": "^1.0.0",
-    "@modelcontextprotocol/server": "^2.4.0",
     "graphql": ">=16 <18",
     "zod": "^4.2.0"
   },
@@ -61,7 +60,6 @@
     "@cubicecho/mcp-host": "^1.0.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/node": "^2.1.2",
-    "@modelcontextprotocol/server": "^2.4.0",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^10.0.1",

@@ -15,11 +15,11 @@ the operations yourself, or offer tools that explore a schema too large to list.
 ## Install
 
 ```sh
-npm install @cubicecho/graphql-mcp @cubicecho/mcp-host @modelcontextprotocol/server graphql zod
+npm install @cubicecho/graphql-mcp @cubicecho/mcp-host graphql zod
 ```
 
-Node 22 or later, ESM only. All but the first are peer dependencies: `@cubicecho/mcp-host` 1,
-`@modelcontextprotocol/server` 2.4 or later, `graphql` 16 or 17, and `zod` 4.2 or later. It serves 2026-07-28
+Node 22 or later, ESM only. All but the first are peer dependencies: `@cubicecho/mcp-host` 1, which brings the MCP SDK,
+`graphql` 16 or 17, and `zod` 4.2 or later. It serves 2026-07-28
 clients and 2025-era clients from the same handler. Upgrading from 3.x: see [MIGRATING-4.md](https://github.com/cubicecho/graphql-mcp/blob/main/MIGRATING-4.md).
 
 ## Quick start

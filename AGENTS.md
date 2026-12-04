@@ -54,9 +54,9 @@ How a change passes locally and fails there is in [`_agents/conventions.md`](_ag
 - Tests use Node's built-in runner, with **no test framework dependency**.
 - [Biome](https://biomejs.dev/). Every `if`/loop body is a braced block (`useBlockStatements`), and a logic
   check is negated with `=== false`, not `!` (`no-negation.grit`; `!` stays for null guards).
-- `@graphql-tools/schema` is the only runtime dependency. `@cubicecho/mcp-host` (`^1`),
-  `@modelcontextprotocol/server` (`^2.4`), `graphql` (`>=16 <18`) and `zod` (`^4.2`) are **peer deps**. Reach the
-  SDK through `@cubicecho/mcp-host`, and never through a private field. Express is not a dependency.
+- `@graphql-tools/schema` is the only runtime dependency. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
+  and `zod` (`^4.2`) are **peer deps**. Reach the SDK through `@cubicecho/mcp-host`, and never through a private
+  field. Express is not a dependency.
 
 ## Layout
 

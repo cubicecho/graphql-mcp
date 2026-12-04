@@ -7,16 +7,16 @@ clients statelessly, from the same route. Tool generation, results and the optio
 
 ```sh
 npm uninstall @modelcontextprotocol/sdk
-npm install @cubicecho/mcp-host @modelcontextprotocol/server zod@^4.2
+npm install @cubicecho/mcp-host zod@^4.2
 ```
 
 | 3.x peer | 4.0 peer |
 | --- | --- |
-| `@modelcontextprotocol/sdk` `>=1.12` | `@cubicecho/mcp-host` `^1` and `@modelcontextprotocol/server` `^2.4` |
+| `@modelcontextprotocol/sdk` `>=1.12` | `@cubicecho/mcp-host` `^1` |
 | `zod` `^3.25 \|\| ^4.0` | `zod` `^4.2` |
 | `graphql` `>=16 <18` | unchanged |
 
-`@cubicecho/mcp-host` brings `@modelcontextprotocol/node` and `@modelcontextprotocol/client` as its own peers.
+`@cubicecho/mcp-host` brings the SDK (`@modelcontextprotocol/server`, `node` and `client`) as its own peers.
 Import SDK types such as `McpServer` and `CallToolResult` from `@cubicecho/mcp-host`.
 
 ## Removed
