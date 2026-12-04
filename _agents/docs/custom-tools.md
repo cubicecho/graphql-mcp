@@ -28,8 +28,8 @@ export const server = createMcpServer({
 
 - The name is the final tool name, in whatever case generated tools use.
 - `inputSchema` is a record of Zod schemas. Unknown keys are dropped, unlike on a generated tool.
-- Without `inputSchema` the SDK calls `handler` with its `extra` as the **first** argument. Pass `inputSchema: {}` to keep `(args, extra)`.
-- A handler gets no GraphQL context. Read `extra.requestInfo?.headers`, or close over what it needs.
+- The handler is always called as `(args, extra)`, `args` being `{}` for a tool without `inputSchema`. `extra` is the SDK's per-request context (`ServerContext`): `extra.http?.authInfo`, `extra.mcpReq.signal`, `extra.mcpReq._meta`.
+- A handler gets no GraphQL context. Close over what it needs, or read `extra.http?.authInfo`.
 - Bad arguments are answered with the `BAD_INPUT` envelope before the handler runs. The handler's own result is sent as it is, with no size limit.
 
 To run GraphQL and answer like the generated tools, use their helpers:

@@ -12,12 +12,15 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
 ## Dependencies
 
 - **Dependencies:** `@graphql-tools/schema` (schema merging for the `extend`
-  option) is the only runtime dependency. `@modelcontextprotocol/sdk`
-  (`>=1.12`), `graphql` (`>=16 <18`) and `zod` (`^3.25 || ^4.0`) are **peer deps** —
-  zod because the SDK validates against the caller's copy, and a second one in
-  our own tree makes `instanceof` checks fail across the boundary. Express is *not* a dependency — the HTTP handler
-  is framework-agnostic. `createFetchHandler` needs SDK ≥ 1.25 and loads that
-  transport lazily so the floor stays at 1.12 for everyone else.
+  option) is the only runtime dependency. `@cubicecho/mcp-host` (`^1`),
+  `@modelcontextprotocol/server` (`^2.4`, for one type), `graphql` (`>=16 <18`)
+  and `zod` (`^4.2`) are **peer deps** — zod because the SDK renders the
+  caller's schemas through `~standard.jsonSchema`, which zod has from 4.2, and a
+  second copy in our own tree makes `instanceof` checks fail across the
+  boundary. The SDK itself comes through `@cubicecho/mcp-host`, which owns
+  serving, both protocol eras and extensions; import from it rather than from
+  `@modelcontextprotocol/*`, and ask it to re-export what is missing. Express
+  is *not* a dependency — the HTTP handler is framework-agnostic.
 - **Guiding constraint:** avoid adding libraries unless writing it ourselves
   isn't worth the effort (e.g. the GraphQL→Zod mapping is hand-written). The
   `scalars` option is a plain `Record<string, AnyZodType>` for the same reason —
@@ -110,15 +113,15 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   fragments first, so a root-level spread can't hide a denied field. Without
   that check a raw document would be a way around the allow-list; keep the two
   surfaces in sync when either changes.
-- **Stay zod-version-agnostic (`zod-compat.ts`).** The peer range spans v3 and
-  v4, whose type surfaces differ: v4's `ZodTypeAny` resolves to the core
-  `$ZodType` (no `.parse`, no `.describe`) and its `ZodRawShape` is `Readonly`,
-  so shapes built by assignment are rejected. Import `AnyZodType` and `ZodShape`
-  from `./zod-compat.ts` instead of either name from `zod`. In tests, assert on
-  an issue's `code` and `keys` rather than its message text, and search the
-  whole rendered JSON Schema rather than `properties` — v4 hoists shared object
-  schemas into `definitions` and leaves a `$ref` behind. CI runs the whole gate
-  against both majors.
+- **Name zod types through `zod-compat.ts`.** The peer range is zod 4 alone now,
+  but `ZodTypeAny` resolves to the core `$ZodType` (no `.parse`, no
+  `.describe`) and `ZodRawShape` is `Readonly`, so shapes built by assignment
+  are rejected. Import `AnyZodType` and `ZodShape` from `./zod-compat.ts`
+  instead of either name from `zod`. In tests, assert on an issue's `code` and
+  `keys` rather than its message text, and search the whole rendered JSON
+  Schema rather than `properties` — v4 hoists shared object schemas into
+  `$defs` and leaves a `$ref` behind. Render what a client sees with
+  `listedInputSchema` (`input/gated-input.ts`), the SDK's own target.
 - **`meta.ts` imports `CustomTool` type-only.** `server.ts` imports `meta.ts` at
   runtime, so the reverse import must stay erasable to avoid a cycle.
 - **One seam for execution: `GraphqlExecutor`.** A tool builds a
@@ -276,20 +279,13 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   that keeps `nullBranches` off per-argument. Being type-keyed rather than
   field-keyed is also why it carries into `buildOperationTools` whole, where the
   `nullBranches` callback cannot go.
-- **`connectServer(server, transport)` is how a server should be connected.**
-  `params.arguments` is optional in the MCP schema, and a tool whose arguments
-  are all optional gives a client nothing to put there — but the SDK hands that
-  `undefined` straight to the input schema, which rejects it before the handler
-  runs, and the tool is uncallable. The fix cannot live in the schema: the SDK
-  renders `tools/list` from the same value it validates against, and anything
-  that parses `undefined` stops being recognised as an object schema (the tool
-  is then advertised as taking no arguments at all). So `connectServer` wraps
-  `transport.onmessage` after `connect` and defaults a missing `arguments` to
-  `{}`. The same applies to `prompts/get` for a prompt registered with an empty
-  argument schema, so `OPTIONAL_ARGUMENTS` lists both methods — add to that set
-  rather than adding a second wrapper. `createHttpHandler` and
-  `createFetchHandler` use it; a caller wiring up its own transport (stdio)
-  should too.
+- **No `connectServer`, and no private SDK fields.** 3.x rewrote
+  `transport.onmessage` to fill in a missing `arguments`, wrapped the SDK's
+  private handler table to share `tools/list` and to check arguments, and
+  patched `sendToolListChanged`. SDK 2 accepts a call with no `arguments`
+  (it hands the schema `{}`), and the other two moved onto public interfaces
+  (see the gated input below). Keep it that way: reach the SDK through
+  `@cubicecho/mcp-host` and its public methods only.
 - **Tools pass arguments as GraphQL variables**, never inlined into the query
   string — the executor's variable layer handles coercion/escaping.
 - **`mapArgs` turned `argNames` from a pluck list into a check list**
@@ -354,79 +350,44 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   instead of hand-rolling `isError` and reintroducing the bugs they fix.
 - **Pure vs. bound.** `buildTools` produces pure `ToolDescriptor`s (no SDK, no
   executor). `server.ts` binds them to an executor + `McpServer`. Keep that split.
-- **Stateless HTTP needs a fresh server per request.** An `McpServer` owns a
-  single transport, so the handlers mint a new server+transport per request
-  (descriptors are built once and reused). Don't share one server across
-  concurrent requests. Stateful mode (`sessions`) is the deliberate exception:
-  one server per *session* is what makes server-initiated messages possible at
-  all, and the price is state that has to be bounded — hence `SessionStore`'s
-  idle timeout and LRU cap. It sweeps on lookup rather than on a timer, because
-  a timer would need `unref`ing and would add a lifecycle callers must own.
-- **The tool listing is rendered once per factory and tool set (`handlers.ts`).** The SDK
-  converts each tool's Zod schema to JSON Schema *inside* its `tools/list`
-  handler, not at registration — so a stateless server repeats that conversion on
-  every request, and it is the bulk of the request: on a 50-tool CRUD schema,
-  20-29 ms per listing against 0.3 ms to mint the server. Its handler reads
-  neither the request nor `extra`, and every server a factory mints with the same
-  selection registers the same tools, so `shareToolListing` renders the first one
-  and reuses it (0.5-0.8 ms). It *wraps* the SDK's handler rather than reimplementing it, so the bytes
-  stay the SDK's; if the handler can't be found, nothing is cached and every
-  listing renders as before. Any change to a tool set — `registerTool` on a live
-  server, or `enable`/`disable`/`update`/`remove`, all of which call
-  `sendToolListChanged` — retires the cache permanently, because from then on two
-  servers can disagree about what they expose. `registerGeneratedTool` hoists its
-  `z.object(shape).strict()` for the same reason (a `WeakMap` on the shape).
+- **A fresh server per request, and nothing expensive in it.** The SDK's
+  `createMcpHandler` (behind `@cubicecho/mcp-host`) builds a server per HTTP
+  request on both protocol eras; there are no sessions, as the 2026-07-28
+  protocol has none. So `prepareServer` builds the schema projection, the
+  descriptors and the executor once, and `populate` only registers.
+- **Arguments are checked in the callback, behind a gated input**
+  (`input/gated-input.ts`, `checkArguments` in `handlers.ts`). The SDK
+  validates arguments before the callback and answers a failure as bare text,
+  the one body that would not parse, and it renders every tool's JSON Schema
+  afresh on each `tools/list`. So each tool is registered with a Standard
+  Schema that lists its Zod schema (rendered once per schema and target, in a
+  `WeakMap`, shared by every server) and passes every value through, and the
+  callback parses with the Zod schema, answering `BAD_INPUT` per issue. On a
+  150-tool schema an in-process `tools/list`, server build included, measured
+  8.7 ms against 36 ms with plain Zod schemas. Generated tools are strict
+  (`z.object(shape).strict()`); custom tools are not, as SDK 1 accepted unknown
+  keys on a raw shape.
 - **A per-caller tool set is a selection on one factory, not a factory per caller**
-  (`toolsFor`, `ToolSelection`). Two hosts hand-rolled their HTTP handler for it:
-  one picked between two factories per caller, the other filtered `tools/list`
-  and `tools/call` on the *transport*, because the shared listing would
-  otherwise hand one caller's narrowed list to the next. The selection is by
-  final tool name, since field rules cannot reach operation, meta or custom
-  tools; a left-out tool is simply not registered, so the SDK's own "not found"
-  answers a call to it. `ToolListings` keys the rendering on the names actually
-  registered (two spellings of one set share it), bounded LRU because the number
-  of distinct sets is the host's; the `off` latch stays factory-wide. Choosing
-  needs the caller first, so with a hook `contextFromRequest` is resolved once
-  per request and reused for its calls; without one it stays lazy, as before.
-  `serverFor` is the escape hatch for a server that differs in more than tools
-  (per-caller prompts), and is refused beside `toolsFor`, which would have
-  nothing of ours to narrow. `maxBodyBytes` reads the body itself only when set,
-  with `destroyOnReturn: false` and `Connection: close` on the 413, because
-  destroying the request stream would take the socket the refusal goes out on.
-- **A session's stream is resumable, and the buffer is bounded** (`event-store.ts`).
-  The SDK writes SSE event ids only when given an `eventStore`, so without one a
-  dropped connection loses whatever was in flight — which is the work a stateful
-  session exists to deliver. Each session gets its own `MemoryEventStore`
-  (`replay: true`, the default), capped on events per stream *and* streams per
-  session, so the ceiling is `maxSessions × maxStreams × maxEventsPerStream` and
-  the buffers die with the session the table was already bounding. One store per
-  session, never shared: a shared buffer would let one session's reconnect replay
-  another's events. An aged-out event id is reported as *unknown*
-  (`getStreamIdForEventId` → `undefined`, which the transport answers with a
-  400) rather than replayed as the surviving suffix — a client told its resume
-  point is gone can start over, one handed a stream with a silent gap cannot.
-- **A session can't move between instances**, so `SessionDirectory` shares session
-  *ownership*, not sessions. An `McpServer` is a live object — a connected
-  transport and registered handlers — which is why the table stays per-process
-  and why the store interface is keyed on identity (`claim`/`owner`/`release`)
-  rather than session objects. It does no routing: a request that reached the
-  wrong instance still gets the spec's 404, but one that names the owner (and
-  repeats it in `Mcp-Session-Owner`) instead of an anonymous one, which is the
-  difference between a diagnosable stickiness bug and an intermittent mystery.
-  `claim` is re-issued on every use so it doubles as a TTL refresh; every path
-  that ends a session releases, and a directory that throws never blocks
-  teardown — a stale claim expires, a leaked session does not. No directory by
-  default, so the single-process case stays zero-config.
-  `EventStore` is modelled structurally here rather than imported, so the public
-  types hold across the whole peer range and a caller can supply Redis or a
-  Durable Object for replay that survives a restart.
+  (`toolsFor`, `ToolSelection`). Two hosts hand-rolled their HTTP handler for it.
+  The selection is by final tool name, since field rules cannot reach
+  operation, meta or custom tools; a left-out tool is simply not registered, so
+  the SDK's own "not found" answers a call to it. Choosing needs the caller
+  first, so with a hook `contextFromRequest` is resolved once per request and
+  reused for its calls; without one it stays lazy. `serverFor` is the escape
+  hatch for a server that differs in more than tools (per-caller prompts), and
+  is refused beside `toolsFor`, which would have nothing of ours to narrow, and
+  beside `extensions`, which would not be installed on it.
+- **The Node request reaches the hooks through `AsyncLocalStorage`** (`http.ts`).
+  The SDK hands the server factory a web `Request` rebuilt from headers, without
+  the socket or what a framework attached (`req.ip`), and hosts read both. So
+  `createHttpHandler` runs the host handler inside `current.run(req, …)` and the
+  factory reads `current.getStore()`. `fetch.ts` takes `requestInfo` instead
+  and imports nothing from `node:`, which is why the shared bits live in
+  `http-settings.ts` rather than in `http.ts`.
 - **Two handlers, one behaviour.** `http.ts` (Node) and `fetch.ts`
-  (`Request`/`Response`) differ only in how a request reaches the transport;
-  session handling, context derivation, and the 404-for-an-unknown-session rule
-  are shared and must stay in step. `fetch.ts` imports the SDK's web-standard
-  transport *lazily* — it only exists in SDK ≥ 1.25 while the peer range starts
-  at 1.12, and a top-level import would make the whole package unloadable for
-  Node users who will never call it.
+  (`Request`/`Response`) differ only in how a request reaches the factory;
+  `request-server.ts` builds the factory for both, and both refuse the removed
+  `sessions` option rather than ignore it.
 - **Custom tools** (the `tools` option) add to — or override by name — generated
   tools. `registerTool` throws on duplicate names, so overrides are resolved
   *before* registering. Full precedence, four surfaces deep:
@@ -436,18 +397,12 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   should not reshuffle a listing an agent may already have read.
 - **`decorateServer` runs in the only window that works.** Prompts and resources
   can declare their capabilities only while no transport is attached, so the
-  hook is called between minting the server and connecting it — and *before*
-  `shareToolListing`, because the SDK's `registerTool` calls
-  `sendToolListChanged`, whose override latches `off` unconditionally and
-  would retire the shared `ToolListings` (`handlers.ts`) factory-wide. It is synchronous by
-  construction (a thenable return throws): `ServerFactory` is sync and both
-  handlers mint-then-connect, so an await there is registration racing
-  `initialize`. Two hazards live in `_agents/docs/custom-tools.md` rather than in code, because
-  neither is detectable at runtime: a hook that varies its *tool* set serves one
-  server's cached listing to another (`sendToolListChanged` is a no-op
-  pre-connect, so nothing can invalidate it), and a tool registered in the hook
-  is absent from `validators`, so a bad call falls back to the SDK's `-32602`
-  instead of the `BAD_INPUT` envelope.
+  hook is called between minting the server and connecting it. It is
+  synchronous by construction (a thenable return throws): `ServerFactory` is
+  sync, so an await there is registration racing the client's first request. A
+  tool registered in the hook skips `checkArguments`, so a bad call gets the
+  SDK's bare text instead of the `BAD_INPUT` envelope; `_agents/docs` says to
+  use `tools` instead.
 - **Anything the SDL says, the agent sees.** A description carries the field's
   deprecation reason (right under the summary, before the signature), each
   argument's default rendered as the GraphQL literal a caller would write, and
@@ -485,13 +440,8 @@ point at, so never reach for `git rebase` or `git pull --rebase` here.
 
 The gate to run locally is in [AGENTS.md](../AGENTS.md#commands).
 
-Two ways a change passes locally and fails CI:
+One way a change passes locally and fails CI:
 
-- **zod 3 has no `.meta()`.** The v4-only affordances that ride on it (the JSON
-  Schema `default` keyword and `$ref` names — see `zod-compat.ts`) degrade to
-  no-ops on v3, so an assertion about rendered metadata passes under the
-  lockfile and fails the v3 leg. Guard those with the `HAS_META` constant the
-  test files define, and assert the tool *prose* unconditionally.
 - **graphql 16 and 17 print differently.** `print` spaces an object literal
   `{tag: "x"}` on v16 and `{ tag: "x" }` on v17, and `defaultOf` (`tools.ts`)
   puts that straight into a tool description. Both are the literal a caller
@@ -502,9 +452,8 @@ Two GitHub Actions workflows:
 
 - **`.github/workflows/test.yml`** — runs on every push: biome check, typecheck,
   typecheck:tests, test, coverage, build (and, on the lockfile's leg, the agent
-  docs) — as a **2×2 matrix over the two peer
-  majors that move**, zod (`^3.25`, `^4.0`) × graphql (`^16`, `^17`), installed
-  over the lockfile with `npm install --no-save`. graphql 17 is what `npm i
+  docs) — once per graphql major (`^16`, `^17`), installed over the lockfile
+  with `npm install --no-save`. zod is `^4.2` only, so it has no leg. graphql 17 is what `npm i
   graphql` installs today, so it is the default a new consumer gets; the peer
   range is `>=16 <18`.
 - **`.github/workflows/release.yml`** — runs after **Test** succeeds on `main`,

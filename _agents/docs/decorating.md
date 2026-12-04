@@ -79,7 +79,7 @@ export const handler = createHttpHandler({
 ```
 
 - The arguments were already checked against the advertised `inputSchema`. Unknown keys are still rejected.
-- The mapper may be async. Its second argument is the SDK's per-call `extra`.
+- The mapper may be async. Its second argument is the SDK's per-call context (`ServerContext`).
 - Every key it returns must be a variable the operation declares, or the call is a `BAD_TOOL_CONFIG` error.
 - A mapper that throws is a `BAD_INPUT` error with its message, so argument rules can live there.
 - `mapArgs` with `inputSchema` and no `description` throws when the server is built, because the generated text describes arguments the tool no longer takes. A mapper that keeps the shape, such as one that adds a tenant id, sets neither.

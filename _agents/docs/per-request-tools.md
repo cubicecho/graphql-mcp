@@ -27,9 +27,8 @@ export const handler = createHttpHandler({
 - `undefined` offers everything. `include` offers only its names, and an empty one offers none. `exclude` is applied after it. Both take any iterable.
 - A tool left out is not registered. It is not listed, and a call to it is answered as a call to an unknown tool.
 - An unknown name is ignored, so a GraphQL field name here does nothing.
-- The schema is projected once, and the rendered listing is kept for up to `LISTING_DEFAULTS.maxToolSets` distinct sets.
+- The schema is projected once, and each tool's JSON Schema is rendered once, so a narrowed request costs what any other does.
 - `contextFromRequest` runs once per request, and its value is the context of every call on it.
-- With [`sessions`](sessions.md), the selection is made when the session starts and holds for its lifetime.
 - A selection that leaves no tool at all answers `tools/list` with `Method not found`.
 
 It decides what is listed, not what is allowed. `graphql_execute` still runs a mutation whose own tool was left out, so leave that tool out too, and keep permissions on the schema.

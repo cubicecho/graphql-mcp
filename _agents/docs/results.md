@@ -21,7 +21,7 @@ A generated or operation tool returns one text block of JSON:
 Read it in a client:
 
 ```ts
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { Client } from '@modelcontextprotocol/client';
 
 export async function callTool(client: Client, name: string, args: Record<string, unknown>) {
   const result = await client.callTool({ name, arguments: args });

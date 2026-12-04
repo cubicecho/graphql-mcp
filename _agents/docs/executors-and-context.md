@@ -86,7 +86,7 @@ export const handler = createHttpHandler({
 });
 ```
 
-Anywhere else, pass `context`, as a value or as a factory of the SDK's per-call `extra`:
+Anywhere else, pass `context`, as a value or as a factory of the SDK's per-call context (`ServerContext`):
 
 ```ts
 import { createMcpServer } from '@cubicecho/graphql-mcp';
@@ -94,12 +94,12 @@ import { schema } from './schema.js';
 
 export const server = createMcpServer({
   schema,
-  context: (extra: unknown) => ({ sessionId: (extra as { sessionId?: string }).sessionId }),
+  context: (extra: unknown) => ({ auth: (extra as { http?: { authInfo?: unknown } }).http?.authInfo }),
 });
 ```
 
 - `contextFromRequest` wins over `context`.
 - A function is always called as a factory. To pass a function as the context, return it from one.
 - Both run once per tool call, not per request. With [`toolsFor` or `serverFor`](per-request-tools.md), `contextFromRequest` runs once per request instead, before the choice.
-- With [`sessions`](sessions.md), `contextFromRequest` is given the request that **started the session** for every later call. Use the `context` factory, whose `extra.requestInfo.headers` is the current request's, to check each call.
-- A [custom tool](custom-tools.md) receives the SDK's `extra`, not this context.
+- A [custom tool](custom-tools.md) receives the SDK's per-call context, not this one.
+- SDK 2's per-call context carries `http.authInfo` but not the request's headers. Read headers in `contextFromRequest`.

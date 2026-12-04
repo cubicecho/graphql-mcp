@@ -10,7 +10,7 @@ Two options for a schema whose filter and input types make the tool listing too 
 Measure first. A listing that is a few percent prose is mostly schema that a model skims past:
 
 ```ts
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { Client } from '@modelcontextprotocol/client';
 
 export async function proseShare(client: Client): Promise<string> {
   const { tools } = await client.listTools();

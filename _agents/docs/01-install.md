@@ -3,10 +3,10 @@
 What to install, the smallest HTTP server that turns a GraphQL schema into MCP tools, and what those tools look like to a client.
 
 ```sh
-npm install @cubicecho/graphql-mcp @modelcontextprotocol/sdk graphql zod
+npm install @cubicecho/graphql-mcp @cubicecho/mcp-host @modelcontextprotocol/server graphql zod
 ```
 
-Node 22 or later, ESM only. `@modelcontextprotocol/sdk` (1.12 or later), `graphql` (16 or 17) and `zod` (3.25 or later, or 4) are peer dependencies. Install one copy of each: the SDK validates arguments against the app's `zod`, and graphql-js refuses a schema built by another copy of itself. Only [`createFetchHandler`](transports.md#fetch-runtimes) needs SDK 1.25.
+Node 22 or later, ESM only. `@cubicecho/mcp-host` (1), `@modelcontextprotocol/server` (2.4 or later), `graphql` (16 or 17) and `zod` (4.2 or later) are peer dependencies; `@cubicecho/mcp-host` brings its own peers, `@modelcontextprotocol/node` and `@modelcontextprotocol/client`. Install one copy of each: the SDK reads the app's `zod` schemas, and graphql-js refuses a schema built by another copy of itself. Upgrading from 3.x: see `MIGRATING-4.md`.
 
 ## Beside a GraphQL server
 
@@ -19,11 +19,11 @@ import { schema } from './schema.js'; // an executable GraphQLSchema
 
 const app = express();
 app.use(express.json());
-app.post('/mcp', createHttpHandler({ schema }));
+app.all('/mcp', createHttpHandler({ schema }));
 app.listen(4000);
 ```
 
-The default is stateless: each request gets its own server and is answered as JSON, and nothing has to be closed. With [`sessions`](sessions.md), mount with `app.all` instead, so `GET` and `DELETE` arrive too. Without Express, see [transports](transports.md).
+Each request gets its own server, on either protocol era, and nothing has to be closed. Mount with `app.all`, so a 2026-07-28 client's `GET` for `subscriptions/listen` arrives too. Without Express, see [transports](transports.md).
 
 Operations run in-process against `schema`, through its own resolvers. A schema made with `buildSchema` has none, so pass a `rootValue` through an [executor](executors-and-context.md), and a separate GraphQL server is reached with `createHttpExecutor`.
 
@@ -85,9 +85,10 @@ Subscriptions never become tools, because MCP has no streaming tool result.
 | --- | --- |
 | `createHttpHandler` | Node HTTP servers and Express |
 | `createFetchHandler` | `Request`/`Response` runtimes: Workers, Deno, Bun, Hono |
-| `createMcpServer` with `connectServer` | stdio, or one long-lived connection |
+| `createMcpServerFactory` | stdio through `serveStdio`, or any `@cubicecho/mcp-host` door |
+| `createMcpServer` | One server, for a transport you connect yourself |
 | `createServerFactory` | Minting servers yourself, one schema projection shared by all of them |
 | `registerGraphqlTools` | Adding generated tools to an `McpServer` you own |
 | `buildTools`, `buildOperationTools` | The tool descriptors alone, with no SDK and no executor |
 
-The first four take the same tool options. The rest of the pages describe them.
+The first five take the same tool options. The rest of the pages describe them.

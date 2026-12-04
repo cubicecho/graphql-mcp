@@ -2,7 +2,6 @@
 
 Mistakes that type-check or start without an error and then go wrong, each with what happens and the fix.
 
-- [Connecting with server.connect](#connecting-with-serverconnect)
 - [Writing include or exclude with tool names](#writing-include-or-exclude-with-tool-names)
 - [Passing a computed include that is empty](#passing-a-computed-include-that-is-empty)
 - [Hiding a field with filter and turning on metaTools](#hiding-a-field-with-filter-and-turning-on-metatools)
@@ -18,26 +17,11 @@ Mistakes that type-check or start without an error and then go wrong, each with 
 - [Using a buildSchema schema with no rootValue](#using-a-buildschema-schema-with-no-rootvalue)
 - [Expecting the GraphQL server's plugins to run](#expecting-the-graphql-servers-plugins-to-run)
 - [Reading a context that was never set](#reading-a-context-that-was-never-set)
-- [Writing a custom tool without inputSchema](#writing-a-custom-tool-without-inputschema)
 - [Registering prompts on a server you hold](#registering-prompts-on-a-server-you-hold)
 - [Registering different tools per server in decorateServer](#registering-different-tools-per-server-in-decorateserver)
-- [Trusting contextFromRequest in a session](#trusting-contextfromrequest-in-a-session)
-- [Mounting only POST with sessions](#mounting-only-post-with-sessions)
-- [Running sessions on several instances with no routing](#running-sessions-on-several-instances-with-no-routing)
-- [Serving bare node:http without maxBodyBytes or a catch](#serving-bare-nodehttp-without-maxbodybytes-or-a-catch)
+- [Mounting only POST](#mounting-only-post)
+- [Serving bare node:http without a catch](#serving-bare-nodehttp-without-a-catch)
 - [Parsing every result as JSON](#parsing-every-result-as-json)
-
-## Connecting with server.connect
-
-The SDK rejects a `tools/call` with no `arguments`, which is how clients call a tool that needs none, so the tool answers `Invalid input: expected object, received undefined`. Connect with `connectServer`. The HTTP and fetch handlers already do.
-
-```ts
-import { connectServer, createMcpServer } from '@cubicecho/graphql-mcp';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { schema } from './schema.js';
-
-await connectServer(createMcpServer({ schema }), new StdioServerTransport());
-```
 
 ## Writing include or exclude with tool names
 
@@ -181,7 +165,7 @@ export const server = createMcpServer({ schema, scalars: { DateTime: z.string().
 
 ## Mixing zod majors
 
-A `zod/v3` schema in `scalars` or a custom tool, on a server running zod 4, makes every call to that tool fail with `expected a Zod schema`. Import `z` from the `zod` the app installs, and keep one copy of `zod`, `graphql` and the SDK (`npm ls zod graphql @modelcontextprotocol/sdk`).
+A `zod/v3` schema in `scalars` or a custom tool cannot be rendered to JSON Schema by SDK 2, so `tools/list` fails. Import `z` from the `zod` the app installs, 4.2 or later, and keep one copy of `zod`, `graphql` and the SDK (`npm ls zod graphql @modelcontextprotocol/server`).
 
 ## Using a buildSchema schema with no rootValue
 
@@ -230,44 +214,17 @@ export const handler = createHttpHandler({
 });
 ```
 
-## Writing a custom tool without inputSchema
-
-The SDK then calls `handler(extra)`, so `args` is the SDK's `extra` object and the second argument is `undefined`. Pass an empty shape.
-
-```ts
-import { createMcpServer } from '@cubicecho/graphql-mcp';
-import { schema } from './schema.js';
-
-export const server = createMcpServer({
-  schema,
-  tools: [
-    {
-      name: 'ping',
-      description: 'Answer pong.',
-      inputSchema: {},
-      handler: (_args, extra) => ({
-        content: [{ type: 'text', text: `pong ${(extra as { sessionId?: string }).sessionId ?? ''}` }],
-      }),
-    },
-  ],
-});
-```
-
 ## Registering prompts on a server you hold
 
 The HTTP handlers mint their own servers, so a prompt added to another one is never served, and adding one after connecting throws. Use [`decorateServer`](custom-tools.md#prompts-and-resources), and keep it synchronous.
 
 ## Registering different tools per server in decorateServer
 
-The rendered `tools/list` is shared, so the second caller is shown the first caller's tools. Declare every tool in `tools`, and narrow with `toolsFor`.
+A tool registered there skips this package's argument check, so a bad call is answered with the SDK's bare text rather than the JSON envelope, and a per-caller tool set built there escapes `toolsFor`. Declare every tool in `tools`, and narrow with `toolsFor`.
 
-## Trusting contextFromRequest in a session
+## Mounting only POST
 
-With `sessions`, every call runs with the context of the request that started the session, whatever its own token says. Derive the context from the `context` factory's `extra.requestInfo`, as in [sessions](sessions.md#context-in-a-session).
-
-## Mounting only POST with sessions
-
-`GET`, the stream, and `DELETE`, the end of a session, are answered `404` by the router, so sessions live until they time out. Mount every method.
+A 2026-07-28 client opens `subscriptions/listen` with a `GET`, which the router answers `404`, so it never hears that a list changed. Mount every method.
 
 ```ts
 import { createHttpHandler } from '@cubicecho/graphql-mcp';
@@ -276,16 +233,12 @@ import { schema } from './schema.js';
 
 const app = express();
 app.use(express.json());
-app.all('/mcp', createHttpHandler({ schema, sessions: true }));
+app.all('/mcp', createHttpHandler({ schema }));
 ```
 
-## Running sessions on several instances with no routing
+## Serving bare node:http without a catch
 
-The session table is the memory of one process. A request on another instance is a `404`, and the client initializes again and loses its stream. Stay stateless, or [route on the session id](sessions.md#more-than-one-instance).
-
-## Serving bare node:http without maxBodyBytes or a catch
-
-The body has no size limit under some SDK releases, and a hook that throws is an unhandled rejection, which ends the process. See [transports](transports.md#node).
+A hook that throws is an unhandled rejection, which ends the process. See [transports](transports.md#node).
 
 ## Parsing every result as JSON
 
