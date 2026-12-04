@@ -1,3 +1,22 @@
+# [4.0.0](https://github.com/cubicecho/graphql-mcp/compare/v3.2.0...v4.0.0) (2026-12-04)
+
+
+* feat!: serve through @cubicecho/mcp-host on MCP SDK 2 ([a12187c](https://github.com/cubicecho/graphql-mcp/commit/a12187c84957163e5e03fd68b10e4d05038cb8ab))
+
+
+### BREAKING CHANGES
+
+* peers are now @cubicecho/mcp-host ^1,
+@modelcontextprotocol/server ^2.4 and zod ^4.2; @modelcontextprotocol/sdk
+is dropped. The sessions option, SessionStore, MemorySessionDirectory,
+MemoryEventStore and the other session and replay exports, SESSION_DEFAULTS,
+REPLAY_DEFAULTS, LISTING_DEFAULTS and connectServer are removed. The SDK's
+per-call context is SDK 2's ServerContext, a no-input custom tool is called
+as (args, extra), and a call to an unknown tool is a protocol error. See
+MIGRATING-4.md.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
 # [3.2.0](https://github.com/cubicecho/graphql-mcp/compare/v3.1.0...v3.2.0) (2026-11-30)
 
 
