@@ -60,7 +60,7 @@ An SDL default is stated in the description, and advertised as the JSON Schema `
 - `limit`: `Int` (omit for the default `10`; an explicit `null` is sent as null)
 ```
 
-GraphQL does not read `null` as "use the default", which is what the second half warns about. Under zod 3 the keyword is absent and the description carries the default alone.
+GraphQL does not read `null` as "use the default", which is what the second half warns about.
 
 ## Shape examples
 

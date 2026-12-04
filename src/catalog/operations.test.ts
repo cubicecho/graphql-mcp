@@ -7,10 +7,11 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
+
 import { buildSchema, parse, Source } from 'graphql';
 import { z } from 'zod';
 import { makeTodoSchema, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/fixtures.test.ts';
+import { listedInputSchema } from '../input/gated-input.ts';
 import { buildOperationTools } from './operations.ts';
 import type { ToolDescriptor } from './tools.ts';
 
@@ -148,7 +149,7 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(`query listTasks($limit: Int! = 10) { tasks(limit: $limit) { id } }`);
     assert.equal(z.object(tool.inputSchema).safeParse({}).success, true);
     assert.match(tool.description, /omit for the default `10`/);
-    const rendered = JSON.stringify(toJsonSchemaCompat(z.object(tool.inputSchema)));
+    const rendered = JSON.stringify(listedInputSchema(z.object(tool.inputSchema)));
     assert.doesNotMatch(rendered, /"required"/);
     if (HAS_META) {
       assert.match(rendered, /"default":10/);
@@ -166,7 +167,7 @@ describe('buildOperationTools', () => {
     }`);
     assert.match(tool.description, /omit for the default `OPEN`/);
     if (HAS_META) {
-      assert.match(JSON.stringify(toJsonSchemaCompat(z.object(tool.inputSchema))), /"default":"OPEN"/);
+      assert.match(JSON.stringify(listedInputSchema(z.object(tool.inputSchema))), /"default":"OPEN"/);
     }
   });
 
@@ -176,8 +177,8 @@ describe('buildOperationTools', () => {
     }`;
     const [always] = tasks(document);
     const [never] = tasks(document, { nullBranches: 'never' });
-    assert.match(JSON.stringify(toJsonSchemaCompat(z.object(always.inputSchema))), /"null"/);
-    assert.doesNotMatch(JSON.stringify(toJsonSchemaCompat(z.object(never.inputSchema))), /"null"/);
+    assert.match(JSON.stringify(listedInputSchema(z.object(always.inputSchema))), /"null"/);
+    assert.doesNotMatch(JSON.stringify(listedInputSchema(z.object(never.inputSchema))), /"null"/);
     // The prose has to move with the schema: warning about an explicit `null`
     // that the schema now rejects describes a call nobody can make.
     assert.match(always.description, /an explicit `null` is sent as null/);
@@ -194,7 +195,7 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(document, {
       nullBranches: { byType: (type) => (type.name === 'Status' ? 'never' : 'always') },
     });
-    const rendered = JSON.stringify(toJsonSchemaCompat(z.object(tool.inputSchema)));
+    const rendered = JSON.stringify(listedInputSchema(z.object(tool.inputSchema)));
     assert.doesNotMatch(rendered, /"status":\{"anyOf"/);
     assert.match(rendered, /"limit":\{"anyOf"/);
     // The prose is resolved per argument from the same setting.

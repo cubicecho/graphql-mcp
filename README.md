@@ -15,11 +15,12 @@ the operations yourself, or offer tools that explore a schema too large to list.
 ## Install
 
 ```sh
-npm install @cubicecho/graphql-mcp @modelcontextprotocol/sdk graphql zod
+npm install @cubicecho/graphql-mcp @cubicecho/mcp-host graphql zod
 ```
 
-Node 22 or later, ESM only. The last three are peer dependencies: `@modelcontextprotocol/sdk` 1.12 or
-later, `graphql` 16 or 17, and `zod` 3.25 or later, or 4.
+Node 22 or later, ESM only. All but the first are peer dependencies: `@cubicecho/mcp-host` 1, which brings the MCP SDK,
+`graphql` 16 or 17, and `zod` 4.2 or later. It serves 2026-07-28
+clients and 2025-era clients from the same handler. Upgrading from 3.x: see [MIGRATING-4.md](https://github.com/cubicecho/graphql-mcp/blob/main/MIGRATING-4.md).
 
 ## Quick start
 
@@ -77,7 +78,7 @@ http
 ```
 
 Point an MCP client at `http://localhost:4000` over Streamable HTTP, and it lists two tools, `todos` and
-`set_completed`. In an Express app, mount the handler instead: `app.post('/mcp', createHttpHandler({ schema }))`.
+`set_completed`. In an Express app, mount the handler instead: `app.all('/mcp', createHttpHandler({ schema }))`.
 
 ## Documentation
 
@@ -94,8 +95,7 @@ Point an MCP client at `http://localhost:4000` over Streamable HTTP, and it list
 - [Fields only agents see](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/schema-extensions.md)
 - [Schema-exploration tools](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/meta-tools.md)
 - [Custom tools, prompts and resources](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/custom-tools.md)
-- [Serve it](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/transports.md): Node, fetch runtimes, stdio
-- [Sessions](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/sessions.md): streams, resuming, several instances
+- [Serve it](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/transports.md): Node, fetch runtimes, stdio, extensions
 - [Common mistakes](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/common-mistakes.md)
 - [Every export](https://cdn.jsdelivr.net/npm/@cubicecho/graphql-mcp/llms.txt), as `llms.txt`
 - [Changelog](https://github.com/cubicecho/graphql-mcp/blob/main/CHANGELOG.md)

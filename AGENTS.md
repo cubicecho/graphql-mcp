@@ -33,12 +33,15 @@ npm test && npm run coverage && npm run build
 npm run llms && npm run docs:check
 ```
 
-**And run the suite against the other peer majors.** The lockfile pins zod 4 and graphql 16, so two of the
-four CI legs are never exercised locally:
+**And run the suite against the other graphql major.** The lockfile pins graphql 16, so CI's graphql 17 leg is
+never exercised locally:
 
 ```bash
-npm install --no-save zod@^3.25 graphql@^17 && npm test   # `npm ci` to restore
+npm install --no-save graphql@^17 && npm test   # `npm ci` to restore
 ```
+
+Every MCP test runs on both protocol eras through `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; write new ones
+the same way, and never spell a protocol date in a test.
 
 How a change passes locally and fails there is in [`_agents/conventions.md`](_agents/conventions.md#ci).
 
@@ -51,8 +54,9 @@ How a change passes locally and fails there is in [`_agents/conventions.md`](_ag
 - Tests use Node's built-in runner, with **no test framework dependency**.
 - [Biome](https://biomejs.dev/). Every `if`/loop body is a braced block (`useBlockStatements`), and a logic
   check is negated with `=== false`, not `!` (`no-negation.grit`; `!` stays for null guards).
-- `@graphql-tools/schema` is the only runtime dependency. `@modelcontextprotocol/sdk` (`>=1.12`), `graphql`
-  (`>=16 <18`) and `zod` (`^3.25 || ^4.0`) are **peer deps**. Express is not a dependency.
+- `@graphql-tools/schema` is the only runtime dependency. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
+  and `zod` (`^4.2`) are **peer deps**. Reach the SDK through `@cubicecho/mcp-host`, and never through a private
+  field. Express is not a dependency.
 
 ## Layout
 
@@ -66,8 +70,8 @@ an index file; a module imports the file it needs.
 | `src/input/` | the arguments a tool takes: GraphQL args to Zod, the `shape:` examples |
 | `src/output/` | what a tool returns: selections, output schemas, paging hints, the result envelope |
 | `src/catalog/` | which tools exist and what each one says: fields, operations, rules, `extend` |
-| `src/runtime/` | registering tools on a server and running their calls: server, SDK handler wrappers, executors, meta tools |
-| `src/transport/` | serving a server over HTTP: Node, fetch, bodies, sessions, replay |
+| `src/runtime/` | registering tools on a server and running their calls: server, argument checks, executors, meta tools |
+| `src/transport/` | serving over HTTP through `@cubicecho/mcp-host`: Node, fetch, the per-request factory |
 | `src/**/*.test.ts` | each test sits beside the module it tests |
 | `_agents/docs/` | pages for agents using the package; they ship with it |
 
@@ -84,7 +88,7 @@ an index file; a module imports the file it needs.
   index entry of that export.
 - Keep a comment in a function body to two lines. Keep the one fact that stops a reader undoing a decision;
   the longer history goes in `_agents/conventions.md` or the commit message.
-- Name files in kebab-case (`zod-schema.ts`, `event-store.ts`). A new module goes in the folder whose phrase
+- Name files in kebab-case (`zod-schema.ts`, `gated-input.ts`). A new module goes in the folder whose phrase
   above covers it.
 - Use [Conventional Commits](https://www.conventionalcommits.org/), imperative, under ~72 characters, one
   logical change per commit. They **drive releases**: `feat:` minor, `fix:` patch, a `BREAKING CHANGE:` footer
@@ -112,7 +116,7 @@ an index file; a module imports the file it needs.
 
 ## Releases
 
-`.github/workflows/test.yml` runs the gate on every push, over zod `^3.25`/`^4.0` × graphql `^16`/`^17`.
+`.github/workflows/test.yml` runs the gate on every push, once per graphql major (`^16`, `^17`).
 `.github/workflows/release.yml` runs after it succeeds on `main`, with semantic-release. Details are in
 [`_agents/conventions.md`](_agents/conventions.md#ci).
 

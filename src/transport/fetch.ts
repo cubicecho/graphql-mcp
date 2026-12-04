@@ -1,189 +1,75 @@
 /**
- * The `Request`/`Response` counterpart to {@link createHttpHandler}, for fetch-shaped hosts such as Cloudflare
- * Workers, Deno, Bun and Hono. It behaves as `http.ts` documents, over the SDK's web-standard transport. That
- * transport is imported on first use because it only exists in `@modelcontextprotocol/sdk` 1.25 and later, and a
- * top-level import would make the whole package unloadable on the older SDKs the peer range allows.
- * {@link SessionStore} is per-process memory, so stay stateless on Cloudflare Workers unless each session is pinned to
- * one isolate, for example with a Durable Object per session.
+ * {@link createFetchHandler} serves MCP over web-standard `Request`/`Response`, for runtimes without Node's `http`
+ * module (Deno, Bun, Cloudflare Workers) or a framework that speaks fetch. It is `@cubicecho/mcp-host`'s door over
+ * this package's tools, with a fresh server per request on either protocol era, so it suits isolate-per-request
+ * platforms. It imports nothing from `node:`.
  */
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { createMcpHttpHandler, type McpRequestContext } from '@cubicecho/mcp-host';
 import { packageError } from '../core/errors.ts';
-import { type CreateMcpServerOptions, connectServer } from '../runtime/server.ts';
-import { readJsonBody, streamChunks } from './body.ts';
-import type { EventStore } from './event-store.ts';
+import type { CreateMcpServerOptions } from '../runtime/server.ts';
+import { type HttpSettings, refuseSessions } from './http-settings.ts';
 import { requestServers, type ServerForRequest, type ToolsForRequest } from './request-server.ts';
-import { closeQuietly, SESSION_ID_HEADER, SessionHost, type SessionOptions } from './sessions.ts';
 
-/** A fetch-style MCP handler: give it a `Request`, get a `Response`. */
+/** A fetch-style handler: web `Request` in, `Response` out. */
 export interface McpFetchHandler {
   (request: Request): Promise<Response>;
-  /**
-   * Ends every live session and releases the servers behind them. A no-op in
-   * stateless mode. Call it on shutdown so open SSE streams close cleanly.
-   */
+  /** Publishes list and resource changes to open `subscriptions/listen` streams. */
+  notify: ReturnType<typeof createMcpHttpHandler>['notify'];
+  /** Ends in-flight 2026-era exchanges. Call it on shutdown. */
   close(): Promise<void>;
 }
 
 /** Options for {@link createFetchHandler}. */
 export interface FetchHandlerOptions extends CreateMcpServerOptions {
-  /**
-   * Derive per-request GraphQL context from the incoming `Request` (e.g. read an
-   * auth header). Takes precedence over the `context` option.
-   *
-   * With `sessions` enabled every call is given the request that created the
-   * session, for its lifetime — see the same note on
-   * {@link HttpHandlerOptions.contextFromRequest}.
-   */
+  /** Derive per-request GraphQL context from the incoming `Request` (e.g. read an auth header). */
   contextFromRequest?: (request: Request) => unknown | Promise<unknown>;
-  /** Chooses the tools a request's server offers — see {@link HttpHandlerOptions.toolsFor}. */
+  /** Chooses the tools a request's server offers — see `HttpHandlerOptions.toolsFor`. */
   toolsFor?: ToolsForRequest<Request>;
-  /** Builds the server for each request yourself — see {@link HttpHandlerOptions.serverFor}. */
+  /** Builds the server for each request yourself — see `HttpHandlerOptions.serverFor`. */
   serverFor?: ServerForRequest<Request>;
-  /** Refuses a larger request body with a `413` — see {@link HttpHandlerOptions.maxBodyBytes}. */
+  /** Refuses a larger request body with a `413` — see `HttpHandlerOptions.maxBodyBytes`. */
   maxBodyBytes?: number;
-  /**
-   * Keep a server alive per client session instead of one per request. Off by
-   * default, and a poor fit for isolate-per-request platforms — see the module
-   * note above.
-   */
-  sessions?: boolean | SessionOptions;
-}
-
-/** The subset of the web-standard transport this module drives. */
-interface WebTransport {
-  sessionId?: string;
-  onclose?: () => void;
-  handleRequest(request: Request, options?: { parsedBody?: unknown }): Promise<Response>;
-  close(): Promise<void>;
-}
-
-/** Constructor options passed straight through to the SDK transport. */
-interface WebTransportOptions {
-  sessionIdGenerator?: () => string;
-  enableJsonResponse?: boolean;
-  eventStore?: EventStore;
-  onsessioninitialized?: (id: string) => void | Promise<void>;
-  onsessionclosed?: (id: string) => void | Promise<void>;
-}
-
-type WebTransportCtor = new (options: WebTransportOptions) => WebTransport;
-
-const REQUIRED_SDK = '1.25';
-let ctorPromise: Promise<WebTransportCtor> | undefined;
-
-/**
- * Loads the web-standard transport once, caching the promise so concurrent
- * first requests share a single import.
- *
- * @returns The transport's constructor. The promise rejects if the installed SDK lacks the web-standard transport.
- */
-async function loadTransport(): Promise<WebTransportCtor> {
-  ctorPromise ??= import('@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js')
-    .then(
-      // Cast: the SDK's class is read through the structural type this file declares for it.
-      (module) => module.WebStandardStreamableHTTPServerTransport as unknown as WebTransportCtor,
-    )
-    .catch((cause) => {
-      ctorPromise = undefined; // Let a later call retry rather than cache the failure.
-      throw packageError(
-        `createFetchHandler needs @modelcontextprotocol/sdk >= ${REQUIRED_SDK}, ` +
-          'which is where WebStandardStreamableHTTPServerTransport was added. Upgrade the SDK, ' +
-          'or use createHttpHandler on a Node server.',
-        { cause },
-      );
-    });
-  return ctorPromise;
+  /** The door's other settings: legacy serving, response mode, keep-alive and the subscription cap. */
+  http?: HttpSettings;
+  /** Told about failures a client only sees as a `500`. */
+  onerror?: (error: Error) => void;
 }
 
 /**
- * Creates a `(Request) => Response` handler serving the schema's tools over MCP.
+ * Creates a fetch-style MCP handler.
  *
- * @param options - The same options as {@link createMcpServer}, plus
- *   `contextFromRequest`, `toolsFor` or `serverFor`, `maxBodyBytes` and `sessions`.
- * @returns A fetch handler carrying a `close()` for shutdown.
- * @throws If the installed MCP SDK predates the web-standard transport — on the
- *   first call, not at import, so Node users on an older SDK are unaffected.
- * @example
  * ```ts
- * // Cloudflare Workers / Deno / Bun
  * const handler = createFetchHandler({ schema });
- * export default { fetch: handler };
- *
- * // Hono
- * app.all('/mcp', (c) => handler(c.req.raw));
+ * Deno.serve((request) => handler(request));
  * ```
+ *
+ * @param options - Server options plus the per-request hooks and the door's settings.
+ * @returns The handler, carrying `notify` and `close()`.
+ * @throws When `sessions` is given: stateful sessions are gone in 4.0, as the 2026-07-28 protocol has none.
  */
 export function createFetchHandler(options: FetchHandlerOptions): McpFetchHandler {
-  const { contextFromRequest, toolsFor, serverFor, maxBodyBytes, sessions, ...serverOptions } = options;
-  const mintServer = requestServers({ contextFromRequest, toolsFor, serverFor }, serverOptions);
-  const host = SessionHost.from<WebTransport>(sessions);
-
-  const handler = async (request: Request): Promise<Response> => {
-    const Transport = await loadTransport();
-    // Left undefined unless this handler read the body, so the transport reads it as it always did.
-    let parsed: { parsedBody: unknown } | undefined;
-    if (maxBodyBytes !== undefined && request.method === 'POST') {
-      const chunks = streamChunks(request.body);
-      const reading = await readJsonBody(chunks, request.headers.get('content-length'), maxBodyBytes);
-      if ('refusal' in reading) {
-        return new Response(reading.refusal.body, {
-          status: reading.refusal.status,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      parsed = { parsedBody: reading.body };
-    }
-
-    if (!host) {
-      const server = await mintServer(request);
-      const transport = new Transport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      await connect(server, transport);
-      const response = await transport.handleRequest(request, parsed);
-      // Unlike the Node path there is no `res.on('close')` to hang teardown on, and the stateless Response body is
-      // already fully buffered as JSON.
-      await closeQuietly({ server, transport });
-      return response;
-    }
-
-    const sessionId = request.headers.get(SESSION_ID_HEADER);
-    if (sessionId) {
-      const existing = host.store.take(sessionId);
-      if (!existing?.transport) {
-        const miss = await host.miss(sessionId);
-        return new Response(miss.body, { status: miss.status, headers: miss.headers });
-      }
-      return existing.transport.handleRequest(request, parsed);
-    }
-
-    const server = await mintServer(request);
-    const transport = host.begin(server, (options) => new Transport(options));
-    await connect(server, transport);
-    const response = await transport.handleRequest(request, parsed);
-    await host.settle(server, transport);
-    return response;
-  };
-
-  handler.close = async (): Promise<void> => {
-    await host?.store.closeAll();
-  };
-  return handler;
+  refuseSessions(options);
+  const { contextFromRequest, toolsFor, serverFor, maxBodyBytes, http, onerror, ...serverOptions } = options;
+  const factory = requestServers({ contextFromRequest, toolsFor, serverFor }, serverOptions, requestOf);
+  const host = createMcpHttpHandler(
+    factory,
+    { ...http, ...(maxBodyBytes === undefined ? {} : { maxRequestBodyBytes: maxBodyBytes }) },
+    onerror,
+  );
+  const serve = (request: Request): Promise<Response> => host.fetch(request);
+  return Object.assign(serve, { notify: host.notify, close: host.close });
 }
 
 /**
- * Connects a server to the loaded transport.
+ * The request a server is being built for: the SDK passes it through as `requestInfo`.
  *
- * The transport satisfies the SDK's `Transport` interface, but this module
- * models only the parts it drives so the public types stay independent of an
- * SDK version the peer range doesn't require — hence the cast at this one seam.
- *
- * @param server - The server that will answer requests arriving on the transport.
- * @param transport - The web-standard transport to attach to the server.
+ * @param context - The SDK's request context.
+ * @returns The request.
  */
-async function connect(server: McpServer, transport: WebTransport): Promise<void> {
-  // biome-ignore lint/suspicious/noExplicitAny: bridging the structural WebTransport to the SDK's Transport
-  await connectServer(server, transport as any);
+function requestOf(context: McpRequestContext): Request {
+  if (context.requestInfo === undefined) {
+    throw packageError('the SDK built a server without the request it answers.');
+  }
+  return context.requestInfo;
 }

@@ -6,11 +6,12 @@
   "excludeFolders": ["dist", "node_modules", "coverage"],
   "excludeFiles": ["README.md", "CHANGELOG.md"],
   "rules": [
-    "Connect a server to your own transport with connectServer(server, transport), never server.connect, or a call with no arguments is rejected.",
+    "Serve with createHttpHandler (Node, mount with app.all) or createFetchHandler (Request/Response); for stdio, serveStdio(createMcpServerFactory(options)) from @cubicecho/mcp-host/stdio.",
     "include and exclude match GraphQL field names (createTodo); toolsFor selects by tool name (create_todo).",
     "graphql_execute obeys include, exclude and allowMutations only, so a field hidden with filter, extensions.mcp.hidden or toolsFor can still be run. Keep permissions on the schema.",
-    "With sessions, contextFromRequest is given the request that started the session for every call. Use the context factory to check each call, and mount the handler with app.all.",
-    "Pass inputSchema: {} to a custom tool without arguments, or the SDK passes its extra object as the first argument."
+    "Version 4 has no sessions option and no connectServer: every request gets its own server on either protocol era, and a server you connect yourself uses server.connect(transport).",
+    "Protocol extensions go in the extensions option as @cubicecho/mcp-host McpExtension values; they cannot be combined with serverFor.",
+    "A custom tool handler is always called as (args, extra), where extra is the SDK 2 ServerContext (extra.http?.authInfo, extra.mcpReq.signal); read request headers in contextFromRequest instead."
   ],
   "previousVersions": []
 }

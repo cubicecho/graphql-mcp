@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
+
 import { buildSchema, type GraphQLObjectType } from 'graphql';
 import { z } from 'zod';
+import { listedInputSchema } from './gated-input.ts';
 import { argsToZodShape, type ZodShapeOptions } from './zod-schema.ts';
 
 const schema = buildSchema(/* GraphQL */ `
@@ -311,7 +312,7 @@ describe('nullBranches', () => {
     argsToZodShape((listSchema.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
 
   const render = (shape: Record<string, unknown>) =>
-    JSON.stringify(toJsonSchemaCompat(z.object(shape as Parameters<typeof z.object>[0])));
+    JSON.stringify(listedInputSchema(z.object(shape as Parameters<typeof z.object>[0])));
 
   test('by default a nullable argument still accepts an explicit null', () => {
     // The default has to keep working: passing `null` to clear a field is a
@@ -452,7 +453,7 @@ describe('inputField', () => {
   const argsOf = (fieldName: string, options?: ZodShapeOptions) =>
     argsToZodShape((schema.getQueryType() as GraphQLObjectType).getFields()[fieldName].args, options);
   const render = (shape: Record<string, unknown>) =>
-    JSON.stringify(toJsonSchemaCompat(z.object(shape as Parameters<typeof z.object>[0])));
+    JSON.stringify(listedInputSchema(z.object(shape as Parameters<typeof z.object>[0])));
 
   const noRelations: ZodShapeOptions = {
     inputField: (field) => /ListRelationFilter/.test(String(field.type)) === false,
@@ -549,7 +550,7 @@ describe('nullBranches byType', () => {
   `);
   const args = (schema.getType('Mutation') as GraphQLObjectType).getFields().updateTask.args;
   const render = (options?: ZodShapeOptions) =>
-    JSON.stringify(toJsonSchemaCompat(z.object(argsToZodShape(args, options) as Parameters<typeof z.object>[0])));
+    JSON.stringify(listedInputSchema(z.object(argsToZodShape(args, options) as Parameters<typeof z.object>[0])));
   /** The null branches surviving anywhere in the rendered schema. */
   const branches = (rendered: string) => (rendered.match(/"null"/g) ?? []).length;
 
@@ -620,7 +621,7 @@ describe('nullBranches byType', () => {
     `);
     const listArgs = (listSchema.getQueryType() as GraphQLObjectType).getFields().q.args;
     const rendered = JSON.stringify(
-      toJsonSchemaCompat(
+      listedInputSchema(
         z.object(
           argsToZodShape(listArgs, {
             nullBranches: { byType: () => 'never' },
