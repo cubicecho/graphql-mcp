@@ -5,17 +5,14 @@ on:
 
 jobs:
   test:
-    name: test (zod ${{ matrix.zod }}, graphql ${{ matrix.graphql }})
+    name: test (graphql ${{ matrix.graphql }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # zod is a peer dependency spanning two majors, and the two differ in
-        # their type names and error wording. Both have to pass, so the suite
-        # runs once per major rather than only against whatever the lockfile
-        # happens to pin.
-        zod: ['^3.25', '^4.0']
-        # graphql spans two majors for the same reason, and v17 is what `npm i
+        # zod is ^4.2 only (MCP SDK 2 renders schemas through zod 4.2's
+        # `~standard.jsonSchema`), so it has no leg. graphql spans two majors,
+        # and the two print differently; v17 is what `npm i
         # graphql` now installs — so the untested leg was the one a new consumer
         # gets by default. `toArgument` (src/catalog/operations.ts) hand-builds a
         # `GraphQLArgument` with a synthetic `astNode`, and v17 reworks
@@ -32,8 +29,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install zod ${{ matrix.zod }} / graphql ${{ matrix.graphql }}
-        run: npm install --no-save "zod@${{ matrix.zod }}" "graphql@${{ matrix.graphql }}"
+      - name: Install graphql ${{ matrix.graphql }}
+        run: npm install --no-save "graphql@${{ matrix.graphql }}"
 
       - name: Lint
         run: npx biome check .
@@ -55,16 +52,16 @@ jobs:
 
       # llms.txt is generated at pack time and not committed. Writing it here fails
       # on a bad page or export, and gives the check an index whose links it
-      # follows. One leg is enough, because neither peer major changes the docs.
+      # follows. One leg is enough, because the graphql major does not change the docs.
       - name: Agent docs
-        if: matrix.zod == '^4.0' && matrix.graphql == '^16'
+        if: matrix.graphql == '^16'
         run: |
           npx agent-docs llms
           npx agent-docs check
 
       # `--ignore-scripts` because the steps above already wrote dist and llms.txt.
       - name: The package ships the agent docs
-        if: matrix.zod == '^4.0' && matrix.graphql == '^16'
+        if: matrix.graphql == '^16'
         run: |
           npm pack --dry-run --ignore-scripts 2>&1 | tee pack.log
           grep -q ' llms.txt$' pack.log
