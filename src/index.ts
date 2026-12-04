@@ -7,7 +7,7 @@
  *
  * The source is grouped into `core` (shared types, defaults, errors), `input` (the arguments a tool takes), `output` (what a tool
  * returns), `catalog` (which tools exist and what each says), `runtime` (registering tools and running calls) and
- * `transport` (serving over HTTP).
+ * `transport` (serving over HTTP). Serving and protocol extensions come from `@cubicecho/mcp-host`.
  *
  * @example
  * ```ts
@@ -17,7 +17,7 @@
  *
  * const app = express();
  * app.use(express.json());
- * app.post('/mcp', createHttpHandler({ schema })); // beside app.post('/graphql', …)
+ * app.all('/mcp', createHttpHandler({ schema })); // beside app.post('/graphql', …)
  * app.listen(4000);
  * ```
  *
@@ -46,14 +46,7 @@ export type {
   ToolDescriptor,
 } from './catalog/tools.ts';
 export { applyNameCase, buildTools, MutationHints, NameCase } from './catalog/tools.ts';
-export {
-  LISTING_DEFAULTS,
-  REPLAY_DEFAULTS,
-  RESULT_DEFAULTS,
-  SEARCH_DEFAULTS,
-  SESSION_DEFAULTS,
-  TOOL_DEFAULTS,
-} from './core/defaults.ts';
+export { RESULT_DEFAULTS, SEARCH_DEFAULTS, TOOL_DEFAULTS } from './core/defaults.ts';
 export type {
   GraphqlError,
   GraphqlExecutor,
@@ -99,34 +92,22 @@ export type {
   CreateMcpServerOptions,
   CustomTool,
   RegisterGraphqlToolsOptions,
+  ScopeForRequest,
   ServerDecorator,
   ServerFactory,
+  ServerRequestScope,
   ToolHandler,
   ToolSelection,
 } from './runtime/server.ts';
 export {
-  connectServer,
   createMcpServer,
+  createMcpServerFactory,
   createServerFactory,
   registerGraphqlTools,
 } from './runtime/server.ts';
-export type {
-  EventId,
-  EventStore,
-  ReplayOption,
-  ReplayOptions,
-  StreamId,
-} from './transport/event-store.ts';
-export { eventStoreFactory, MemoryEventStore } from './transport/event-store.ts';
 export type { FetchHandlerOptions, McpFetchHandler } from './transport/fetch.ts';
 export { createFetchHandler } from './transport/fetch.ts';
 export type { HttpHandlerOptions, McpHttpHandler, McpHttpRequest } from './transport/http.ts';
 export { createHttpHandler } from './transport/http.ts';
+export type { HttpSettings } from './transport/http-settings.ts';
 export type { ServerForRequest, ToolsForRequest } from './transport/request-server.ts';
-export type {
-  ClosableTransport,
-  Session,
-  SessionDirectory,
-  SessionOptions,
-} from './transport/sessions.ts';
-export { MemorySessionDirectory, SESSION_OWNER_HEADER, SessionStore } from './transport/sessions.ts';

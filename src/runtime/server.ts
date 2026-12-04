@@ -2,41 +2,45 @@
  * Wires schema-derived {@link ToolDescriptor}s onto an `McpServer`, binding each to a {@link GraphqlExecutor}, and lets
  * callers register custom tools that add to the generated ones or override them by name.
  *
- * {@link createMcpServer} returns a ready server for stdio or a single long-lived connection. {@link
- * createServerFactory} builds the descriptors once and returns a function that mints a fresh server per call, which the
- * HTTP layer uses to give each stateless request its own server.
+ * Everything derived from the schema is built once, by {@link prepareServer}. Registering it on a server is then
+ * cheap, which matters because the SDK serves HTTP with a fresh server per request. {@link createServerFactory} mints
+ * plain servers from it; {@link createMcpServerFactory} gives `@cubicecho/mcp-host` a factory, which is how
+ * extensions get installed and how both protocol eras are served.
  *
  * A descriptor's {@link ToolDescriptor.outputSchema} is deliberately not registered with the SDK, because registering
  * it obliges the handler to return matching `structuredContent`, and a resolver error leaves `data` partially null, so
  * a conforming result cannot be promised.
  */
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import {
+  type CallToolResult,
+  createMcpServer as createHostServer,
+  type McpExtension,
+  type McpRequestContext,
+  McpServer,
+  type McpServerFactory,
+  type ServerContext,
+} from '@cubicecho/mcp-host';
 import type { GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import { extendSchemaForMcp, type SchemaExtension } from '../catalog/extend.ts';
 import { buildOperationTools, type OperationsInput } from '../catalog/operations.ts';
 import { type BuildToolsOptions, buildTools, type ToolDescriptor } from '../catalog/tools.ts';
-import { LISTING_DEFAULTS, RESULT_DEFAULTS } from '../core/defaults.ts';
+import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
 import { VERSION } from '../core/version.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
+import { gatedInput } from '../input/gated-input.ts';
 import { runExecutor, toCallToolResult } from '../output/result.ts';
 import { createLocalExecutor } from './executor.ts';
-import {
-  BAD_INPUT,
-  BAD_TOOL_CONFIG,
-  guardToolArguments,
-  shareToolListing,
-  ToolListings,
-  type ToolValidators,
-} from './handlers.ts';
+import { BAD_INPUT, BAD_TOOL_CONFIG, checkArguments } from './handlers.ts';
 import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
 
-/** The handler signature for a custom tool: validated args plus the MCP `extra`. */
+/**
+ * The handler signature for a custom tool: the parsed arguments, and the SDK's per-request context (`ctx.http?.authInfo`,
+ * `ctx.mcpReq.signal`), typed `unknown` so a handler written against SDK 1's `extra` still compiles.
+ */
 export type ToolHandler = (args: Record<string, unknown>, extra: unknown) => CallToolResult | Promise<CallToolResult>;
 
 /**
@@ -52,15 +56,12 @@ export interface CustomTool {
   handler: ToolHandler;
 }
 
-/** Derives the per-call GraphQL context from the MCP request's `extra`. */
+/** Derives the per-call GraphQL context from the SDK's per-request context (`ServerContext`). */
 export type ContextFactory = (extra: unknown) => unknown | Promise<unknown>;
 
 /**
- * A hook run on each freshly minted server, after every generated, meta and
- * custom tool is registered and before the listing and argument wrappers are
- * installed — the one window in which `registerPrompt`/`registerResource` can
- * still declare their capabilities, since the SDK's `registerCapabilities`
- * throws once a transport is attached.
+ * A hook run on each freshly minted server, after every generated, meta and custom tool is registered and before the
+ * server is connected, for what this package does not generate, such as `registerPrompt` and `registerResource`.
  *
  * Synchronous by design: see {@link CreateMcpServerOptions.decorateServer}.
  */
@@ -80,9 +81,8 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    */
   executor?: GraphqlExecutor;
   /**
-   * Per-call GraphQL context. A static value, or a factory of the MCP `extra`
-   * (which carries request/auth info under HTTP transport) — use the factory to
-   * derive auth context per request.
+   * Per-call GraphQL context. A static value, or a factory of the SDK's per-request context (which carries
+   * `http.authInfo` under HTTP transport); use the factory to derive auth context per call.
    */
   context?: unknown | ContextFactory;
   /** Custom tools to add or override generated (and meta) ones by name. */
@@ -110,11 +110,10 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    * Runs against each server this factory mints, before it is connected, so you can call what this package does not
    * generate, such as `registerPrompt` and `registerResource`.
    *
-   * It must be synchronous, and a hook that returns a promise is refused, because the server is connected as soon as it
-   * is returned and the SDK cannot register capabilities after that. Register the same tools every time, because the
-   * `tools/list` rendering is shared by every server the factory mints. Prefer the {@link CreateMcpServerOptions.tools}
-   * option for tools, since a tool registered here is outside the argument guard and a malformed call to it gets the
-   * SDK's `-32602` text instead of this package's JSON error envelope.
+   * It must be synchronous, and a hook that returns a promise is refused, because {@link createServerFactory} returns
+   * the server synchronously and the SDK cannot register capabilities once it is connected. Do async work before
+   * building the factory and close over the result. Prefer the {@link CreateMcpServerOptions.tools} option for tools,
+   * since a tool registered here gets the SDK's bare-text validation error instead of this package's JSON envelope.
    */
   decorateServer?: ServerDecorator;
   /**
@@ -144,13 +143,19 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    * remote GraphQL endpoint will not know them.
    */
   extend?: SchemaExtension;
+  /**
+   * Protocol extensions to install (`@cubicecho/mcp-host`'s `McpExtension`): a spec extension such as
+   * `io.modelcontextprotocol/tasks`, or one of your own. Installed by {@link createMcpServerFactory} and the HTTP and
+   * fetch handlers; {@link createServerFactory} mints plain servers and refuses this option.
+   */
+  extensions?: readonly McpExtension[];
 }
 
 /**
  * Builds a single `McpServer` with all generated and custom tools registered.
  *
- * For stateless HTTP, prefer {@link createHttpHandler} (which gives each request
- * its own server). Use this directly for stdio or a single persistent session.
+ * For HTTP, prefer {@link createHttpHandler}; for stdio, `serveStdio(createMcpServerFactory(options))` from
+ * `@cubicecho/mcp-host/stdio`, which serves both protocol eras. Use this for a transport you connect yourself.
  *
  * @param options - Schema, executor, context, and tool options.
  * @returns The server, with its tools registered and not yet connected to a transport.
@@ -180,23 +185,94 @@ export interface ToolSelection {
 export type ServerFactory = (contextOverride?: unknown | ContextFactory, selection?: ToolSelection) => McpServer;
 
 /**
- * Builds the tool descriptors once and returns a factory that mints a fresh
- * `McpServer` (with those tools registered) on each call. The factory accepts an
- * optional context override and an optional {@link ToolSelection}, so per-request
- * callers (e.g. the HTTP handler) can supply request-derived context and a
- * caller-dependent tool set without rebuilding the descriptors.
+ * Builds the tool descriptors once and returns a factory that mints a fresh `McpServer` (with those tools registered)
+ * on each call. The factory accepts an optional context override and an optional {@link ToolSelection}, so a caller
+ * can supply request-derived context and a caller-dependent tool set without rebuilding the descriptors.
  *
  * @param options - Schema, executor, context, and tool options.
  * @returns A {@link ServerFactory}.
+ * @throws When `extensions` is given: a plain server has no way to install them. Use {@link createMcpServerFactory}.
  */
 export function createServerFactory(options: CreateMcpServerOptions): ServerFactory {
+  const hasExtensions = (options.extensions?.length ?? 0) > 0;
+  if (hasExtensions) {
+    throw packageError(
+      'createServerFactory mints plain servers and cannot install extensions. Use createMcpServerFactory, or ' +
+        'createHttpHandler / createFetchHandler, which install them.',
+    );
+  }
+  const prepared = prepareServer(options);
+  return (contextOverride, selection) => {
+    const server = new McpServer(prepared.info);
+    populate(server, prepared, contextOverride ?? options.context, selection);
+    return server;
+  };
+}
+
+/** What one server's tools are chosen and run with, for one request or connection. */
+export interface ServerRequestScope {
+  /** Overrides the `context` option for every call this server answers. */
+  context?: unknown | ContextFactory;
+  /** Narrows the tools the server offers. */
+  selection?: ToolSelection;
+}
+
+/**
+ * Chooses a server's context and tools from what the SDK knows about the request it is built for.
+ *
+ * @param request - The protocol era, `authInfo`, and the web `Request` when served over HTTP.
+ * @returns The scope, or `undefined` for the options' own context and every tool.
+ */
+export type ScopeForRequest = (
+  request: McpRequestContext,
+) => ServerRequestScope | undefined | Promise<ServerRequestScope | undefined>;
+
+/**
+ * Builds the tool descriptors once and returns an `@cubicecho/mcp-host` server factory: one fresh server per HTTP
+ * request or stdio connection, with `extensions` installed, serving both protocol eras.
+ *
+ * ```ts
+ * import { serveStdio } from '@cubicecho/mcp-host/stdio';
+ * serveStdio(createMcpServerFactory({ schema }));
+ * ```
+ *
+ * @param options - Schema, executor, context, tool options and extensions.
+ * @param scopeFor - Chooses each server's context and tools; omitted, every server gets the options' context and
+ *   every tool.
+ * @returns A factory for `serveStdio` or `createMcpHttpHandler`.
+ */
+export function createMcpServerFactory(options: CreateMcpServerOptions, scopeFor?: ScopeForRequest): McpServerFactory {
+  const prepared = prepareServer(options);
+  return createHostServer({
+    ...prepared.info,
+    extensions: options.extensions,
+    register: async (server, request) => {
+      const scope = await scopeFor?.(request);
+      populate(server, prepared, scope?.context ?? options.context, scope?.selection);
+    },
+  });
+}
+
+/** Everything derived from the options once, before any server exists. */
+interface PreparedServer {
+  info: { name: string; version: string };
+  schema: GraphQLSchema;
+  descriptors: ToolDescriptor[];
+  executor: GraphqlExecutor;
+  customTools: CustomTool[];
+  maxChars: number;
+  metaOptions: MetaToolsOptions | null;
+  decorateServer: ServerDecorator | undefined;
+}
+
+/**
+ * Builds what every server shares: the extended schema, the descriptors and the executor.
+ *
+ * @param options - The server options.
+ * @returns The prepared state.
+ */
+function prepareServer(options: CreateMcpServerOptions): PreparedServer {
   const schema = options.extend ? extendSchemaForMcp(options.schema, options.extend) : options.schema;
-  const descriptors = withOperations(schema, buildTools(schema, options), options);
-  const executor = options.executor ?? createLocalExecutor(schema);
-  const customTools = options.tools ?? [];
-  const maxChars = options.maxChars ?? RESULT_DEFAULTS.maxChars;
-  // Shared by every server this factory mints, one rendering per tool set; see `shareToolListing`.
-  const listings = new ToolListings(LISTING_DEFAULTS.maxToolSets);
   // Meta tools default to the surface the generated tools expose, so `execute` cannot reach past it.
   const metaOptions: MetaToolsOptions | null = options.metaTools
     ? {
@@ -207,57 +283,61 @@ export function createServerFactory(options: CreateMcpServerOptions): ServerFact
         maxChars: pickMeta(options, 'maxChars') ?? options.maxChars,
       }
     : null;
-
-  return (contextOverride, selection) => {
-    const context = contextOverride ?? options.context;
-    const offers = offeredBy(selection);
-    const registered: string[] = [];
-    const server = new McpServer({
-      name: options.name ?? DEFAULT_SERVER_NAME,
-      version: options.version ?? VERSION,
-    });
-    // Built per call: `execute` closes over this call's GraphQL context.
-    const metaTools = metaOptions
-      ? buildMetaTools({ schema, executor, resolveContext: (extra) => resolveContext(context, extra) }, metaOptions)
-      : [];
-    // Later wins by name: user `tools` override meta tools, both override generated ones.
-    const byName = new Map<string, CustomTool>();
-    for (const tool of [...metaTools, ...customTools]) {
-      byName.set(tool.name, tool);
-    }
-
-    // The schema each tool's arguments are checked against, collected as they
-    // are registered — the same objects the SDK will validate with.
-    const validators = new Map<string, AnyZodType>();
-
-    for (const descriptor of descriptors) {
-      if (byName.has(descriptor.name) || offers(descriptor.name) === false) {
-        continue;
-      }
-      registered.push(descriptor.name);
-      const input = strictInput(descriptor.inputSchema);
-      validators.set(descriptor.name, input);
-      registerGeneratedTool(server, { descriptor, input, executor, context, maxChars });
-    }
-    for (const tool of byName.values()) {
-      if (offers(tool.name) === false) {
-        continue;
-      }
-      registered.push(tool.name);
-      registerCustomTool(server, tool);
-      // Non-strict, because that is how the SDK wraps a raw shape: the check
-      // here must not reject what the SDK would have accepted.
-      if (tool.inputSchema) {
-        validators.set(tool.name, z.object(tool.inputSchema));
-      }
-    }
-    // Before the wrappers, and before `connect`: prompts and resources can only
-    // declare their capabilities while no transport is attached.
-    runServerDecorator(server, options.decorateServer);
-    shareToolListing(server, listings, registered);
-    guardToolArguments(server, validators satisfies ToolValidators, maxChars);
-    return server;
+  return {
+    info: { name: options.name ?? DEFAULT_SERVER_NAME, version: options.version ?? VERSION },
+    schema,
+    descriptors: withOperations(schema, buildTools(schema, options), options),
+    executor: options.executor ?? createLocalExecutor(schema),
+    customTools: options.tools ?? [],
+    maxChars: options.maxChars ?? RESULT_DEFAULTS.maxChars,
+    metaOptions,
+    decorateServer: options.decorateServer,
   };
+}
+
+/**
+ * Registers every offered tool on a fresh server, then runs the `decorateServer` hook.
+ *
+ * @param server - The server, not yet connected.
+ * @param prepared - What {@link prepareServer} built.
+ * @param context - The GraphQL context for this server's calls.
+ * @param selection - The tools this server offers.
+ */
+function populate(
+  server: McpServer,
+  prepared: PreparedServer,
+  context: unknown | ContextFactory,
+  selection: ToolSelection | undefined,
+): void {
+  const { schema, descriptors, executor, customTools, maxChars, metaOptions } = prepared;
+  const offers = offeredBy(selection);
+  // Built per server: `execute` closes over this server's GraphQL context.
+  const metaTools = metaOptions
+    ? buildMetaTools({ schema, executor, resolveContext: (extra) => resolveContext(context, extra) }, metaOptions)
+    : [];
+  // Later wins by name: user `tools` override meta tools, both override generated ones.
+  const byName = new Map<string, CustomTool>();
+  for (const tool of [...metaTools, ...customTools]) {
+    byName.set(tool.name, tool);
+  }
+  for (const descriptor of descriptors) {
+    if (byName.has(descriptor.name) || offers(descriptor.name) === false) {
+      continue;
+    }
+    registerGeneratedTool(server, {
+      descriptor,
+      input: strictInput(descriptor.inputSchema),
+      executor,
+      context,
+      maxChars,
+    });
+  }
+  for (const tool of byName.values()) {
+    if (offers(tool.name)) {
+      registerCustomTool(server, tool, maxChars);
+    }
+  }
+  runServerDecorator(server, prepared.decorateServer);
 }
 
 /**
@@ -336,14 +416,12 @@ function pickMeta<K extends keyof MetaToolsOptions>(
 /**
  * Runs the `decorateServer` hook, reporting the two ways it can be wrong.
  *
- * A hook is run once per minted server, so under a stateless HTTP handler a
- * throwing one fails every request, not one — the wrapped message says so,
- * because the stack alone reads like a transient fault.
+ * A hook is run once per minted server, so under the HTTP handler a throwing one fails every request, not one — the
+ * wrapped message says so, because the stack alone reads like a transient fault.
  *
- * The thenable check is not paranoia: `(server) => void` structurally accepts an
- * `async` function, and the SDK throws on `registerCapabilities` after a
- * transport is attached — so an awaited registration would fail intermittently,
- * under load, far from its cause.
+ * The thenable check is not paranoia: `(server) => void` structurally accepts an `async` function, and a server is
+ * returned (and connected) without waiting for it, so an awaited registration would land after the client had listed
+ * what the server offers.
  *
  * @param server - The freshly minted server, not yet connected.
  * @param hook - The `decorateServer` option, or `undefined` when the caller gave none.
@@ -358,7 +436,7 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
   } catch (cause) {
     throw packageError(
       'the decorateServer hook threw while preparing a server. It runs on every ' +
-        'server this factory mints, so a stateless handler will fail every request until it ' +
+        'server this factory mints, so the HTTP handler will fail every request until it ' +
         'is fixed.',
       { cause },
     );
@@ -366,77 +444,15 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
   // Cast: the hook is typed `void`; this reads what an async one actually returned.
   if (result && typeof (result as { then?: unknown }).then === 'function') {
     throw packageError(
-      'decorateServer must be synchronous. The server is connected the moment it ' +
-        'is returned, and the SDK refuses to register capabilities once a transport is ' +
-        'attached — so anything registered after an await would answer prompts/list having ' +
-        'told the client at initialize that there were none. Do the async work before creating ' +
-        'the handler and close over the result.',
+      'decorateServer must be synchronous. The server is returned as soon as the hook does, so anything ' +
+        'registered after an await would be missing from what the client was told the server offers. Do the async ' +
+        'work before creating the factory and close over the result.',
     );
   }
 }
 
-/**
- * Connects `server` to `transport`, treating a request that omits `arguments` as one that sent `{}`.
- *
- * The MCP schema makes `arguments` optional, but the SDK validates an omitted one as `undefined` and rejects the
- * request before the handler runs, so a tool or prompt that takes no arguments could not be called without them. The
- * message is corrected instead of the schema, because a schema that accepts `undefined` is no longer recognised as an
- * object schema and the tool is then listed with an empty one. Use this instead of `server.connect` on a server built
- * here.
- *
- * @param server - The MCP server to connect.
- * @param transport - The transport to connect it to.
- */
-export async function connectServer(server: McpServer, transport: Transport): Promise<void> {
-  await server.connect(transport);
-  const handler = transport.onmessage;
-  if (!handler) {
-    return;
-  }
-  transport.onmessage = (message, extra) => handler(withArguments(message), extra);
-}
-
 /** The name a server advertises when the caller gives none. */
 const DEFAULT_SERVER_NAME = 'graphql-mcp-server';
-
-/**
- * Requests whose `params.arguments` the MCP schema makes optional and whose SDK
- * handler parses it anyway: `tools/call` for a tool that takes no arguments, and
- * `prompts/get` for a prompt registered with an empty argument schema. Both are
- * the natural call for a client with nothing to send, and both are rejected
- * before the handler runs.
- */
-const OPTIONAL_ARGUMENTS = new Set(['tools/call', 'prompts/get']);
-
-/**
- * A request with no `arguments`, rewritten to carry an empty object.
- *
- * Copied rather than mutated: the caller's message may be shared (a transport is
- * free to hand the same parsed body to more than one listener), and a request
- * this rewrites in place would be seen changed by anything reading it after.
- *
- * @typeParam T - The type of the incoming message.
- * @param message - A raw JSON-RPC message from the transport.
- * @returns A copy with `params.arguments` set to `{}`, or the same message when it needs no change.
- */
-function withArguments<T>(message: T): T {
-  if (!message || typeof message !== 'object') {
-    return message;
-  }
-  // Cast: a raw JSON-RPC message; each property is checked below before use.
-  const request = message as { method?: unknown; params?: Record<string, unknown> };
-  if (typeof request.method !== 'string' || OPTIONAL_ARGUMENTS.has(request.method) === false) {
-    return message;
-  }
-  if (!request.params || typeof request.params !== 'object') {
-    return message;
-  }
-  if (request.params.arguments !== undefined) {
-    return message;
-  }
-  // Cast: the same message with one field filled in, so still a `T`.
-  return { ...request, params: { ...request.params, arguments: {} } } as T;
-}
 
 /** What {@link registerGraphqlTools} registers and what the tools run against. */
 export interface RegisterGraphqlToolsOptions {
@@ -444,7 +460,7 @@ export interface RegisterGraphqlToolsOptions {
   descriptors: ReadonlyArray<ToolDescriptor>;
   /** Where the tools' operations run. */
   executor: GraphqlExecutor;
-  /** The GraphQL context for each call: a value, or a factory given the MCP `extra`. */
+  /** The GraphQL context for each call: a value, or a factory given the SDK's per-request context. */
   context?: unknown | ContextFactory;
   /**
    * Characters a result may hold before it is truncated.
@@ -466,8 +482,13 @@ export function registerGraphqlTools(
   { descriptors, executor, context, maxChars = RESULT_DEFAULTS.maxChars }: RegisterGraphqlToolsOptions,
 ): void {
   for (const descriptor of descriptors) {
-    const input = strictInput(descriptor.inputSchema);
-    registerGeneratedTool(server, { descriptor, input, executor, context, maxChars });
+    registerGeneratedTool(server, {
+      descriptor,
+      input: strictInput(descriptor.inputSchema),
+      executor,
+      context,
+      maxChars,
+    });
   }
 }
 
@@ -475,14 +496,15 @@ export function registerGraphqlTools(
 interface GeneratedTool {
   descriptor: ToolDescriptor;
   /** The descriptor's input shape, made strict. */
-  input: ReturnType<typeof buildStrictInput>;
+  input: AnyZodType;
   executor: GraphqlExecutor;
   context: unknown | ContextFactory;
   maxChars: number;
 }
 
 /**
- * Registers one generated tool on a server, with a handler that runs its operation through the executor.
+ * Registers one generated tool on a server, with a handler that checks its arguments and runs its operation through
+ * the executor.
  *
  * @param server - The MCP server to register the tool on.
  * @param tool - The descriptor with its strict input schema, executor, context and result budget.
@@ -496,21 +518,23 @@ function registerGeneratedTool(
     {
       title: descriptor.title,
       description: descriptor.description,
-      inputSchema: input,
+      inputSchema: gatedInput(input),
       annotations: descriptor.annotations,
     },
-    async (args: Record<string, unknown>, extra: unknown) => {
-      const mapped = await toVariables(descriptor, args, extra, maxChars);
+    async (sent: unknown, extra: ServerContext) => {
+      const checked = await checkArguments(input, sent, maxChars);
+      if ('failure' in checked) {
+        return checked.failure;
+      }
+      const mapped = await toVariables(descriptor, checked.args, extra, maxChars);
       if ('failure' in mapped) {
         return mapped.failure;
       }
-      const { variables } = mapped;
-      const resolvedContext = await resolveContext(context, extra);
       const result = await runExecutor(executor, {
         query: descriptor.query,
-        variables,
+        variables: mapped.variables,
         operationName: descriptor.operationName,
-        context: resolvedContext,
+        context: await resolveContext(context, extra),
       });
       return toCallToolResult(result, maxChars, descriptor.pageHint);
     },
@@ -526,7 +550,7 @@ function registerGeneratedTool(
  *
  * @param descriptor - The tool being called, read for its argument names and optional mapper.
  * @param args - The validated arguments of the call.
- * @param extra - The MCP `extra` of the call, passed to the mapper.
+ * @param extra - The SDK's per-request context of the call, passed to the mapper.
  * @param maxChars - Character budget for a failure result.
  * @returns The declared variables that have a value, or a `failure` when the mapper throws or returns an
  * undeclared name.
@@ -580,63 +604,80 @@ function failureOf(message: string, code: string, maxChars: number): CallToolRes
 }
 
 /**
- * The strict object schema for each descriptor shape, which a generated tool's arguments are registered and checked
- * against. It is strict because the SDK wraps a raw shape in a plain `z.object` that strips unknown keys, so a
- * misspelled argument would be discarded and the call would still succeed. Each schema is built once per shape, because
- * stateless HTTP registers every tool again on every request.
+ * The object schema each descriptor shape is checked against, built once per shape and reused by every server. A
+ * generated tool's is strict, so a misspelled argument is reported rather than dropped; a custom tool's is not, as
+ * SDK 1 accepted unknown keys on a raw shape and custom tools were written against that.
  */
-const strictInputs = new WeakMap<ZodShape, ReturnType<typeof buildStrictInput>>();
+const strictInputs = new WeakMap<ZodShape, AnyZodType>();
+const looseInputs = new WeakMap<ZodShape, AnyZodType>();
 
 /**
- * Builds the object schema that rejects any key the shape does not declare.
- *
- * @param shape - The input shape of a generated tool.
- * @returns The strict Zod object schema.
- */
-function buildStrictInput(shape: ZodShape) {
-  return z.object(shape).strict();
-}
-
-/**
- * Gives the strict schema for a shape, building it on first use and reusing it afterwards.
+ * Gives the strict schema for a shape, building it on first use.
  *
  * @param shape - The input shape of a generated tool.
  * @returns The cached strict Zod object schema.
  */
-function strictInput(shape: ZodShape): ReturnType<typeof buildStrictInput> {
-  const cached = strictInputs.get(shape);
+function strictInput(shape: ZodShape): AnyZodType {
+  return cachedInput(strictInputs, shape, () => z.object(shape).strict());
+}
+
+/**
+ * Gives the plain object schema for a custom tool's shape, building it on first use.
+ *
+ * @param shape - The input shape of a custom tool.
+ * @returns The cached Zod object schema.
+ */
+function looseInput(shape: ZodShape): AnyZodType {
+  return cachedInput(looseInputs, shape, () => z.object(shape));
+}
+
+/**
+ * Reads a schema from a cache, building and storing it on a miss.
+ *
+ * @param cache - The cache keyed by shape.
+ * @param shape - The shape.
+ * @param build - Builds the schema.
+ * @returns The cached schema.
+ */
+function cachedInput(cache: WeakMap<ZodShape, AnyZodType>, shape: ZodShape, build: () => AnyZodType): AnyZodType {
+  const cached = cache.get(shape);
   if (cached) {
     return cached;
   }
-  const schema = buildStrictInput(shape);
-  strictInputs.set(shape, schema);
+  const schema = build();
+  cache.set(shape, schema);
   return schema;
 }
 
 /**
- * Registers a user-supplied tool on a server, with or without an input schema.
+ * Registers a user-supplied tool on a server, checking its arguments in the same envelope as a generated tool's.
  *
  * @param server - The MCP server to register the tool on.
  * @param tool - The tool to register.
+ * @param maxChars - Character budget for a rejected call's error body.
  */
-function registerCustomTool(server: McpServer, tool: CustomTool): void {
-  // The SDK's overloads differ by whether `inputSchema` is present; cast the
-  // config/handler at this boundary so callers get a single clean `CustomTool`.
-  const config = {
-    title: tool.title,
-    description: tool.description,
-    annotations: tool.annotations,
-    ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-  };
-  // biome-ignore lint/suspicious/noExplicitAny: bridging our uniform CustomTool to the SDK's split overloads
-  server.registerTool(tool.name, config as any, tool.handler as any);
+function registerCustomTool(server: McpServer, tool: CustomTool, maxChars: number): void {
+  const config = { title: tool.title, description: tool.description, annotations: tool.annotations };
+  if (tool.inputSchema === undefined) {
+    server.registerTool(tool.name, config, async (extra: ServerContext) => tool.handler({}, extra));
+    return;
+  }
+  const input = looseInput(tool.inputSchema);
+  server.registerTool(
+    tool.name,
+    { ...config, inputSchema: gatedInput(input) },
+    async (sent: unknown, extra: ServerContext) => {
+      const checked = await checkArguments(input, sent, maxChars);
+      return 'failure' in checked ? checked.failure : tool.handler(checked.args, extra);
+    },
+  );
 }
 
 /**
  * Resolves the GraphQL context for one call.
  *
  * @param context - A static context value, or a factory that derives one.
- * @param extra - The MCP `extra` of the call, passed to the factory.
+ * @param extra - The SDK's per-request context of the call, passed to the factory.
  * @returns What the factory returns, or the static value as given.
  */
 async function resolveContext(context: unknown | ContextFactory, extra: unknown): Promise<unknown> {

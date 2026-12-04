@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
+
 import { buildSchema, GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
 import { z } from 'zod';
 import { makeTodoSchema, setMcpExtensions } from '../core/fixtures.test.ts';
+import { listedInputSchema } from '../input/gated-input.ts';
 import type { NullBranchesByType } from '../input/zod-schema.ts';
 import { applyNameCase, buildTools } from './tools.ts';
 
@@ -447,7 +448,7 @@ const HAS_META = typeof (z.string() as { meta?: unknown }).meta === 'function';
 /** The rendered JSON Schema properties for a single-field schema's only tool. */
 function renderedArgs(sdl: string): Record<string, { default?: unknown }> {
   const tool = buildTools(buildSchema(sdl))[0];
-  const rendered = toJsonSchemaCompat(z.object(tool.inputSchema)) as {
+  const rendered = listedInputSchema(z.object(tool.inputSchema)) as {
     properties: Record<string, { default?: unknown }>;
   };
   return rendered.properties;
@@ -545,7 +546,7 @@ describe('buildTools argument defaults', () => {
     });
     assert.match(buildTools(schema)[0].description, /`limit`: `Int` \(omit for the default `25`/);
     if (HAS_META) {
-      const rendered = toJsonSchemaCompat(z.object(buildTools(schema)[0].inputSchema)) as {
+      const rendered = listedInputSchema(z.object(buildTools(schema)[0].inputSchema)) as {
         properties: Record<string, { default?: unknown }>;
       };
       assert.equal(rendered.properties.limit?.default, 25);
@@ -811,7 +812,7 @@ describe('buildTools per-field null branches', () => {
 
   const byName = (tools: ReturnType<typeof buildTools>) => new Map(tools.map((t) => [t.name, t]));
   const render = (tool?: ReturnType<typeof buildTools>[number]) =>
-    JSON.stringify(toJsonSchemaCompat(z.object(tool?.inputSchema ?? {})));
+    JSON.stringify(listedInputSchema(z.object(tool?.inputSchema ?? {})));
 
   test('a descriptor records the setting it was built at', () => {
     assert.equal(buildTools(schema)[0].nullBranches, 'always');
@@ -1042,7 +1043,7 @@ describe('buildTools per-type null branches', () => {
   const schema = buildSchema(sdl);
   const byName = (tools: ReturnType<typeof buildTools>) => new Map(tools.map((t) => [t.name, t]));
   const render = (tool?: ReturnType<typeof buildTools>[number]) =>
-    JSON.stringify(toJsonSchemaCompat(z.object(tool?.inputSchema ?? {})));
+    JSON.stringify(listedInputSchema(z.object(tool?.inputSchema ?? {})));
   const filtersOnly: NullBranchesByType = {
     byType: (type) => (type.name === 'TaskFilters' ? 'never' : 'always'),
   };

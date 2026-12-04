@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { REPLAY_DEFAULTS, RESULT_DEFAULTS, SEARCH_DEFAULTS, SESSION_DEFAULTS, TOOL_DEFAULTS } from '../index.ts';
+import { RESULT_DEFAULTS, SEARCH_DEFAULTS, TOOL_DEFAULTS } from '../index.ts';
 
 describe('defaults', () => {
   test('every group is frozen', () => {
-    for (const group of [TOOL_DEFAULTS, RESULT_DEFAULTS, SEARCH_DEFAULTS, REPLAY_DEFAULTS, SESSION_DEFAULTS]) {
+    for (const group of [TOOL_DEFAULTS, RESULT_DEFAULTS, SEARCH_DEFAULTS]) {
       assert.equal(Object.isFrozen(group), true);
     }
   });

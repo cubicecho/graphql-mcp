@@ -12,7 +12,7 @@
  * raw document would be a way around the allow-list.
  */
 
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@cubicecho/mcp-host';
 import {
   type DocumentNode,
   type GraphQLArgument,
