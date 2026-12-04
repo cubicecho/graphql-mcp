@@ -5,13 +5,12 @@
  * `ServerResponse`; a body already parsed onto `req.body` is used as it is.
  *
  * The SDK hands the server factory a web `Request` rebuilt from the Node one, without its socket or anything a
- * framework attached (`req.ip`, `req.user`). So the Node request is carried to the factory in an `AsyncLocalStorage`,
- * and `contextFromRequest`, `toolsFor` and `serverFor` see the request the framework gave.
+ * framework attached (`req.ip`, `req.user`). `@cubicecho/mcp-host` keeps the Node request for the factory
+ * (`currentNodeRequest`), so `contextFromRequest`, `toolsFor` and `serverFor` see the request the framework gave.
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createMcpHttpHandler, type McpHostHandler } from '@cubicecho/mcp-host';
+import { createMcpHttpHandler, currentNodeRequest, type McpHostHandler } from '@cubicecho/mcp-host';
 import { packageError } from '../core/errors.ts';
 import type { CreateMcpServerOptions } from '../runtime/server.ts';
 import { type HttpSettings, refuseSessions } from './http-settings.ts';
@@ -86,9 +85,9 @@ export interface HttpHandlerOptions extends CreateMcpServerOptions {
 export function createHttpHandler(options: HttpHandlerOptions): McpHttpHandler {
   refuseSessions(options);
   const { contextFromRequest, toolsFor, serverFor, maxBodyBytes, http, onerror, ...serverOptions } = options;
-  const current = new AsyncLocalStorage<McpHttpRequest>();
   const factory = requestServers({ contextFromRequest, toolsFor, serverFor }, serverOptions, () => {
-    const request = current.getStore();
+    // Cast: mcp-host types the request it keeps structurally; it is the one the framework passed to `serve`.
+    const request = currentNodeRequest() as McpHttpRequest | undefined;
     if (request === undefined) {
       throw packageError('the HTTP handler was reached through `fetch`; use createFetchHandler for web requests.');
     }
@@ -99,6 +98,6 @@ export function createHttpHandler(options: HttpHandlerOptions): McpHttpHandler {
     { ...http, ...(maxBodyBytes === undefined ? {} : { maxRequestBodyBytes: maxBodyBytes }) },
     onerror,
   );
-  const serve = (req: McpHttpRequest, res: ServerResponse): Promise<void> => current.run(req, () => host(req, res));
+  const serve = (req: McpHttpRequest, res: ServerResponse): Promise<void> => host(req, res);
   return Object.assign(serve, { fetch: host.fetch, notify: host.notify, close: host.close });
 }

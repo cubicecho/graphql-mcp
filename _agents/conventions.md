@@ -12,8 +12,7 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
 ## Dependencies
 
 - **Dependencies:** `@graphql-tools/schema` (schema merging for the `extend`
-  option) is the only runtime dependency. `@cubicecho/mcp-host` (`^1`),
-  `@modelcontextprotocol/server` (`^2.4`, for one type), `graphql` (`>=16 <18`)
+  option) is the only runtime dependency. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
   and `zod` (`^4.2`) are **peer deps** — zod because the SDK renders the
   caller's schemas through `~standard.jsonSchema`, which zod has from 4.2, and a
   second copy in our own tree makes `instanceof` checks fail across the
@@ -377,13 +376,13 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   hatch for a server that differs in more than tools (per-caller prompts), and
   is refused beside `toolsFor`, which would have nothing of ours to narrow, and
   beside `extensions`, which would not be installed on it.
-- **The Node request reaches the hooks through `AsyncLocalStorage`** (`http.ts`).
+- **The Node request reaches the hooks through `currentNodeRequest()`** (`http.ts`).
   The SDK hands the server factory a web `Request` rebuilt from headers, without
-  the socket or what a framework attached (`req.ip`), and hosts read both. So
-  `createHttpHandler` runs the host handler inside `current.run(req, …)` and the
-  factory reads `current.getStore()`. `fetch.ts` takes `requestInfo` instead
-  and imports nothing from `node:`, which is why the shared bits live in
-  `http-settings.ts` rather than in `http.ts`.
+  the socket or what a framework attached (`req.ip`), and hosts read both.
+  `@cubicecho/mcp-host`'s Node handler keeps the request it was given for the
+  factory, so `createHttpHandler` reads it there. `fetch.ts` takes
+  `requestInfo` instead and imports nothing from `node:`, which is why the
+  shared bits live in `http-settings.ts` rather than in `http.ts`.
 - **Two handlers, one behaviour.** `http.ts` (Node) and `fetch.ts`
   (`Request`/`Response`) differ only in how a request reaches the factory;
   `request-server.ts` builds the factory for both, and both refuse the removed
