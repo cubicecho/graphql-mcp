@@ -22,6 +22,7 @@ import {
   isUnionType,
 } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { defaultJsonOf } from '../input/zod-schema.ts';
 
 /**
  * Builds a selection set string (e.g. `{ id name author { id __typename } }`)
@@ -97,8 +98,9 @@ export function returnedFields(
   const returned: ReturnedField[] = [];
   const nextPath = new Set(path).add(type.name);
   for (const [name, field] of Object.entries(type.getFields())) {
-    // Can't auto-select a field that requires arguments we don't have.
-    if (field.args.some((arg) => isNonNullType(arg.type) && arg.defaultValue === undefined)) {
+    // Can't auto-select a field that requires arguments we don't have. `defaultJsonOf`, not `arg.defaultValue`:
+    // graphql 17 leaves that unset for an SDL default.
+    if (field.args.some((arg) => isNonNullType(arg.type) && defaultJsonOf(arg) === undefined)) {
       continue;
     }
     const named = getNamedType(field.type);

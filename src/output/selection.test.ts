@@ -32,6 +32,11 @@ describe('buildSelectionSet', () => {
     assert.equal(buildSelectionSet(type), '{ id __typename }');
   });
 
+  test('selects a field whose non-null argument has a default', () => {
+    const sdl = `type A { id: String thumb(crop: Boolean! = false): String } type Query { a: A }`;
+    assert.equal(buildSelectionSet(fieldType(sdl, 'a')), '{ id thumb __typename }');
+  });
+
   test('guards against recursive types via the path', () => {
     // User -> todos: [Todo] -> createdBy: User would recurse forever.
     const sdl = `
