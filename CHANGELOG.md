@@ -1,3 +1,10 @@
+## [4.0.1](https://github.com/cubicecho/graphql-mcp/compare/v4.0.0...v4.0.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* ship MIGRATING-4.md in the package ([de4c645](https://github.com/cubicecho/graphql-mcp/commit/de4c645b9a78b785e230846d5bc3d1e84a312c73))
+
 # [4.0.0](https://github.com/cubicecho/graphql-mcp/compare/v3.2.0...v4.0.0) (2026-12-04)
 
 
