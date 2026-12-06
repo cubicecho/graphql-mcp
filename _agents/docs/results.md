@@ -16,7 +16,7 @@ A generated or operation tool returns one text block of JSON:
 
 - `isError` is set only when there are errors and no root field came back non-null. Otherwise the result is partial, and carries a `note`.
 - Errors keep `message`, `path` and a non-empty `extensions`. `locations` are dropped, because they point into a query the agent never wrote.
-- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`.
+- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`. So is a `context` factory that throws or rejects, or a `contextFromRequest` that does without `toolsFor` or `serverFor`; the executor is then not called.
 
 Read it in a client:
 
@@ -80,7 +80,7 @@ Paging arguments are recognised by name, in any casing: `first`/`after`, `last`/
 
 - The meta tools `introspect`, `search` and `validate` answer in prose, and `execute` refuses a document in prose. A document that runs is answered with the envelope.
 - A [custom tool](custom-tools.md) returns whatever its handler returns, with no size limit. Use `toCallToolResult` for the envelope.
-- A `context` factory, `contextFromRequest` or custom handler that throws inside a call is answered by the SDK with the bare message and `isError`.
+- A custom handler that throws inside a call is answered by the SDK with the bare message and `isError`.
 - Tools added with `registerGraphqlTools` or in `decorateServer` have no argument guard, so bad arguments are the SDK's `-32602` text.
 - A call to a tool that is not registered is the SDK's `Tool … not found`.
 

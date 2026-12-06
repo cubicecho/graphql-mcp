@@ -12,7 +12,14 @@ import type { Client } from '@modelcontextprotocol/client';
 import { buildSchema } from 'graphql';
 import { z } from 'zod';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
-import { bodyOf, makeTodoSchema, type TextResult, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/fixtures.test.ts';
+import {
+  bodyOf,
+  makeTodoSchema,
+  setMcpExtensions,
+  type TextResult,
+  TODO_FRAGMENTS,
+  TODO_OPERATIONS,
+} from '../core/fixtures.test.ts';
 import { runExecutor, toCallToolResult } from '../index.ts';
 import { createLocalExecutor } from './executor.ts';
 import {
@@ -282,6 +289,42 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
+      describe('a context factory that fails is answered with the envelope', () => {
+        const failures = {
+          throws: () => {
+            throw new Error('no token');
+          },
+          rejects: async () => {
+            throw new Error('no token');
+          },
+        };
+        for (const [how, context] of Object.entries(failures)) {
+          for (const [tool, args] of [
+            ['todos', {}],
+            ['graphql_execute', { query: '{ todos { id } }' }],
+          ] as const) {
+            test(`${tool}, when the factory ${how}`, async () => {
+              const { schema } = makeTodoSchema();
+              let ran = false;
+              const server = createMcpServer({
+                schema,
+                metaTools: true,
+                context,
+                executor: async () => {
+                  ran = true;
+                  return { data: { todos: [] } };
+                },
+              });
+              const client = await connect(server);
+              const result = parseResult(await client.callTool({ name: tool, arguments: args }));
+              assert.deepEqual(result, { isError: true, errors: [{ message: 'no token' }] });
+              assert.equal(ran, false);
+              await client.close();
+            });
+          }
+        }
+      });
+
       test('a custom tool can reuse the exported result helpers', async () => {
         // Without these on the public API a custom tool has to hand-roll `isError`,
         // and would reintroduce the partial-result bug the generated tools fixed.
@@ -332,6 +375,35 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'todo', arguments: {} });
         assert.equal(bodyOf(result), 'custom!');
+        await client.close();
+      });
+
+      test('a custom tool without inputSchema is called with ({}, extra), like one with an empty shape', async () => {
+        // SDK 1 called a tool without an input schema as (extra), so args held the request context (#38).
+        const { schema, root } = makeTodoSchema();
+        const calls: Record<string, { args: unknown; extra: unknown }> = {};
+        const recorder =
+          (name: string) =>
+          (args: Record<string, unknown>, extra: unknown): { content: { type: 'text'; text: string }[] } => {
+            calls[name] = { args, extra };
+            return { content: [{ type: 'text', text: 'ok' }] };
+          };
+        const server = createMcpServer({
+          schema,
+          executor: createLocalExecutor(schema, { rootValue: root }),
+          tools: [
+            { name: 'none', description: 'no inputSchema', handler: recorder('none') },
+            { name: 'empty', description: 'an empty inputSchema', inputSchema: {}, handler: recorder('empty') },
+          ],
+        });
+        const client = await connect(server);
+
+        for (const name of ['none', 'empty']) {
+          assert.equal(bodyOf(await client.callTool({ name })), 'ok');
+          assert.deepEqual(calls[name].args, {});
+          const extra = calls[name].extra as { mcpReq?: { signal?: unknown } };
+          assert.ok(extra.mcpReq?.signal instanceof AbortSignal, `${name}: extra carries the request's signal`);
+        }
         await client.close();
       });
 
@@ -448,6 +520,107 @@ for (const [era, connectEra] of BOTH_ERAS) {
         })) as TextResult;
         assert.equal(result.isError, true);
         assert.match(result.content[0].text, /Not permitted: `createTodo`/);
+        await client.close();
+      });
+
+      test('the execute meta tool refuses a field the server filter drops', async () => {
+        const { schema, root } = makeTodoSchema();
+        const server = createMcpServer({
+          schema,
+          executor: createLocalExecutor(schema, { rootValue: root }),
+          filter: (field) => field.name !== 'todo',
+          metaTools: true,
+        });
+        const client = await connect(server);
+
+        const denied = (await client.callTool({
+          name: 'graphql_execute',
+          arguments: { query: '{ todo(id: "todo-1") { id } }' },
+        })) as TextResult;
+        assert.equal(denied.isError, true);
+        assert.match(denied.content[0].text, /Not permitted: `todo`/);
+
+        const ok = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ todos { id } }' } });
+        assert.equal(parseResult(ok).isError, false);
+
+        const overview = (await client.callTool({ name: 'graphql_introspect', arguments: {} })) as TextResult;
+        assert.doesNotMatch(overview.content[0].text, /^ {2}todo\(/m);
+        await client.close();
+      });
+
+      test('the execute meta tool refuses a field marked extensions.mcp.hidden', async () => {
+        const { schema, root } = makeTodoSchema();
+        setMcpExtensions(schema, 'Mutation', 'createTodo', { hidden: true });
+        const server = createMcpServer({
+          schema,
+          executor: createLocalExecutor(schema, { rootValue: root }),
+          metaTools: true,
+        });
+        const client = await connect(server);
+
+        const denied = (await client.callTool({
+          name: 'graphql_execute',
+          arguments: { query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }' },
+        })) as TextResult;
+        assert.equal(denied.isError, true);
+        assert.match(denied.content[0].text, /Not permitted: `createTodo`/);
+
+        const search = (await client.callTool({
+          name: 'graphql_search',
+          arguments: { query: 'createTodo' },
+        })) as TextResult;
+        assert.doesNotMatch(search.content[0].text, /Mutation\.createTodo/);
+        await client.close();
+      });
+
+      test('metaTools.filter overrides the server filter for execute', async () => {
+        const { schema, root } = makeTodoSchema();
+        const server = createMcpServer({
+          schema,
+          executor: createLocalExecutor(schema, { rootValue: root }),
+          filter: (field) => field.name !== 'todo',
+          metaTools: { filter: (field) => field.name !== 'todos' },
+        });
+        const client = await connect(server);
+
+        const ok = await client.callTool({
+          name: 'graphql_execute',
+          arguments: { query: '{ todo(id: "todo-1") { id } }' },
+        });
+        assert.equal(parseResult(ok).isError, false);
+
+        const denied = (await client.callTool({
+          name: 'graphql_execute',
+          arguments: { query: '{ todos { id } }' },
+        })) as TextResult;
+        assert.match(denied.content[0].text, /Not permitted: `todos`/);
+        await client.close();
+      });
+
+      test('includeDeprecated: false limits the listing, not the execute meta tool', async () => {
+        const schema = buildSchema(`
+          type Query {
+            ok: String
+            old: String @deprecated(reason: "use ok")
+          }
+        `);
+        const server = createMcpServer({
+          schema,
+          executor: createLocalExecutor(schema, { rootValue: { ok: 'yes', old: 'still' } }),
+          includeDeprecated: false,
+          metaTools: true,
+        });
+        const client = await connect(server);
+
+        const { tools } = await client.listTools();
+        assert.notEqual(
+          tools.some((t) => t.name === 'old'),
+          true,
+        );
+        const result = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ old }' } });
+        const { isError, data } = parseResult(result);
+        assert.equal(isError, false);
+        assert.deepEqual(data, { old: 'still' });
         await client.close();
       });
 

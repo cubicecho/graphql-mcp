@@ -162,6 +162,38 @@ for (const [era, connectEra] of BOTH_ERAS) {
       });
     });
 
+    describe('createHttpHandler with a contextFromRequest that throws', () => {
+      let server: { url: URL; close: () => void };
+
+      before(async () => {
+        const { schema, root } = makeTodoSchema();
+        const handler = createHttpHandler({
+          schema,
+          metaTools: true,
+          executor: createLocalExecutor(schema, { rootValue: root }),
+          contextFromRequest: () => {
+            throw new Error('missing bearer token');
+          },
+        });
+        server = await host(handler);
+      });
+
+      after(() => server.close());
+
+      for (const [tool, args] of [
+        ['todos', {}],
+        ['graphql_execute', { query: '{ todos { id } }' }],
+      ] as const) {
+        test(`${tool} answers with the JSON envelope`, async () => {
+          const client = await connect(server.url);
+          const result = (await client.callTool({ name: tool, arguments: args })) as TextResult;
+          assert.equal(result.isError, true);
+          assert.deepEqual(JSON.parse(result.content[0].text), { errors: [{ message: 'missing bearer token' }] });
+          await client.close();
+        });
+      }
+    });
+
     describe('createHttpHandler with decorateServer', () => {
       // The hook is the only window in which a prompt can declare its capability:
       // the SDK refuses to register one once a transport is attached, and the

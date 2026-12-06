@@ -34,6 +34,7 @@ export const handler = createHttpHandler({
     prefix: 'todo_api_', // default 'graphql_'
     include: ['Query.*'], // default: the server's include
     exclude: ['Query.auditLog'], // default: the server's exclude
+    filter: (field) => field.name.startsWith('internal') === false, // default: the server's filter
     allowMutations: false, // default: includeMutations
     maxChars: 20_000, // default: the server's maxChars
   },
@@ -44,17 +45,18 @@ Keep `introspect` with `execute`: the description of `execute` points to it, and
 
 ## What execute may call
 
-Every root field of the document is checked, through fragments and aliases, against the `include` and `exclude` patterns and `allowMutations`. Subscriptions are refused.
+Every root field of the document is checked, through fragments and aliases, against the `include` and `exclude` patterns, `filter`, `extensions.mcp.hidden` and `allowMutations`. Subscriptions are refused.
 
 | Server option | `graphql_execute` |
 | --- | --- |
-| `include`, `exclude` | Obeys them |
+| `include`, `exclude`, `filter` | Obeys them |
+| `extensions.mcp.hidden` | Refuses the field |
 | `includeMutations: false` | Refuses mutations, unless `allowMutations: true` |
 | `includeQueries: false` | Still runs queries |
-| `filter`, `extensions.mcp.hidden`, `includeDeprecated: false` | Does not read them, so those fields stay callable |
+| `includeDeprecated: false` | Does not read it, so deprecated fields stay callable |
 | `toolsFor` | Can leave out `graphql_execute` itself, and does not limit what it runs |
 
-Use `exclude` for a field no agent may call, and permissions on the schema for anything that matters. `introspect` with a type name, and `validate`, see the whole schema, denied fields included. Documents are validated with graphql-js's standard rules only, so there is no depth or cost limit.
+Use `exclude` or `filter` for a field no agent may call, and permissions on the schema for anything that matters. `introspect` with a type name, and `validate`, see the whole schema, denied fields included. Documents are validated with graphql-js's standard rules only, so there is no depth or cost limit.
 
 `graphql_execute` is one tool, so with mutations allowed it is annotated destructive for reads too.
 

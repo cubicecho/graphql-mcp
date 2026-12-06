@@ -268,6 +268,32 @@ export async function runExecutor(executor: GraphqlExecutor, request: ExecutorRe
 }
 
 /**
+ * Resolves a call's context, then runs `request` through `executor` with it, turning a thrown or rejected context
+ * into an `{ errors }` result as {@link runExecutor} does for the executor.
+ *
+ * A missing or expired token is the usual reason a context factory throws, and that is the failure a client most
+ * needs to read in the parseable body. The executor is not called when the context fails.
+ *
+ * @param executor - Where the operation runs.
+ * @param request - The GraphQL request to run, without its context.
+ * @param resolveContext - Derives the call's context; it may throw or reject.
+ * @returns The executor's result, or a result with one error message when the context or the executor fails.
+ */
+export async function runWithContext(
+  executor: GraphqlExecutor,
+  request: Omit<ExecutorRequest, 'context'>,
+  resolveContext: () => unknown,
+): Promise<GraphqlResult> {
+  let context: unknown;
+  try {
+    context = await resolveContext();
+  } catch (cause) {
+    return { errors: [{ message: messageOf(cause, 'The GraphQL context could not be resolved.') }] };
+  }
+  return runExecutor(executor, { ...request, context });
+}
+
+/**
  * Whether `data` holds anything the agent can use: at least one non-null root
  * field. `null`/absent `data` is a top-level or transport failure, and
  * `{ field: null }` — what a nullable root field yields when its resolver throws
