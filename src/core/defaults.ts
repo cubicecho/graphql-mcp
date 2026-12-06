@@ -13,7 +13,9 @@ export const TOOL_DEFAULTS: Readonly<{
   exampleDepth: number;
   /** The mode a nullable input position takes. */
   nullBranches: NullBranches;
-}> = Object.freeze({ selectionDepth: 2, exampleDepth: 3, nullBranches: NullBranches.always });
+  /** The most implementations an interface may have and still be expanded into an inline fragment per type. */
+  maxImplementations: number;
+}> = Object.freeze({ selectionDepth: 2, exampleDepth: 3, nullBranches: NullBranches.always, maxImplementations: 8 });
 
 /** Limits on a tool result. */
 export const RESULT_DEFAULTS: Readonly<{

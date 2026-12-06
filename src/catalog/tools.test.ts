@@ -122,6 +122,28 @@ describe('buildTools', () => {
     assert.doesNotMatch(tools.find((t) => t.name === 'me')?.description ?? '', /Not selected/);
   });
 
+  test("a tool returning an interface selects each implementation's fields, or says why it could not", () => {
+    const wide = Array.from({ length: 9 }, (_, index) => `type W${index} implements Wide { id: ID! }`).join(' ');
+    const schema = buildSchema(`
+      interface Node { id: ID! }
+      type User implements Node { id: ID! name: String }
+      interface Wide { id: ID! }
+      ${wide}
+      type Query { node(id: ID!): Node wide: Wide }
+    `);
+    const tools = buildTools(schema);
+    const node = tools.find((t) => t.name === 'node');
+    assert.ok(node);
+    assert.match(node.query, /node\(id: \$id\) \{ id __typename \.\.\. on User \{ name \} \}/);
+    assert.deepEqual(node.outputSchema.parse({ id: '1', name: 'Ada', __typename: 'User' }), {
+      id: '1',
+      name: 'Ada',
+      __typename: 'User',
+    });
+    const description = tools.find((t) => t.name === 'wide')?.description ?? '';
+    assert.match(description, /because it has more than 8 implementations: Wide \(9\)$/);
+  });
+
   test('annotations mark queries read-only and mutations destructive', () => {
     const { schema } = makeTodoSchema();
     const tools = buildTools(schema);

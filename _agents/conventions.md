@@ -320,9 +320,19 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   a Zod schema for what the generated operation actually returns, so it obeys the
   same skip/depth/cycle rules and is driven by the *same* `selectionDepth` —
   there is no separate depth option, because a schema describing fields the query
-  never selects would be wrong. The rules live once, in `returnedFields`
-  (`selection.ts`), which both modules walk; a test in `output-schema.test.ts`
-  compares the two path by path.
+  never selects would be wrong. The rules live once, in `returnedFields`,
+  `implementationsOf` and `implementationFields` (`selection.ts`), which both
+  modules walk; a test in `output-schema.test.ts` compares the two path by path,
+  with and without interface expansion.
+- **An interface expands per implementation, up to a cap (#11).** Given the
+  schema, its selection adds `... on Impl { … }` for the fields each
+  implementation adds, and its output schema becomes a union keyed by the
+  `__typename` literal, as a union's does. The selection is printed in the
+  tool description, so each implementation costs description bytes at every
+  level it appears; past `TOOL_DEFAULTS.maxImplementations` the interface keeps
+  its own fields and the description names it. The schema is an optional last
+  argument of `buildSelectionSet`, `buildOutputSchema` and `buildOperation`, so
+  without one they select as before.
 - **One place formats results: `result.ts`.** Generated tools and the `execute`
   meta tool both hand their `GraphqlResult` to `toCallToolResult`, so success,
   failure, and size read the same everywhere. Three rules live there, all about

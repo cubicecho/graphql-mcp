@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { fieldType } from '../core/fixtures.test.ts';
-import { buildSelectionSet, skippedForArguments } from './selection.ts';
+import { buildSelectionSet, selectionGaps } from './selection.ts';
 
 describe('buildSelectionSet', () => {
   test('scalar return types have no selection set', () => {
@@ -59,19 +61,19 @@ describe('buildSelectionSet', () => {
   });
 });
 
-describe('skippedForArguments', () => {
+describe('selectionGaps needArguments', () => {
   test('lists a field the selection skips for a required argument, with that argument', () => {
     const sdl = `type A { id: String image(size: Int!, crop: Boolean = false): String } type Query { a: A }`;
-    assert.deepEqual(skippedForArguments(fieldType(sdl, 'a')), ['A.image(size: Int!)']);
+    assert.deepEqual(selectionGaps(fieldType(sdl, 'a')).needArguments, ['A.image(size: Int!)']);
   });
 
   test('does not list a field whose arguments are optional or defaulted', () => {
     const sdl = `type A { id: String image(size: Int, crop: Boolean! = false): String } type Query { a: A }`;
-    assert.deepEqual(skippedForArguments(fieldType(sdl, 'a')), []);
+    assert.deepEqual(selectionGaps(fieldType(sdl, 'a')).needArguments, []);
   });
 
   test('is empty for a leaf return type', () => {
-    assert.deepEqual(skippedForArguments(fieldType(`type Query { name(id: ID!): String }`, 'name')), []);
+    assert.deepEqual(selectionGaps(fieldType(`type Query { name(id: ID!): String }`, 'name')).needArguments, []);
   });
 
   test('reaches nested types only as deep as the selection does', () => {
@@ -80,8 +82,8 @@ describe('skippedForArguments', () => {
       type A { id: String b: B }
       type Query { a: A }
     `;
-    assert.deepEqual(skippedForArguments(fieldType(sdl, 'a'), 2), ['B.rate(currency: String!)']);
-    assert.deepEqual(skippedForArguments(fieldType(sdl, 'a'), 1), []);
+    assert.deepEqual(selectionGaps(fieldType(sdl, 'a'), 2).needArguments, ['B.rate(currency: String!)']);
+    assert.deepEqual(selectionGaps(fieldType(sdl, 'a'), 1).needArguments, []);
   });
 
   test('lists the fields of union members and names each type once however often it recurs', () => {
@@ -91,6 +93,64 @@ describe('skippedForArguments', () => {
       union Actor = User | Bot
       type Query { actors: [Actor!]! }
     `;
-    assert.deepEqual(skippedForArguments(fieldType(sdl, 'actors'), 3), ['User.avatar(size: Int!)']);
+    assert.deepEqual(selectionGaps(fieldType(sdl, 'actors'), 3).needArguments, ['User.avatar(size: Int!)']);
+  });
+});
+
+/**
+ * A schema with a `node: Node` query and `count` implementations of `Node`, each adding a field named after itself.
+ *
+ * @param count - How many implementations to declare.
+ * @returns The schema and the `node` field's return type.
+ */
+function nodeSchema(count: number) {
+  const implementations = Array.from(
+    { length: count },
+    (_, index) => `type T${index} implements Node { id: ID! f${index}: String }`,
+  );
+  const schema = buildSchema(`interface Node { id: ID! } ${implementations.join(' ')} type Query { node: Node }`);
+  return { schema, type: (schema.getQueryType() as GraphQLObjectType).getFields().node.type };
+}
+
+describe('interface expansion', () => {
+  const sdl = `
+    interface Node { id: ID! }
+    type User implements Node { id: ID! name: String avatar(size: Int!): String }
+    type Post implements Node { id: ID! title: String author: User }
+    type Tag implements Node { id: ID! }
+    type Query { node: Node }
+  `;
+  const schema = buildSchema(sdl);
+  const node = (schema.getQueryType() as GraphQLObjectType).getFields().node.type;
+
+  test('without a schema an interface selects only its own fields', () => {
+    assert.equal(buildSelectionSet(node), '{ id __typename }');
+  });
+
+  test('with a schema each implementation adds a fragment of the fields it adds', () => {
+    assert.equal(
+      buildSelectionSet(node, 2, schema),
+      '{ id __typename ... on User { name } ... on Post { title author { id name __typename } } }',
+    );
+  });
+
+  test('an implementation adds no nested object past the depth limit', () => {
+    assert.equal(buildSelectionSet(node, 1, schema), '{ id __typename ... on User { name } ... on Post { title } }');
+  });
+
+  test('an implementation field that needs an argument is named once, under the implementation', () => {
+    assert.deepEqual(selectionGaps(node, 2, schema), { needArguments: ['User.avatar(size: Int!)'], unexpanded: [] });
+  });
+
+  test(`expands up to ${TOOL_DEFAULTS.maxImplementations} implementations and names a wider interface instead`, () => {
+    const atCap = nodeSchema(TOOL_DEFAULTS.maxImplementations);
+    assert.match(buildSelectionSet(atCap.type, 2, atCap.schema), /\.\.\. on T0 \{ f0 \}/);
+    assert.deepEqual(selectionGaps(atCap.type, 2, atCap.schema).unexpanded, []);
+
+    const over = nodeSchema(TOOL_DEFAULTS.maxImplementations + 1);
+    assert.equal(buildSelectionSet(over.type, 2, over.schema), '{ id __typename }');
+    assert.deepEqual(selectionGaps(over.type, 2, over.schema).unexpanded, [
+      `Node (${TOOL_DEFAULTS.maxImplementations + 1})`,
+    ]);
   });
 });

@@ -12,7 +12,7 @@
  * ```
  */
 
-import type { GraphQLField, OperationDefinitionNode } from 'graphql';
+import type { GraphQLField, GraphQLSchema, OperationDefinitionNode } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { OperationKind } from '../core/types.ts';
 import { buildSelectionSet } from '../output/selection.ts';
@@ -39,6 +39,8 @@ export interface BuiltOperation {
  * @param kind - `'query'` or `'mutation'` — becomes the operation keyword.
  * @param field - The root field to wrap.
  * @param selectionDepth - Passed through to {@link buildSelectionSet} (default `2`).
+ * @param [schema] - Passed through to {@link buildSelectionSet}, so an interface return type selects each
+ *   implementation's fields.
  * @returns The {@link BuiltOperation}.
  */
 export function buildOperation(
@@ -46,12 +48,13 @@ export function buildOperation(
   // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant here
   field: GraphQLField<any, any>,
   selectionDepth = TOOL_DEFAULTS.selectionDepth,
+  schema?: GraphQLSchema,
 ): BuiltOperation {
   const variableDefs = field.args.map((arg) => `$${arg.name}: ${arg.type.toString()}`);
   const argPassings = field.args.map((arg) => `${arg.name}: $${arg.name}`);
   const varBlock = variableDefs.length ? `(${variableDefs.join(', ')})` : '';
   const argBlock = argPassings.length ? `(${argPassings.join(', ')})` : '';
-  const selection = buildSelectionSet(field.type, selectionDepth);
+  const selection = buildSelectionSet(field.type, selectionDepth, schema);
   const selectionBlock = selection ? ` ${selection}` : '';
   const query = `${kind} ${field.name}${varBlock} {\n  ${field.name}${argBlock}${selectionBlock}\n}`;
   return {
