@@ -52,3 +52,11 @@ All have been reconsidered and settled; reopen them only against new evidence.
   request, and on a 150-tool schema an in-process `tools/list` (server build
   included) measured 8.7 ms against 36 ms with plain Zod schemas, which is what
   the 3.x listing cache bought without touching the SDK's private handler table.
+- **No "write your own GraphQL" surface (#31).** Two modes are supported:
+  generated tools, or hand-written operation tools beside a chosen set of
+  generated ones (`include`/`exclude`/`filter`). Both give each tool a fixed,
+  reviewed operation and its own annotations. The opt-in `graphql_execute` meta
+  tool stays as an escape hatch, but it does not grow into a surface of its
+  own: no schema in its description, no read/write split, no document limits
+  and no one-line preset. Revisit only if a consumer cannot be served by
+  generated or hand-written tools.
