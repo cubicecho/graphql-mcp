@@ -60,3 +60,11 @@ All have been reconsidered and settled; reopen them only against new evidence.
   owns the task's lifecycle and graphql-mcp does not grow a per-field
   `taskSupport` option. Revisit if a schema's own fields need to run as tasks
   and an extension cannot tell which ones from the tool descriptor.
+- **No "write your own GraphQL" surface (#31).** Two modes are supported:
+  generated tools, or hand-written operation tools beside a chosen set of
+  generated ones (`include`/`exclude`/`filter`). Both give each tool a fixed,
+  reviewed operation and its own annotations. The opt-in `graphql_execute` meta
+  tool stays as an escape hatch, but it does not grow into a surface of its
+  own: no schema in its description, no read/write split, no document limits
+  and no one-line preset. Revisit only if a consumer cannot be served by
+  generated or hand-written tools.

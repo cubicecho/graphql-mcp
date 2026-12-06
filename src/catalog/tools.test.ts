@@ -104,6 +104,24 @@ describe('buildTools', () => {
     assert.match(createTodo.description, /- `input`: `CreateTodoInput!`/);
   });
 
+  test('names the fields the selection skipped for required arguments', () => {
+    const schema = buildSchema(`
+      type Image { url: String }
+      type User { id: ID! avatar(size: Int!): Image balance(currency: String!): Float }
+      type Query { user(id: ID!): User me: Image }
+    `);
+    const tools = buildTools(schema);
+    const user = tools.find((t) => t.name === 'user');
+    assert.ok(user);
+    assert.match(
+      user.description,
+      /\n\nNot selected, because they require arguments: User\.avatar\(size: Int!\), User\.balance\(currency: String!\)$/,
+    );
+    // A root field's own arguments are the tool's inputs, not a skipped field.
+    assert.doesNotMatch(user.description, /User\.id|user\(id/);
+    assert.doesNotMatch(tools.find((t) => t.name === 'me')?.description ?? '', /Not selected/);
+  });
+
   test('annotations mark queries read-only and mutations destructive', () => {
     const { schema } = makeTodoSchema();
     const tools = buildTools(schema);

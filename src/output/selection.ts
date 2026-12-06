@@ -3,12 +3,13 @@
  * caller wants. It selects every scalar and enum leaf at each level and descends into object, interface and union types
  * up to `maxDepth`, always adding `__typename` so the selection is never empty.
  *
- * It skips fields that require arguments and types already on the current path (issue #12), and an interface
- * contributes only its own fields (issue #11). `returnedFields` holds these rules once, for this module and for
- * `output-schema.ts`.
+ * It skips fields that require arguments and types already on the current path, and an interface contributes only
+ * its own fields (issue #11). `returnedFields` holds these rules once, for this module and for `output-schema.ts`;
+ * `skippedForArguments` lists what the first rule left out, so a tool description can name it.
  */
 
 import {
+  type GraphQLField,
   type GraphQLInterfaceType,
   type GraphQLNamedType,
   type GraphQLObjectType,
@@ -22,6 +23,7 @@ import {
   isUnionType,
 } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { defaultJsonOf } from '../input/zod-schema.ts';
 
 /**
  * Builds a selection set string (e.g. `{ id name author { id __typename } }`)
@@ -98,7 +100,7 @@ export function returnedFields(
   const nextPath = new Set(path).add(type.name);
   for (const [name, field] of Object.entries(type.getFields())) {
     // Can't auto-select a field that requires arguments we don't have.
-    if (field.args.some((arg) => isNonNullType(arg.type) && arg.defaultValue === undefined)) {
+    if (requiredArguments(field).length > 0) {
       continue;
     }
     const named = getNamedType(field.type);
@@ -140,4 +142,64 @@ function compositeFields(
   }
   selected.push('__typename');
   return selected.join(' ');
+}
+
+/**
+ * The arguments of `field` that have no value unless the caller gives one: non-null and without a default.
+ *
+ * @param field - A field of an object or interface type.
+ * @returns Those arguments, in declared order; empty when the field can be selected as it stands.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: a field's source/context types are irrelevant to its arguments
+function requiredArguments(field: GraphQLField<any, any>) {
+  // `defaultJsonOf`, not `arg.defaultValue`: graphql 17 leaves that unset for an SDL default.
+  return field.args.filter((arg) => isNonNullType(arg.type) && defaultJsonOf(arg) === undefined);
+}
+
+/**
+ * Lists the fields the selection for `type` leaves out because they require arguments, as `Type.field(arg: Type!)`.
+ * It walks the same types {@link buildSelectionSet} does, so a field is listed only where the selection reached its
+ * parent type, and each one once however often that type recurs.
+ *
+ * @param type - The field's return type (wrappers are unwrapped automatically).
+ * @param maxDepth - The depth the selection was built at.
+ * @returns The skipped fields in walk order; empty when nothing was skipped for want of arguments.
+ */
+export function skippedForArguments(type: GraphQLOutputType, maxDepth = TOOL_DEFAULTS.selectionDepth): string[] {
+  const skipped = new Set<string>();
+  const visit = (named: GraphQLNamedType, depth: number, path: ReadonlySet<string>): void => {
+    for (const composite of selectedTypes(named)) {
+      for (const field of Object.values(composite.getFields())) {
+        const required = requiredArguments(field);
+        if (required.length > 0) {
+          const args = required.map((arg) => `${arg.name}: ${arg.type.toString()}`).join(', ');
+          skipped.add(`${composite.name}.${field.name}(${args})`);
+        }
+      }
+      for (const field of returnedFields(composite, depth, path)) {
+        if (field.isLeaf === false) {
+          visit(field.named, field.depth, field.path);
+        }
+      }
+    }
+  };
+  visit(getNamedType(type), maxDepth, new Set());
+  return [...skipped];
+}
+
+/**
+ * The object and interface types a selection on `named` takes fields from: a union's members, the type itself, or
+ * none for a leaf.
+ *
+ * @param named - A type with list and non-null wrappers removed.
+ * @returns The types whose fields the selection walks.
+ */
+function selectedTypes(named: GraphQLNamedType): ReadonlyArray<GraphQLObjectType | GraphQLInterfaceType> {
+  if (isUnionType(named)) {
+    return named.getTypes();
+  }
+  if (isObjectType(named) || isInterfaceType(named)) {
+    return [named];
+  }
+  return [];
 }

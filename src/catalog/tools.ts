@@ -26,6 +26,7 @@ import {
 } from '../input/zod-schema.ts';
 import { buildOutputSchema } from '../output/output-schema.ts';
 import { paginationHint } from '../output/pagination.ts';
+import { skippedForArguments } from '../output/selection.ts';
 import { buildOperation } from './operation.ts';
 import { compileRules } from './rules.ts';
 
@@ -629,7 +630,14 @@ function toDescriptor(field: RootField, options: DescriptorOptions): ToolDescrip
     name,
     kind,
     title: humanize(field.name),
-    description: buildDescription({ field, kind, selection, nullBranches, exampleDepth }),
+    description: buildDescription({
+      field,
+      kind,
+      selection,
+      skipped: skippedForArguments(field.type, selectionDepth),
+      nullBranches,
+      exampleDepth,
+    }),
     inputSchema: argsToZodShape(field.args, { ...shape, nullBranches }),
     // `nullBranches` is an input concern, the ability to send an explicit null. An output schema describes what
     // comes back, which the caller does not choose, so it keeps its null branches.
@@ -684,6 +692,8 @@ interface FieldProse {
   kind: OperationKind;
   /** The selection set the tool's operation requests. */
   selection: string;
+  /** Fields the selection left out because they require arguments, as `Type.field(arg: Type!)`. */
+  skipped?: readonly string[];
   nullBranches?: NullBranchesSetting;
   exampleDepth?: number;
 }
@@ -698,6 +708,7 @@ function buildDescription({
   field,
   kind,
   selection,
+  skipped = [],
   nullBranches = TOOL_DEFAULTS.nullBranches,
   exampleDepth = TOOL_DEFAULTS.exampleDepth,
 }: FieldProse): string {
@@ -718,6 +729,11 @@ function buildDescription({
     lines.push('');
     lines.push('Returns this fixed selection (chosen automatically — not requestable):');
     lines.push(selection);
+  }
+  // Without this line a field that needs an argument is absent with no trace (issue #12).
+  if (skipped.length > 0) {
+    lines.push('');
+    lines.push(`Not selected, because they require arguments: ${skipped.join(', ')}`);
   }
   return lines.join('\n');
 }

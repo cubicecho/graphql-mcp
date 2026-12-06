@@ -316,7 +316,10 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   skipped. Because the agent can't choose the selection, each
   generated tool's description ends with the exact selection it will get back —
   otherwise the agent assumes the full return type and plans around fields that
-  never arrive.
+  never arrive. For the same reason it then names each field skipped for a
+  required argument (`skippedForArguments`, walking the types the selection
+  reached): a missing field the agent can't see is one it can't work around.
+  Supplying those arguments was decided against in #12.
 - **`output-schema.ts` mirrors `selection.ts`.** A descriptor's `outputSchema` is
   a Zod schema for what the generated operation actually returns, so it obeys the
   same skip/depth/cycle rules and is driven by the *same* `selectionDepth` —

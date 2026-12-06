@@ -87,7 +87,7 @@ A prefix matches on a word boundary (`createTask`, `create_task`, `create`, not 
 
 A tool call cannot choose fields, so the selection is generated: every scalar and enum, plus nested objects down to `selectionDepth` (default 2), and `__typename` at each level.
 
-- A field with a required argument is skipped, and so is a type already on the path.
+- A field with a required argument is skipped, and so is a type already on the path. The description names each field skipped for an argument, after the selection: `Not selected, because they require arguments: User.avatar(size: Int!)`.
 - An interface selects only its own fields. A union selects each member's.
 - Depth 1 is the return type's own leaves. Each further level multiplies what the server resolves and the agent reads.
 
