@@ -38,7 +38,7 @@ import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import { type GraphqlExecutor, OperationKind } from '../core/types.ts';
 import { exampleForType } from '../input/arg-example.ts';
-import { runExecutor, text, toCallToolResult } from '../output/result.ts';
+import { runWithContext, text, toCallToolResult } from '../output/result.ts';
 import type { CustomTool } from './server.ts';
 
 /** Prefix for a meta tool's name when the caller gives none. */
@@ -333,14 +333,16 @@ function executeTool({ prefix, deps, allows, allowMutations, maxChars }: MetaToo
         );
       }
 
-      const context = await deps.resolveContext?.(extra);
-      const result = await runExecutor(deps.executor, {
-        query,
-        // Cast: the input schema has already checked this is a record.
-        variables: (args.variables as Record<string, unknown> | undefined) ?? {},
-        ...(operationName ? { operationName } : {}),
-        context,
-      });
+      const result = await runWithContext(
+        deps.executor,
+        {
+          query,
+          // Cast: the input schema has already checked this is a record.
+          variables: (args.variables as Record<string, unknown> | undefined) ?? {},
+          ...(operationName ? { operationName } : {}),
+        },
+        () => deps.resolveContext?.(extra),
+      );
       return toCallToolResult(result, maxChars);
     },
   };

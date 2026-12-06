@@ -342,7 +342,8 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   itself may exceed a very small `maxChars`.
   Don't format a result anywhere else. Every executor call goes through
   `runExecutor`, which turns a *thrown* executor error into an `{ errors }`
-  result — an uncaught throw reaches the SDK, which emits the bare message as
+  result, and a generated tool or `execute` reaches it through
+  `runWithContext`, which does the same for a context factory that throws — an uncaught throw reaches the SDK, which emits the bare message as
   text and breaks the parseable-JSON promise on exactly the failure a client
   most needs to read. These helpers are exported from `index.ts` on purpose: a
   custom tool that runs GraphQL must be able to produce the same envelope
