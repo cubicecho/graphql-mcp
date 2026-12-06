@@ -1,3 +1,10 @@
+# [4.2.0](https://github.com/cubicecho/graphql-mcp/compare/v4.1.0...v4.2.0) (2026-12-06)
+
+
+### Features
+
+* select each implementation's fields for an interface ([127ce37](https://github.com/cubicecho/graphql-mcp/commit/127ce37205ca4e30a49f5af379fe10652a68c3d4)), closes [#11](https://github.com/cubicecho/graphql-mcp/issues/11)
+
 # [4.1.0](https://github.com/cubicecho/graphql-mcp/compare/v4.0.2...v4.1.0) (2026-12-06)
 
 
