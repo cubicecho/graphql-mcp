@@ -32,7 +32,7 @@ import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
 import { VERSION } from '../core/version.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { gatedInput } from '../input/gated-input.ts';
-import { runExecutor, toCallToolResult } from '../output/result.ts';
+import { runWithContext, toCallToolResult } from '../output/result.ts';
 import { createLocalExecutor } from './executor.ts';
 import { BAD_INPUT, BAD_TOOL_CONFIG, checkArguments } from './handlers.ts';
 import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
@@ -531,12 +531,11 @@ function registerGeneratedTool(
       if ('failure' in mapped) {
         return mapped.failure;
       }
-      const result = await runExecutor(executor, {
-        query: descriptor.query,
-        variables: mapped.variables,
-        operationName: descriptor.operationName,
-        context: await resolveContext(context, extra),
-      });
+      const result = await runWithContext(
+        executor,
+        { query: descriptor.query, variables: mapped.variables, operationName: descriptor.operationName },
+        () => resolveContext(context, extra),
+      );
       return toCallToolResult(result, maxChars, descriptor.pageHint);
     },
   );

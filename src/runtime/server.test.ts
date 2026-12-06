@@ -289,6 +289,42 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
+      describe('a context factory that fails is answered with the envelope', () => {
+        const failures = {
+          throws: () => {
+            throw new Error('no token');
+          },
+          rejects: async () => {
+            throw new Error('no token');
+          },
+        };
+        for (const [how, context] of Object.entries(failures)) {
+          for (const [tool, args] of [
+            ['todos', {}],
+            ['graphql_execute', { query: '{ todos { id } }' }],
+          ] as const) {
+            test(`${tool}, when the factory ${how}`, async () => {
+              const { schema } = makeTodoSchema();
+              let ran = false;
+              const server = createMcpServer({
+                schema,
+                metaTools: true,
+                context,
+                executor: async () => {
+                  ran = true;
+                  return { data: { todos: [] } };
+                },
+              });
+              const client = await connect(server);
+              const result = parseResult(await client.callTool({ name: tool, arguments: args }));
+              assert.deepEqual(result, { isError: true, errors: [{ message: 'no token' }] });
+              assert.equal(ran, false);
+              await client.close();
+            });
+          }
+        }
+      });
+
       test('a custom tool can reuse the exported result helpers', async () => {
         // Without these on the public API a custom tool has to hand-roll `isError`,
         // and would reintroduce the partial-result bug the generated tools fixed.

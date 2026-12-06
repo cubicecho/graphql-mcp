@@ -242,4 +242,4 @@ A hook that throws is an unhandled rejection, which ends the process. See [trans
 
 ## Parsing every result as JSON
 
-The meta tools' prose, custom tools, an unknown tool, and a context factory that throws are not the envelope. Check `isError` and catch the parse, as in [results](results.md#results-that-are-not-the-envelope).
+The meta tools' prose, custom tools and an unknown tool are not the envelope. Check `isError` and catch the parse, as in [results](results.md#results-that-are-not-the-envelope).
