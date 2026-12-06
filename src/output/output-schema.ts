@@ -9,10 +9,9 @@
  */
 
 import {
-  type GraphQLInterfaceType,
   type GraphQLNamedType,
-  type GraphQLObjectType,
   type GraphQLOutputType,
+  type GraphQLSchema,
   getNamedType,
   isEnumType,
   isInterfaceType,
@@ -33,7 +32,7 @@ import {
   scalarSchema,
   toResolver,
 } from '../input/zod-schema.ts';
-import { returnedFields } from './selection.ts';
+import { implementationFields, implementationsOf, type ReturnedField, returnedFields } from './selection.ts';
 
 /**
  * Builds the Zod schema for a field's return `type`, mirroring the selection set
@@ -45,16 +44,24 @@ import { returnedFields } from './selection.ts';
  *   Pass the same value used for the selection set.
  * @param scalars - Optional scalar mapping, so custom scalars are typed on the
  *   output side the same way they are on the input side.
+ * @param [schema] - The schema `type` belongs to; pass the one the selection set was built with, so an interface is
+ *   described per implementation exactly when it was selected that way.
  * @returns A Zod schema for the return type; `z.string()`, `z.array(...)` etc.
  */
 export function buildOutputSchema(
   type: GraphQLOutputType,
   maxDepth = TOOL_DEFAULTS.selectionDepth,
   scalars?: ScalarMapping,
+  schema?: GraphQLSchema,
 ): AnyZodType {
-  const scalar = toResolver(scalars);
-  const inner = schemaFor(getNamedType(type), maxDepth, new Set(), scalar);
+  const inner = schemaFor(getNamedType(type), maxDepth, new Set(), { scalar: toResolver(scalars), schema });
   return wrapField(type, inner ?? z.unknown());
+}
+
+/** What every level of the walk shares: the scalar mapping, and the schema when interfaces are expanded. */
+interface Walk {
+  scalar: ScalarResolver;
+  schema: GraphQLSchema | undefined;
 }
 
 /**
@@ -63,17 +70,17 @@ export function buildOutputSchema(
  * @param named - The type to describe, with list and non-null wrappers removed.
  * @param depth - Object levels left to describe.
  * @param path - Type names already on the way down to `named`.
- * @param scalar - The user's scalar mapping, as a resolver.
+ * @param walk - The scalar mapping and the schema.
  * @returns The schema, or `undefined` for a union with no members or a type that is not an output type.
  */
 function schemaFor(
   named: GraphQLNamedType,
   depth: number,
   path: ReadonlySet<string>,
-  scalar: ScalarResolver,
+  walk: Walk,
 ): AnyZodType | undefined {
   if (isScalarType(named)) {
-    return scalarSchema(named, scalar);
+    return scalarSchema(named, walk.scalar);
   }
   if (isEnumType(named)) {
     return enumSchema(named);
@@ -81,47 +88,68 @@ function schemaFor(
   if (isUnionType(named)) {
     // The selection set emits an inline fragment per member, so a result matches
     // exactly one member — told apart by the `__typename` literal each carries.
-    const members = named.getTypes().map((member) => z.object(compositeFields(member, depth, path, scalar)));
-    const [first, second, ...rest] = members;
-    if (!first) {
-      return undefined;
-    }
-    if (!second) {
-      return first;
-    }
-    return z.union([first, second, ...rest]);
+    return oneOf(
+      named.getTypes().map((member) => objectOf(returnedFields(member, depth, path), z.literal(member.name), walk)),
+    );
   }
-  if (isObjectType(named) || isInterfaceType(named)) {
-    // An interface contributes its own fields only, matching `compositeFields`.
-    return z.object(compositeFields(named, depth, path, scalar));
+  if (isInterfaceType(named)) {
+    const own = returnedFields(named, depth, path);
+    const implementations = implementationsOf(named, walk.schema);
+    if (implementations.length === 0) {
+      return objectOf(own, z.string(), walk);
+    }
+    // Expanded like a union: each implementation is the interface's fields plus its own fragment's.
+    return oneOf(
+      implementations.map((implementation) =>
+        objectOf(
+          [...own, ...implementationFields(implementation, named, depth, path)],
+          z.literal(implementation.name),
+          walk,
+        ),
+      ),
+    );
+  }
+  if (isObjectType(named)) {
+    return objectOf(returnedFields(named, depth, path), z.literal(named.name), walk);
   }
   return undefined;
 }
 
 /**
- * Builds the shape for an object/interface type, always ending with `__typename`.
+ * One object schema, or a union of several, or `undefined` for none.
  *
- * @param type - The object or interface type whose fields are described.
- * @param depth - Object levels left, counting `type` itself.
- * @param path - Type names already on the way down to `type`.
- * @param scalar - The user's scalar mapping, as a resolver.
- * @returns A shape of the returned fields plus `__typename`, a literal for an object type and a string otherwise.
+ * @param members - The candidate object schemas.
+ * @returns The single member, a union of them, or `undefined` when there are none.
  */
-function compositeFields(
-  type: GraphQLObjectType | GraphQLInterfaceType,
-  depth: number,
-  path: ReadonlySet<string>,
-  scalar: ScalarResolver,
-): ZodShape {
+function oneOf(members: AnyZodType[]): AnyZodType | undefined {
+  const [first, second, ...rest] = members;
+  if (!first) {
+    return undefined;
+  }
+  if (!second) {
+    return first;
+  }
+  return z.union([first, second, ...rest]);
+}
+
+/**
+ * Builds the object schema for a set of returned fields, ending with `__typename`.
+ *
+ * @param fields - The fields that come back, from the shared walk in `selection.ts`.
+ * @param typename - The schema for `__typename`: a literal for a known object type, else a string.
+ * @param walk - The scalar mapping and the schema.
+ * @returns An object schema of the fields plus `__typename`.
+ */
+function objectOf(fields: readonly ReturnedField[], typename: AnyZodType, walk: Walk): AnyZodType {
   const shape: ZodShape = {};
-  for (const field of returnedFields(type, depth, path)) {
-    const inner = schemaFor(field.named, field.depth, field.path, scalar);
+  for (const field of fields) {
+    const inner = schemaFor(field.named, field.depth, field.path, walk);
     if (inner) {
       shape[field.name] = describe(wrapField(field.type, inner), field.description);
     }
   }
-  shape.__typename = isObjectType(type) ? z.literal(type.name) : z.string();
-  return shape;
+  shape.__typename = typename;
+  return z.object(shape);
 }
 
 /**

@@ -26,7 +26,7 @@ import {
 } from '../input/zod-schema.ts';
 import { buildOutputSchema } from '../output/output-schema.ts';
 import { paginationHint } from '../output/pagination.ts';
-import { skippedForArguments } from '../output/selection.ts';
+import { type SelectionGaps, selectionGaps } from '../output/selection.ts';
 import { buildOperation } from './operation.ts';
 import { compileRules } from './rules.ts';
 
@@ -362,7 +362,7 @@ export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {
         continue;
       }
       const extensions = mcpExtensionsOf(field);
-      const built = descriptorOptionsFor(field, kind, extensions, options);
+      const built = descriptorOptionsFor(schema, field, kind, extensions, options);
       const descriptor = decorated(describeField(field, built, extensions), {
         field,
         built,
@@ -435,6 +435,7 @@ export function exposureOf(options: ExposureOptions): (field: RootField, kind: O
  * Resolves everything {@link toDescriptor} needs for one field: its name and the
  * per-field settings, where `extensions.mcp` wins over the `buildTools` options.
  *
+ * @param schema - The schema the field belongs to.
  * @param field - The root field.
  * @param kind - Whether it came from `Query` or `Mutation`.
  * @param extensions - The field's `extensions.mcp`, if any.
@@ -442,12 +443,14 @@ export function exposureOf(options: ExposureOptions): (field: RootField, kind: O
  * @returns The options the descriptor is built — and, after a patch, rebuilt — with.
  */
 function descriptorOptionsFor(
+  schema: GraphQLSchema,
   field: RootField,
   kind: OperationKind,
   extensions: McpFieldExtensions | undefined,
   options: BuildToolsOptions,
 ): DescriptorOptions {
   return {
+    schema,
     name: options.toolName?.(field, kind) ?? applyNameCase(field.name, options.nameCase),
     kind,
     selectionDepth: extensions?.selectionDepth ?? depthFor(options.selectionDepth, field, kind),
@@ -590,6 +593,8 @@ function applyExtensions(descriptor: ToolDescriptor, extensions: McpFieldExtensi
  * that changed.
  */
 interface DescriptorOptions {
+  /** The schema the field belongs to, so an interface return type can be expanded. */
+  schema: GraphQLSchema;
   /** The tool name, already through `toolName`/`nameCase`. */
   name: string;
   /** Whether the field came from `Query` or `Mutation`. */
@@ -614,6 +619,7 @@ interface DescriptorOptions {
  */
 function toDescriptor(field: RootField, options: DescriptorOptions): ToolDescriptor {
   const {
+    schema,
     name,
     kind,
     selectionDepth,
@@ -621,7 +627,7 @@ function toDescriptor(field: RootField, options: DescriptorOptions): ToolDescrip
     mutationHints = MutationHints.uniform,
     exampleDepth = TOOL_DEFAULTS.exampleDepth,
   } = options;
-  const { query, operationName, argNames, selection } = buildOperation(kind, field, selectionDepth);
+  const { query, operationName, argNames, selection } = buildOperation(kind, field, selectionDepth, schema);
   const pageHint = paginationHint(field.args);
   // Resolved once and passed to all three: the argument prose warns about an explicit `null` only where one can
   // still be sent, so the schema and the description must be built at the same mode.
@@ -634,14 +640,14 @@ function toDescriptor(field: RootField, options: DescriptorOptions): ToolDescrip
       field,
       kind,
       selection,
-      skipped: skippedForArguments(field.type, selectionDepth),
+      gaps: selectionGaps(field.type, selectionDepth, schema),
       nullBranches,
       exampleDepth,
     }),
     inputSchema: argsToZodShape(field.args, { ...shape, nullBranches }),
     // `nullBranches` is an input concern, the ability to send an explicit null. An output schema describes what
     // comes back, which the caller does not choose, so it keeps its null branches.
-    outputSchema: buildOutputSchema(field.type, selectionDepth, shape.scalars),
+    outputSchema: buildOutputSchema(field.type, selectionDepth, shape.scalars, schema),
     annotations: annotationsFor(kind, field.name, humanize(field.name), mutationHints),
     query,
     operationName,
@@ -692,8 +698,8 @@ interface FieldProse {
   kind: OperationKind;
   /** The selection set the tool's operation requests. */
   selection: string;
-  /** Fields the selection left out because they require arguments, as `Type.field(arg: Type!)`. */
-  skipped?: readonly string[];
+  /** What the selection left out: fields that require arguments, and interfaces too wide to expand. */
+  gaps?: SelectionGaps;
   nullBranches?: NullBranchesSetting;
   exampleDepth?: number;
 }
@@ -708,7 +714,7 @@ function buildDescription({
   field,
   kind,
   selection,
-  skipped = [],
+  gaps = { needArguments: [], unexpanded: [] },
   nullBranches = TOOL_DEFAULTS.nullBranches,
   exampleDepth = TOOL_DEFAULTS.exampleDepth,
 }: FieldProse): string {
@@ -730,10 +736,16 @@ function buildDescription({
     lines.push('Returns this fixed selection (chosen automatically — not requestable):');
     lines.push(selection);
   }
-  // Without this line a field that needs an argument is absent with no trace (issue #12).
-  if (skipped.length > 0) {
+  // Without these lines a left-out field is absent with no trace (issues #11 and #12).
+  if (gaps.needArguments.length > 0) {
     lines.push('');
-    lines.push(`Not selected, because they require arguments: ${skipped.join(', ')}`);
+    lines.push(`Not selected, because they require arguments: ${gaps.needArguments.join(', ')}`);
+  }
+  if (gaps.unexpanded.length > 0) {
+    lines.push('');
+    lines.push(
+      `Only the interface's own fields are selected, because it has more than ${TOOL_DEFAULTS.maxImplementations} implementations: ${gaps.unexpanded.join(', ')}`,
+    );
   }
   return lines.join('\n');
 }

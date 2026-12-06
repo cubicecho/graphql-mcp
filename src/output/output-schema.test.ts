@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { Kind, parse, type SelectionSetNode } from 'graphql';
+import { buildSchema, type GraphQLObjectType, Kind, parse, type SelectionSetNode } from 'graphql';
 import { z } from 'zod';
 import { buildTools } from '../catalog/tools.ts';
 import { fieldType, makeTodoSchema } from '../core/fixtures.test.ts';
@@ -272,17 +272,30 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
   `;
   const depths = [1, 2, 3, 4];
 
+  const schema = buildSchema(sdl);
   for (const field of ['user', 'node', 'hits']) {
     for (const depth of depths) {
-      test(`${field} at depth ${depth} describes exactly the fields it selects`, () => {
-        const type = fieldType(sdl, field);
-        const selection = parse(buildSelectionSet(type, depth)).definitions[0];
-        assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
-        const selected = new Set(selectedPaths(selection.selectionSet));
-        const described = new Set(describedPaths(buildOutputSchema(type, depth)));
-        assert.deepEqual([...described].sort(), [...selected].sort());
-        assert.ok(selected.size > 0);
-      });
+      for (const expanded of [false, true]) {
+        const label = expanded ? 'with interfaces expanded' : 'with interfaces as declared';
+        test(`${field} at depth ${depth}, ${label}, describes exactly the fields it selects`, () => {
+          const type = (schema.getQueryType() as GraphQLObjectType).getFields()[field].type;
+          const given = expanded ? schema : undefined;
+          const selection = parse(buildSelectionSet(type, depth, given)).definitions[0];
+          assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
+          const selected = new Set(selectedPaths(selection.selectionSet));
+          const described = new Set(describedPaths(buildOutputSchema(type, depth, undefined, given)));
+          assert.deepEqual([...described].sort(), [...selected].sort());
+          assert.ok(selected.size > 0);
+        });
+      }
     }
   }
+
+  test('an expanded interface is one object per implementation, told apart by __typename', () => {
+    const type = (schema.getQueryType() as GraphQLObjectType).getFields().node.type;
+    const output = buildOutputSchema(type, 2, undefined, schema);
+    const post = { id: '1', status: null, author: { id: '2', name: null, __typename: 'User' }, __typename: 'Post' };
+    assert.deepEqual(output.parse(post), post);
+    assert.equal(output.safeParse({ id: '1', __typename: 'Nope' }).success, false);
+  });
 });

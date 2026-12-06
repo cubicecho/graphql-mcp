@@ -80,7 +80,7 @@ export const handler = createHttpHandler({
 
 ## Expecting the whole return type
 
-The selection stops at `selectionDepth` (default 2) and skips fields with required arguments and fields that only an interface's implementations have. The data is missing, with no error; only a field skipped for a required argument is named in the description. Raise the depth for that field, or write an [operation](operations.md).
+The selection stops at `selectionDepth` (default 2) and skips fields with required arguments, and an interface with more than 8 implementations selects only its own fields. The data is missing, with no error, but the description names both. Raise the depth for that field, or write an [operation](operations.md).
 
 ```ts
 import { createMcpServer } from '@cubicecho/graphql-mcp';
