@@ -129,9 +129,9 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    * per field. `true` enables all four with defaults; pass an object to choose
    * which, rename them, or restrict what `execute` may call.
    *
-   * `execute` inherits this server's `include`/`exclude`/`includeMutations` by
-   * default, so a hand-written document can't reach past the generated tool
-   * surface. Combine with `includeQueries: false, includeMutations: false` to
+   * `execute` inherits this server's `include`/`exclude`/`filter`/`includeMutations`
+   * by default, and refuses fields marked `extensions.mcp.hidden`, so a hand-written
+   * document can't reach past the generated tool surface. Combine with `includeQueries: false, includeMutations: false` to
    * expose *only* the meta tools.
    */
   metaTools?: boolean | MetaToolsOptions;
@@ -279,6 +279,7 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
         ...(typeof options.metaTools === 'object' ? options.metaTools : {}),
         include: pickMeta(options, 'include') ?? options.include,
         exclude: pickMeta(options, 'exclude') ?? options.exclude,
+        filter: pickMeta(options, 'filter') ?? options.filter,
         allowMutations: pickMeta(options, 'allowMutations') ?? options.includeMutations ?? true,
         maxChars: pickMeta(options, 'maxChars') ?? options.maxChars,
       }

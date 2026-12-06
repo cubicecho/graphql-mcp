@@ -107,11 +107,15 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
 - **Meta tools enforce the same rules as tool generation.** `metaTools` is
   opt-in because `graphql_execute` runs agent-written documents rather than a
   pre-built operation. `buildMetaTools` defaults its `include`/`exclude`/
-  `allowMutations` to the server's own, and `executeTool` checks *every* root
-  field of the incoming document — expanding fragment spreads and inline
+  `filter`/`allowMutations` to the server's own, and `executeTool` checks *every*
+  root field of the incoming document — expanding fragment spreads and inline
   fragments first, so a root-level spread can't hide a denied field. Without
-  that check a raw document would be a way around the allow-list; keep the two
-  surfaces in sync when either changes.
+  that check a raw document would be a way around the allow-list. The check is
+  `exposureOf` from `catalog/tools.ts`, the predicate `buildTools` uses, so
+  `filter` and `extensions.mcp.hidden` limit both surfaces by construction
+  (issue #37). `includeDeprecated` is deliberately not passed: it trims the
+  listing, and a deprecated field stays callable through `execute`. `toolsFor`
+  goes by tool name per request and does not limit `execute` either.
 - **Name zod types through `zod-compat.ts`.** The peer range is zod 4 alone now,
   but `ZodTypeAny` resolves to the core `$ZodType` (no `.parse`, no
   `.describe`) and `ZodRawShape` is `Readonly`, so shapes built by assignment

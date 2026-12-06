@@ -7,9 +7,10 @@
  * These are opt-in (`metaTools`) because they widen what an agent can reach: a
  * generated tool can only run its own pre-built operation, whereas `execute`
  * runs a document the agent wrote. To keep the two consistent, `execute` applies
- * the **same `include`/`exclude` rules** as tool generation to every root field
- * of the incoming document, and rejects anything that doesn't pass — otherwise a
- * raw document would be a way around the allow-list.
+ * the **same `include`/`exclude`/`filter` rules and `extensions.mcp.hidden`** as
+ * tool generation to every root field of the incoming document, and rejects
+ * anything that doesn't pass — otherwise a raw document would be a way around the
+ * allow-list. `includeDeprecated` is left out: it trims the listing, not access.
  */
 
 import type { CallToolResult } from '@cubicecho/mcp-host';
@@ -33,7 +34,8 @@ import {
 } from 'graphql';
 import { z } from 'zod';
 import { kindOf } from '../catalog/operation.ts';
-import { compileRules, type RuleMatcher } from '../catalog/rules.ts';
+import type { RuleMatcher } from '../catalog/rules.ts';
+import { exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import { type GraphqlExecutor, OperationKind } from '../core/types.ts';
@@ -61,8 +63,14 @@ export interface MetaToolsOptions {
    * can't reach past the generated tool surface.
    */
   include?: string[];
-  /** Root fields `execute` must refuse. Wins over `include`. */
+  /** Root fields `execute` must refuse. Wins over `include` and `filter`. */
   exclude?: string[];
+  /**
+   * Let `execute` call a root field only when this returns `true`. Defaults to the
+   * server's own `filter`. A field marked `extensions.mcp.hidden` is refused either way.
+   */
+  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant to a filter
+  filter?: (field: GraphQLField<any, any>, kind: OperationKind) => boolean;
   /** Let `execute` run mutations. Defaults to the server's `includeMutations`. */
   allowMutations?: boolean;
   /** Character budget for a meta-tool result before truncation. Default `50_000`. */
@@ -91,14 +99,12 @@ export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {
   const prefix = options.prefix ?? META_TOOL_PREFIX;
   const wanted = options.tools ?? META_TOOL_NAMES;
   const maxChars = options.maxChars ?? RESULT_DEFAULTS.maxChars;
-  const included = options.include ? compileRules(options.include) : null;
-  const excluded = options.exclude ? compileRules(options.exclude) : null;
+  const isExposed = exposureOf({ include: options.include, exclude: options.exclude, filter: options.filter });
   const allowMutations = options.allowMutations ?? true;
   const allows = (name: string, kind: OperationKind) => {
-    if (excluded?.(name, kind)) {
-      return false;
-    }
-    return !included || included(name, kind);
+    const root = kind === OperationKind.mutation ? deps.schema.getMutationType() : deps.schema.getQueryType();
+    const field = root?.getFields()[name];
+    return field !== undefined && isExposed(field, kind);
   };
 
   const context: MetaToolContext = { prefix, deps, allows, allowMutations, maxChars };
