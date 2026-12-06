@@ -378,6 +378,35 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
+      test('a custom tool without inputSchema is called with ({}, extra), like one with an empty shape', async () => {
+        // SDK 1 called a tool without an input schema as (extra), so args held the request context (#38).
+        const { schema, root } = makeTodoSchema();
+        const calls: Record<string, { args: unknown; extra: unknown }> = {};
+        const recorder =
+          (name: string) =>
+          (args: Record<string, unknown>, extra: unknown): { content: { type: 'text'; text: string }[] } => {
+            calls[name] = { args, extra };
+            return { content: [{ type: 'text', text: 'ok' }] };
+          };
+        const server = createMcpServer({
+          schema,
+          executor: createLocalExecutor(schema, { rootValue: root }),
+          tools: [
+            { name: 'none', description: 'no inputSchema', handler: recorder('none') },
+            { name: 'empty', description: 'an empty inputSchema', inputSchema: {}, handler: recorder('empty') },
+          ],
+        });
+        const client = await connect(server);
+
+        for (const name of ['none', 'empty']) {
+          assert.equal(bodyOf(await client.callTool({ name })), 'ok');
+          assert.deepEqual(calls[name].args, {});
+          const extra = calls[name].extra as { mcpReq?: { signal?: unknown } };
+          assert.ok(extra.mcpReq?.signal instanceof AbortSignal, `${name}: extra carries the request's signal`);
+        }
+        await client.close();
+      });
+
       test('a renamed tool still executes its operation', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
