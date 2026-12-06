@@ -1,3 +1,15 @@
+# [4.1.0](https://github.com/cubicecho/graphql-mcp/compare/v4.0.2...v4.1.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* select fields whose required argument has a default on graphql 17 ([1beec93](https://github.com/cubicecho/graphql-mcp/commit/1beec93828fddaa8772c2f7c15c51a903b042a48))
+
+
+### Features
+
+* name fields skipped for required arguments in tool descriptions ([0146f24](https://github.com/cubicecho/graphql-mcp/commit/0146f24732b1641f5ab9749c32ef19d8e0a8b1e0)), closes [#12](https://github.com/cubicecho/graphql-mcp/issues/12)
+
 ## [4.0.2](https://github.com/cubicecho/graphql-mcp/compare/v4.0.1...v4.0.2) (2026-12-06)
 
 
