@@ -52,6 +52,14 @@ All have been reconsidered and settled; reopen them only against new evidence.
   request, and on a 150-tool schema an in-process `tools/list` (server build
   included) measured 8.7 ms against 36 ms with plain Zod schemas, which is what
   the 3.x listing cache bought without touching the SDK's private handler table.
+- **No task support of its own.** Nearly every GraphQL field answers in one
+  round trip, and a mutation that starts a long job already returns a handle the
+  schema defines, so a generated tool has nothing a task id would add. A host
+  that does want tasks (`io.modelcontextprotocol/tasks`) installs the extension
+  through `extensions`: `wrapTool` sees every generated tool's call, so the host
+  owns the task's lifecycle and graphql-mcp does not grow a per-field
+  `taskSupport` option. Revisit if a schema's own fields need to run as tasks
+  and an extension cannot tell which ones from the tool descriptor.
 - **No "write your own GraphQL" surface (#31).** Two modes are supported:
   generated tools, or hand-written operation tools beside a chosen set of
   generated ones (`include`/`exclude`/`filter`). Both give each tool a fixed,

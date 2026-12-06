@@ -4,7 +4,7 @@ Mistakes that type-check or start without an error and then go wrong, each with 
 
 - [Writing include or exclude with tool names](#writing-include-or-exclude-with-tool-names)
 - [Passing a computed include that is empty](#passing-a-computed-include-that-is-empty)
-- [Hiding a field with filter and turning on metaTools](#hiding-a-field-with-filter-and-turning-on-metatools)
+- [Hiding a field with includeDeprecated or toolsFor and turning on metaTools](#hiding-a-field-with-includedeprecated-or-toolsfor-and-turning-on-metatools)
 - [Dropping generated mutations and expecting graphql_execute to write](#dropping-generated-mutations-and-expecting-graphql_execute-to-write)
 - [Expecting the whole return type](#expecting-the-whole-return-type)
 - [Reading destructiveHint as a fact](#reading-destructivehint-as-a-fact)
@@ -51,9 +51,9 @@ const allowed = (process.env.MCP_FIELDS ?? '').split(',').filter(Boolean);
 export const handler = createHttpHandler({ schema, include: allowed.length > 0 ? allowed : undefined });
 ```
 
-## Hiding a field with filter and turning on metaTools
+## Hiding a field with includeDeprecated or toolsFor and turning on metaTools
 
-`graphql_execute` checks `include`, `exclude` and `allowMutations` only. A field dropped with `filter`, `extensions.mcp.hidden` or `includeDeprecated: false`, or a tool left out with `toolsFor`, can still be run through it. Use `exclude`, and permissions on the schema.
+`graphql_execute` refuses what `include`, `exclude`, `filter` and `extensions.mcp.hidden` drop, and mutations without `allowMutations`. A field dropped with `includeDeprecated: false`, or a tool left out with `toolsFor`, can still be run through it. Use `exclude` or `filter`, and permissions on the schema.
 
 ```ts
 import { createHttpHandler } from '@cubicecho/graphql-mcp';
@@ -242,4 +242,4 @@ A hook that throws is an unhandled rejection, which ends the process. See [trans
 
 ## Parsing every result as JSON
 
-The meta tools' prose, custom tools, an unknown tool, and a context factory that throws are not the envelope. Check `isError` and catch the parse, as in [results](results.md#results-that-are-not-the-envelope).
+The meta tools' prose, custom tools and an unknown tool are not the envelope. Check `isError` and catch the parse, as in [results](results.md#results-that-are-not-the-envelope).

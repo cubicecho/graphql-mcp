@@ -32,7 +32,7 @@ import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
 import { VERSION } from '../core/version.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { gatedInput } from '../input/gated-input.ts';
-import { runExecutor, toCallToolResult } from '../output/result.ts';
+import { runWithContext, toCallToolResult } from '../output/result.ts';
 import { createLocalExecutor } from './executor.ts';
 import { BAD_INPUT, BAD_TOOL_CONFIG, checkArguments } from './handlers.ts';
 import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
@@ -129,9 +129,9 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    * per field. `true` enables all four with defaults; pass an object to choose
    * which, rename them, or restrict what `execute` may call.
    *
-   * `execute` inherits this server's `include`/`exclude`/`includeMutations` by
-   * default, so a hand-written document can't reach past the generated tool
-   * surface. Combine with `includeQueries: false, includeMutations: false` to
+   * `execute` inherits this server's `include`/`exclude`/`filter`/`includeMutations`
+   * by default, and refuses fields marked `extensions.mcp.hidden`, so a hand-written
+   * document can't reach past the generated tool surface. Combine with `includeQueries: false, includeMutations: false` to
    * expose *only* the meta tools.
    */
   metaTools?: boolean | MetaToolsOptions;
@@ -279,6 +279,7 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
         ...(typeof options.metaTools === 'object' ? options.metaTools : {}),
         include: pickMeta(options, 'include') ?? options.include,
         exclude: pickMeta(options, 'exclude') ?? options.exclude,
+        filter: pickMeta(options, 'filter') ?? options.filter,
         allowMutations: pickMeta(options, 'allowMutations') ?? options.includeMutations ?? true,
         maxChars: pickMeta(options, 'maxChars') ?? options.maxChars,
       }
@@ -530,12 +531,11 @@ function registerGeneratedTool(
       if ('failure' in mapped) {
         return mapped.failure;
       }
-      const result = await runExecutor(executor, {
-        query: descriptor.query,
-        variables: mapped.variables,
-        operationName: descriptor.operationName,
-        context: await resolveContext(context, extra),
-      });
+      const result = await runWithContext(
+        executor,
+        { query: descriptor.query, variables: mapped.variables, operationName: descriptor.operationName },
+        () => resolveContext(context, extra),
+      );
       return toCallToolResult(result, maxChars, descriptor.pageHint);
     },
   );

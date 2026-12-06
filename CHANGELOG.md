@@ -1,3 +1,18 @@
+## [4.0.2](https://github.com/cubicecho/graphql-mcp/compare/v4.0.1...v4.0.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* answer a throwing context factory with the result envelope ([518e7bd](https://github.com/cubicecho/graphql-mcp/commit/518e7bd73eb3b2d40e7e80a1f18cb765876e806b)), closes [#39](https://github.com/cubicecho/graphql-mcp/issues/39)
+* refuse filtered and hidden fields in graphql_execute ([209a330](https://github.com/cubicecho/graphql-mcp/commit/209a3301ccc14064a892e1827e67be9515997e2c)), closes [#37](https://github.com/cubicecho/graphql-mcp/issues/37)
+
+## [4.0.1](https://github.com/cubicecho/graphql-mcp/compare/v4.0.0...v4.0.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* ship MIGRATING-4.md in the package ([de4c645](https://github.com/cubicecho/graphql-mcp/commit/de4c645b9a78b785e230846d5bc3d1e84a312c73))
+
 # [4.0.0](https://github.com/cubicecho/graphql-mcp/compare/v3.2.0...v4.0.0) (2026-12-04)
 
 

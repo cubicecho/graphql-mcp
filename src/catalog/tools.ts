@@ -293,7 +293,7 @@ export interface BuildToolsOptions {
   include?: string[];
   /** Drop fields matching one of these patterns. Wins over `include` and `filter`. */
   exclude?: string[];
-  /** Keep a field only when this returns `true`. Receives the field and its kind. */
+  /** Keep a field only when this returns `true`. Receives the field and its kind. The `execute` meta tool obeys it too. */
   // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant to a filter
   filter?: (field: GraphQLField<any, any>, kind: OperationKind) => boolean;
   /**
@@ -358,10 +358,10 @@ export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {
   const seen = new Set<string>();
   for (const [root, kind] of roots) {
     for (const field of Object.values(root?.getFields() ?? {})) {
-      const extensions = mcpExtensionsOf(field);
-      if (isExposed(field, kind) === false || extensions?.hidden) {
+      if (isExposed(field, kind) === false) {
         continue;
       }
+      const extensions = mcpExtensionsOf(field);
       const built = descriptorOptionsFor(schema, field, kind, extensions, options);
       const descriptor = decorated(describeField(field, built, extensions), {
         field,
@@ -397,14 +397,17 @@ function mcpExtensionsOf(field: RootField): McpFieldExtensions | undefined {
   return (field.extensions as { mcp?: McpFieldExtensions } | undefined)?.mcp;
 }
 
+/** The options {@link exposureOf} reads. */
+export type ExposureOptions = Pick<BuildToolsOptions, 'includeDeprecated' | 'include' | 'exclude' | 'filter'>;
+
 /**
- * Compiles the filtering options into one question: does this field become a tool?
+ * Compiles the filtering options and `extensions.mcp.hidden` into one question: does this field become a tool?
+ * The `execute` meta tool asks it too, so a raw document cannot reach a field the tools leave out.
  *
- * @param options - The `buildTools` options; reads `includeDeprecated`, `include`,
- *   `exclude` and `filter`.
+ * @param options - Reads `includeDeprecated`, `include`, `exclude` and `filter`.
  * @returns A predicate over a root field and its kind.
  */
-function exposureOf(options: BuildToolsOptions): (field: RootField, kind: OperationKind) => boolean {
+export function exposureOf(options: ExposureOptions): (field: RootField, kind: OperationKind) => boolean {
   const { includeDeprecated = true } = options;
   // A present-but-empty `include` denies everything (matching `compileRules([])`);
   // only an omitted `include` keeps every field.
@@ -421,7 +424,10 @@ function exposureOf(options: BuildToolsOptions): (field: RootField, kind: Operat
     if (included && included(field.name, kind) === false) {
       return false;
     }
-    return options.filter === undefined || Boolean(options.filter(field, kind));
+    if (options.filter !== undefined && Boolean(options.filter(field, kind)) === false) {
+      return false;
+    }
+    return Boolean(mcpExtensionsOf(field)?.hidden) === false;
   };
 }
 
