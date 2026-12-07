@@ -526,9 +526,9 @@ describe('createHttpHandler options', () => {
       contextFromRequest: () => ({}),
       onerror: (error) => errors.push(error),
     });
-    const { connectLatest } = await import('@cubicecho/mcp-host/testing');
+    const { connectModern } = await import('@cubicecho/mcp-host/testing');
     await assert.rejects(async () => {
-      const client = await connectLatest(handler);
+      const client = await connectModern(handler);
       await client.listTools();
     });
     assert.ok(errors.some((error) => /use createFetchHandler/.test(error.message)));
