@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildClientSchema, buildSchema, introspectionFromSchema } from 'graphql';
+import { buildClientSchema, buildSchema, introspectionFromSchema, parse, validate } from 'graphql';
 import { buildSearchIndex } from '../catalog/search-index.ts';
 import { bodyOf, makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from './executor.ts';
@@ -157,7 +157,7 @@ describe('graphql_search', () => {
 
   test('limit caps the number of hits', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_search', { query: 'todo', limit: 2 }));
-    assert.equal(out.split('\n').length, 2);
+    assert.equal(out.split('\n').filter((line) => !line.startsWith(' ')).length, 2);
   });
 
   test('reports a miss instead of erroring', async () => {
@@ -267,6 +267,15 @@ describe('graphql_search ranking', () => {
     );
     const out = bodyOf(await tool.handler({ terms: ['borrow', 'book'] }, undefined));
     assert.doesNotMatch(out, /Mutation\./);
+  });
+
+  test('the best answers carry a document that validates, with the variables the search could fill', async () => {
+    const [line, example] = (await searchWith({ terms: ['newest', 'published'] }, { schema: library })).split('\n');
+    assert.match(line, /^Query\.books\(sort\)/);
+    const [, document, variables] = example.match(/^ {2}(query.*) variables (\{.*\})$/) ?? [];
+    assert.equal(document, 'query($sort: BookSort) { books(sort: $sort) { title } }');
+    assert.deepEqual(JSON.parse(variables), { sort: 'PUBLISHED_DESC' });
+    assert.deepEqual(validate(library, parse(document)), []);
   });
 
   test('comparison variants of one argument are shown once', async () => {

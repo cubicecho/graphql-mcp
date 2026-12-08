@@ -38,6 +38,7 @@ import {
 import { z } from 'zod';
 import { kindOf } from '../catalog/operation.ts';
 import type { RuleMatcher } from '../catalog/rules.ts';
+import { exampleFor, type SearchExample } from '../catalog/search-example.ts';
 import { groupHits, type SearchGroup } from '../catalog/search-groups.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
@@ -314,7 +315,8 @@ function searchTool({ prefix, deps, allows, allowMutations, maxChars }: MetaTool
       'words the API itself might use, e.g. ["overdue", "due date", "deadline", "todo"]: names, arguments, input ' +
       'fields, enum values and descriptions are all searched. Each line starts at the root field a document would ' +
       'begin with, e.g. `Query.Page → Page.media(sort): [Media] — MediaSort.SCORE_DESC, Media.averageScore`: the ' +
-      'field, its matching arguments, and the members that matched. Then introspect the types it mentions.',
+      'field, its matching arguments, and the members that matched. The best answers are followed by a document that ' +
+      'validates, with variables when the search could fill them: run it with execute, or introspect the types first.',
     inputSchema: {
       terms: z
         .array(z.string().min(1))
@@ -601,6 +603,9 @@ interface SchemaMember {
 /** The most matched members one search line lists after its field. */
 const EVIDENCE_PER_LINE = 4;
 
+/** How many of the best answers carry an example document. */
+const EXAMPLES_PER_ANSWER = 5;
+
 /** The most matched arguments one search line shows on its field. */
 const ARGUMENTS_PER_LINE = 3;
 
@@ -641,8 +646,9 @@ function search(
 
   const lines: string[] = [];
   const mentioned = new Set<string>();
-  for (const group of groupHits(schema, index.search(texts), allowed).slice(0, limit)) {
-    lines.push(groupLine(schema, group));
+  for (const [rank, group] of groupHits(schema, index.search(texts), allowed).slice(0, limit).entries()) {
+    const example = rank < EXAMPLES_PER_ANSWER ? exampleFor(schema, group) : undefined;
+    lines.push(example ? `${groupLine(schema, group)}\n${exampleLine(example)}` : groupLine(schema, group));
     for (const id of [...group.path.map((use) => `${use.type}.${use.field}`), ...group.evidence, group.owner]) {
       mentioned.add(id);
     }
@@ -692,6 +698,16 @@ function groupLine(schema: GraphQLSchema, group: SearchGroup): string {
   }
   const evidence = group.evidence.slice(0, EVIDENCE_PER_LINE);
   return evidence.length ? `${head} — ${evidence.join(', ')}` : head;
+}
+
+/**
+ * Renders an answer's example document, indented under its line.
+ *
+ * @param example - The document and the variables the search filled.
+ * @returns A line such as `  query($sort: [MediaSort]) { … } variables {"sort":["SCORE_DESC"]}`.
+ */
+function exampleLine({ document, variables }: SearchExample): string {
+  return `  ${document}${variables ? ` variables ${JSON.stringify(variables)}` : ''}`;
 }
 
 /**
