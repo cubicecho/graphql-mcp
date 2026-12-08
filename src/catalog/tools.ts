@@ -10,7 +10,7 @@
  */
 
 import type { GraphQLArgument, GraphQLField, GraphQLObjectType, GraphQLSchema } from 'graphql';
-import { isNonNullType, print } from 'graphql';
+import { astFromValue, isNonNullType, print } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import { NullBranches, OperationKind, type ToolAnnotations } from '../core/types.ts';
@@ -826,15 +826,36 @@ export function describeArgument(
  * the literal a caller would actually write.
  *
  * @param arg - The argument whose default is read.
- * @returns The default as a GraphQL literal, as JSON when there is no AST, or `undefined` when there is none.
+ * @returns The default as a GraphQL literal, as JSON only when the value cannot be written as one, or `undefined`
+ *   when there is none.
  */
 function defaultOf(arg: GraphQLArgument): string | undefined {
   const node = arg.astNode?.defaultValue;
   if (node) {
     return print(node);
   }
-  // Schemas built programmatically carry no AST; fall back to the coerced value.
-  return arg.defaultValue === undefined ? undefined : JSON.stringify(arg.defaultValue);
+  if (arg.defaultValue === undefined) {
+    return undefined;
+  }
+  // A schema built from introspection or in code carries no AST: write the coerced value back out as a literal.
+  const literal = literalOf(arg.defaultValue, arg);
+  return literal ?? JSON.stringify(arg.defaultValue);
+}
+
+/**
+ * Writes a coerced value back out as GraphQL source for an argument's type.
+ *
+ * @param value - The coerced value.
+ * @param arg - The argument whose type the value belongs to.
+ * @returns The literal, or `undefined` when a custom scalar cannot serialize the value.
+ */
+function literalOf(value: unknown, arg: GraphQLArgument): string | undefined {
+  try {
+    const node = astFromValue(value, arg.type);
+    return node ? print(node) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
