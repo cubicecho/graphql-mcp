@@ -19,7 +19,7 @@ in the same app, or as its own process forwarding to a remote GraphQL endpoint.
 | `npm run coverage` | the same with coverage thresholds |
 | `npm run build` | `tsc` into `dist/` |
 | `npm run llms` | writes `llms.txt` from `_agents/docs/` and the exports; gitignored |
-| `npm run bench:search` | how often `graphql_search` shows the answer to a fixed set of questions, and how large its answers are (`bench/search/`); `-- --remote` adds two public APIs, `-- --verbose` lists each case. Not in CI |
+| `npm run bench:search` | how often `graphql_search` shows the answer to a fixed set of questions, how often its example document runs it, and how large its answers are (`bench/search/`); `-- --remote` adds two public APIs, `-- --verbose` lists each case. Not in CI |
 | `npm run docs:check` | page sizes, links, the README pointer, and what ships; run `llms` first |
 
 `prepack` runs `build` and `llms`, so the published `llms.txt` always matches.

@@ -1,11 +1,25 @@
 /**
  * The search benchmark: asks `graphql_search` each fixture's questions the ways an agent could, and reports how often
- * an expected schema member appears in what the agent is shown, how large the answers are, and how many calls it took.
+ * an expected schema member appears in what the agent is shown, how often an example document that validates reads or
+ * passes one, how large the answers are, and how many calls it took.
  *
  * `npm run bench:search` runs the committed fixtures; `-- --remote` adds public APIs, `-- --verbose` lists every case.
  */
 
-import { type GraphQLSchema, isEnumType, isInputObjectType, isInterfaceType, isObjectType } from 'graphql';
+import {
+  type GraphQLSchema,
+  getNamedType,
+  isEnumType,
+  isInputObjectType,
+  isInterfaceType,
+  isObjectType,
+  parse,
+  TypeInfo,
+  typeFromAST,
+  validate,
+  visit,
+  visitWithTypeInfo,
+} from 'graphql';
 import type { GraphqlExecutor } from '../../src/core/types.ts';
 import { buildMetaTools } from '../../src/runtime/meta.ts';
 import type { CustomTool } from '../../src/runtime/server.ts';
@@ -37,6 +51,8 @@ interface Outcome {
   fixture: string;
   question: string;
   found: boolean;
+  /** Whether an example document in the answer validates and reads or passes an expected member. */
+  oneShot: boolean;
   chars: number;
   calls: number;
 }
@@ -65,6 +81,55 @@ function membersIn(text: string): Set<string> {
     }
   }
   return shown;
+}
+
+/** An example document under an answer line, and the variables the search filled for it. */
+const EXAMPLE_RE = /^ {2}((?:query|mutation)\b.*?)(?: variables (\{.*\}))?$/gm;
+
+/**
+ * Lists the schema members the answer's example documents would read or pass when run as given: each selected field,
+ * each argument passed, the fields of an input object passed as a variable, and the enum values the search filled.
+ *
+ * @param schema - The fixture's schema.
+ * @param text - The search tool's answer.
+ * @returns The ids, in the forms the cases expect; documents that do not validate add nothing.
+ */
+function membersRun(schema: GraphQLSchema, text: string): Set<string> {
+  const run = new Set<string>();
+  for (const [, document, variables] of text.matchAll(EXAMPLE_RE)) {
+    const ast = parse(document);
+    if (validate(schema, ast).length) {
+      continue;
+    }
+    const values: Record<string, unknown> = variables ? JSON.parse(variables) : {};
+    const typeInfo = new TypeInfo(schema);
+    visit(
+      ast,
+      visitWithTypeInfo(typeInfo, {
+        Field(node) {
+          const parent = typeInfo.getParentType()?.name;
+          run.add(`${parent}.${node.name.value}`);
+          for (const arg of node.arguments ?? []) {
+            run.add(`${parent}.${node.name.value}(${arg.name.value})`);
+          }
+        },
+        VariableDefinition(node) {
+          const type = getNamedType(typeFromAST(schema, node.type));
+          if (isInputObjectType(type)) {
+            for (const field of Object.keys(type.getFields())) {
+              run.add(`${type.name}.${field}`);
+            }
+          }
+          for (const value of [values[node.variable.name.value]].flat()) {
+            if (isEnumType(type) && typeof value === 'string') {
+              run.add(`${type.name}.${value}`);
+            }
+          }
+        },
+      }),
+    );
+  }
+  return run;
 }
 
 /**
@@ -126,10 +191,12 @@ async function runFixture(fixture: Fixture): Promise<Map<string, Outcome[]>> {
       const argsList = mode.calls(testCase);
       const texts = await Promise.all(argsList.map((args) => answer(search, args)));
       const shown = membersIn(texts.join('\n'));
+      const runnable = membersRun(schema, texts.join('\n'));
       outcomes.push({
         fixture: fixture.name,
         question: testCase.question,
         found: testCase.expect.some((id) => shown.has(id)),
+        oneShot: testCase.expect.some((id) => runnable.has(id)),
         chars: texts.reduce((total, t) => total + t.length, 0),
         calls: argsList.length,
       });
@@ -158,19 +225,25 @@ function median(values: number[]): number {
  * @returns The report as Markdown.
  */
 function report(byMode: Map<string, Outcome[]>, verbose: boolean): string {
-  const lines = ['| Mode | Found | Median chars | Max chars | Calls |', '| --- | --- | --- | --- | --- |'];
+  const lines = [
+    '| Mode | Found | Runnable | Median chars | Max chars | Calls |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ];
   for (const [mode, outcomes] of byMode) {
     const found = outcomes.filter((o) => o.found).length;
     const chars = outcomes.map((o) => o.chars);
     const calls = outcomes.reduce((total, o) => total + o.calls, 0);
-    lines.push(`| ${mode} | ${found}/${outcomes.length} | ${median(chars)} | ${Math.max(...chars)} | ${calls} |`);
+    const oneShot = outcomes.filter((o) => o.oneShot).length;
+    lines.push(
+      `| ${mode} | ${found}/${outcomes.length} | ${oneShot}/${outcomes.length} | ${median(chars)} | ${Math.max(...chars)} | ${calls} |`,
+    );
   }
   lines.push('');
   for (const [mode, outcomes] of byMode) {
     const fixtures = [...new Set(outcomes.map((o) => o.fixture))];
     const perFixture = fixtures.map((name) => {
       const own = outcomes.filter((o) => o.fixture === name);
-      return `${name} ${own.filter((o) => o.found).length}/${own.length}`;
+      return `${name} ${own.filter((o) => o.found).length}/${own.length} (${own.filter((o) => o.oneShot).length})`;
     });
     lines.push(`${mode}: ${perFixture.join(', ')}`);
   }
@@ -178,7 +251,9 @@ function report(byMode: Map<string, Outcome[]>, verbose: boolean): string {
     for (const [mode, outcomes] of byMode) {
       lines.push('', `## ${mode}`);
       for (const o of outcomes) {
-        lines.push(`${o.found ? '✓' : '·'} ${o.fixture.padEnd(12)} ${String(o.chars).padStart(6)}  ${o.question}`);
+        lines.push(
+          `${o.found ? '✓' : '·'}${o.oneShot ? '▶' : ' '} ${o.fixture.padEnd(12)} ${String(o.chars).padStart(6)}  ${o.question}`,
+        );
       }
     }
   }
