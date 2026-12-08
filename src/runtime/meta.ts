@@ -292,7 +292,7 @@ function referencedTypeNames(type: GraphQLNamedType): string[] {
  */
 function withShapeExample(type: GraphQLNamedType): string {
   const sdl = printType(type);
-  if (isInputObjectType(type) === false) {
+  if (!isInputObjectType(type)) {
     return sdl;
   }
   const example = exampleForType(type);
@@ -830,7 +830,7 @@ function describeSuffix(description?: string | null): string {
  */
 function typeNames(schema: GraphQLSchema): string[] {
   return Object.values(schema.getTypeMap())
-    .filter((type) => isHiddenType(type) === false)
+    .filter((type) => !isHiddenType(type))
     .map((type) => type.name);
 }
 

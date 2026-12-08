@@ -358,7 +358,7 @@ export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {
   const seen = new Set<string>();
   for (const [root, kind] of roots) {
     for (const field of Object.values(root?.getFields() ?? {})) {
-      if (isExposed(field, kind) === false) {
+      if (!isExposed(field, kind)) {
         continue;
       }
       const extensions = mcpExtensionsOf(field);
@@ -415,19 +415,19 @@ export function exposureOf(options: ExposureOptions): (field: RootField, kind: O
   const excluded = options.exclude ? compileRules(options.exclude) : undefined;
   return (field, kind) => {
     const isDeprecated = Boolean(field.deprecationReason);
-    if (isDeprecated && includeDeprecated === false) {
+    if (isDeprecated && !includeDeprecated) {
       return false;
     }
     if (excluded?.(field.name, kind)) {
       return false;
     }
-    if (included && included(field.name, kind) === false) {
+    if (included && !included(field.name, kind)) {
       return false;
     }
-    if (options.filter !== undefined && Boolean(options.filter(field, kind)) === false) {
+    if (options.filter !== undefined && !options.filter(field, kind)) {
       return false;
     }
-    return Boolean(mcpExtensionsOf(field)?.hidden) === false;
+    return !mcpExtensionsOf(field)?.hidden;
   };
 }
 
@@ -804,7 +804,7 @@ export function describeArgument(
   // GraphQL treats a passed null as null, not as a request for the default, so the line says to omit the argument.
   // The null warning appears only where null can still be sent, which `nullBranches: 'never'` rules out.
   if (fallback) {
-    const nullable = isNonNullType(arg.type) === false && branchesAt(nullBranches, arg.type) !== NullBranches.never;
+    const nullable = !isNonNullType(arg.type) && branchesAt(nullBranches, arg.type) !== NullBranches.never;
     parts.push(
       nullable
         ? `(omit for the default \`${fallback}\`; an explicit \`null\` is sent as null)`
@@ -897,13 +897,13 @@ export function annotationsFor(
   mutationHints: MutationHints = MutationHints.uniform,
 ): ToolAnnotations {
   const isQuery = kind === OperationKind.query;
-  const isMutation = isQuery === false;
+  const isMutation = !isQuery;
   const byName = isMutation && mutationHints === MutationHints.byName;
   const isAdditive = byName && ADDITIVE_PREFIX.test(fieldName);
   return {
     title,
     readOnlyHint: isQuery,
-    destructiveHint: isMutation && isAdditive === false,
+    destructiveHint: isMutation && !isAdditive,
     idempotentHint: isQuery || (byName && REMOVING_PREFIX.test(fieldName)),
     // Tools reach a GraphQL backend, whose data lives outside this server.
     openWorldHint: true,

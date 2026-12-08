@@ -1390,7 +1390,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         );
         assert.deepEqual(
           await names(factory(undefined, { exclude: left })),
-          every.filter((name) => left.includes(name) === false),
+          every.filter((name) => !left.includes(name)),
         );
       });
 

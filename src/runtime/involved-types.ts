@@ -43,7 +43,7 @@ export function involvedTypes(
   const byNode = typesAtErrorNodes(schema, document, errors);
   const found = new Map<string, GraphQLNamedType>();
   const add = (type: GraphQLNamedType | undefined | null) => {
-    if (type && found.has(type.name) === false && isApiType(type)) {
+    if (type && !found.has(type.name) && isApiType(type)) {
       found.set(type.name, type);
     }
   };
@@ -130,5 +130,5 @@ function typesInScope(node: ASTNode, typeInfo: TypeInfo): GraphQLNamedType[] {
  * @returns `false` for introspection types and the built-in scalars.
  */
 function isApiType(type: GraphQLNamedType): boolean {
-  return (isIntrospectionType(type) || isSpecifiedScalarType(type) || type.name.startsWith('__')) === false;
+  return !(isIntrospectionType(type) || isSpecifiedScalarType(type) || type.name.startsWith('__'));
 }

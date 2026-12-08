@@ -365,7 +365,7 @@ function toArgument(schema: GraphQLSchema, variable: VariableDefinitionNode): Gr
   const type = typeFromAST(schema, variable.type);
   // Unreachable in practice, because `validate` rejects a variable whose type is not an input type, but the cast
   // below needs a check to justify it.
-  if (!type || isInputType(type) === false) {
+  if (!type || !isInputType(type)) {
     throw packageError(`variable \`$${name}\` is not a GraphQL input type.`);
   }
   return {
