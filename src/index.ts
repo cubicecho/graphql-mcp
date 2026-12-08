@@ -36,7 +36,7 @@ export type {
 export { buildOperationTools } from './catalog/operations.ts';
 export type { RuleMatcher } from './catalog/rules.ts';
 export { compileRules } from './catalog/rules.ts';
-export type { SearchHit, SearchIndex } from './catalog/search-index.ts';
+export type { FieldUse, SearchHit, SearchHitKind, SearchIndex } from './catalog/search-index.ts';
 export { buildSearchIndex } from './catalog/search-index.ts';
 export type {
   ArgMapper,
