@@ -18,8 +18,8 @@ export const handler = createHttpHandler({
 | --- | --- |
 | `graphql_introspect` | With no argument, the callable root fields and every type name. With `type`, that type's SDL, and a JSON shape example for an input type. With `depth` above 1, also the types it uses, a level at a time, until `maxChars`; the types that did not fit are named |
 | `graphql_search` | Ranks the types and fields that match `terms` or a `query`, best first, the best with a document that validates. See [Search](#search). `limit` defaults to 10 |
-| `graphql_validate` | Checks a document without running it |
-| `graphql_execute` | Runs a document with `variables` and `operationName` |
+| `graphql_validate` | Checks a document without running it. Errors come with the SDL of the types they name |
+| `graphql_execute` | Runs a document with `variables` and `operationName`. A document that fails validation is answered like `validate` |
 
 `metaTools: true` adds all four beside the generated tools. A `tools` entry of the same name replaces a meta tool, and a meta tool replaces an operation or a generated tool.
 
@@ -66,6 +66,15 @@ Query.Page → Page.media(sort, type): [Media] — Media.averageScore, MediaSort
 Names split at case changes and underscores, so `availableCopies` matches "copies". A match counts most in a name, then in a type, then in a parent type or argument name, then in a description.
 
 The index is built once per server factory, not per request: 50–100 ms on the benchmark's generated schemas of about 170 types, against 2–3 ms a search. A caller of `buildMetaTools` can build it with `buildSearchIndex(schema)` and pass it as `searchIndex`. Without one, the tools build their own on the first search. `npm run bench:search` measures the ranking against a fixed set of questions, and how often an example document runs the answer.
+
+## Errors that bring the schema
+
+When `validate` or `execute` rejects a document, the answer lists the errors, then the SDL of the types they are about, under `Types involved:`. For `Cannot query field "nme" on type "Country"` that is `type Country { … }`, so the agent can fix the document without calling `introspect`. The types come from where each error points in the document (the type a field was selected on, an argument's or input field's type, a variable's type) and from type names quoted in the message.
+
+- An input type comes with its JSON shape example, as `introspect` prints it.
+- `Query` and `Mutation` list only the fields `execute` may call. `Mutation` is left out when mutations are off, and `Subscription` always.
+- Built-in scalars and introspection types are left out.
+- Types are added in order while the answer fits `maxChars`. One that doesn't fit is named at the end, never cut.
 
 ## What execute may call
 

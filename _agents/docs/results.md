@@ -78,7 +78,7 @@ Paging arguments are recognised by name, in any casing: `first`/`after`, `last`/
 
 ## Results that are not the envelope
 
-- The meta tools `introspect`, `search` and `validate` answer in prose, and `execute` refuses a document in prose. A document that runs is answered with the envelope.
+- The meta tools `introspect`, `search` and `validate` answer in prose, and `execute` refuses a document in prose. A rejected document's answer ends with the SDL of the types its errors name ([meta tools](meta-tools.md#errors-that-bring-the-schema)). A document that runs is answered with the envelope.
 - A [custom tool](custom-tools.md) returns whatever its handler returns, with no size limit. Use `toCallToolResult` for the envelope.
 - A custom handler that throws inside a call is answered by the SDK with the bare message and `isError`.
 - Tools added with `registerGraphqlTools` or in `decorateServer` have no argument guard, so bad arguments are the SDK's `-32602` text.

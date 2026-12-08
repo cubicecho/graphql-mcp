@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import type { CallToolResult } from '@cubicecho/mcp-host';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { bodyOf } from '../core/fixtures.test.ts';
-import { clamp, runExecutor, type TruncationRecord, text, toCallToolResult } from './result.ts';
+import { clamp, invalidDocumentResult, runExecutor, type TruncationRecord, text, toCallToolResult } from './result.ts';
 
 function payloadOf(result: CallToolResult) {
   return JSON.parse(bodyOf(result));
@@ -315,5 +315,22 @@ describe('truncation hints', () => {
   test('a result inside the budget carries no note and so no hint', () => {
     const result = toCallToolResult({ data: { ok: true } }, 10_000, 'This field paginates.');
     assert.doesNotMatch(bodyOf(result), /paginates/);
+  });
+});
+
+describe('invalidDocumentResult', () => {
+  test('lists the messages, and no heading when no type is involved', () => {
+    const result = invalidDocumentResult(['Bad.', 'Worse.'], [], 'Look it up.');
+    assert.equal(result.isError, true);
+    assert.equal(bodyOf(result), 'Invalid document:\n- Bad.\n- Worse.');
+  });
+
+  test('skips a type over the budget but still shows a smaller one after it', () => {
+    const big = { name: 'Big', sdl: `type Big {\n${'  x: Int\n'.repeat(100)}}` };
+    const small = { name: 'Small', sdl: 'enum Small {\n  A\n}' };
+    const out = bodyOf(invalidDocumentResult(['Bad.'], [big, small], 'Look it up.', 500));
+    assert.match(out, /Types involved:\nenum Small \{/);
+    assert.doesNotMatch(out, /type Big/);
+    assert.match(out, /Also involved, left out for size: Big\. Look it up\.$/);
   });
 });

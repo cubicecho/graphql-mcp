@@ -325,6 +325,70 @@ describe('graphql_validate', () => {
   });
 });
 
+describe('the SDL attached to a rejected document', () => {
+  test('an unknown field brings the type it was selected on', async () => {
+    const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos { nope } }' }));
+    assert.match(out, /Cannot query field "nope" on type "Todo"/);
+    assert.match(out, /Types involved:\n[\s\S]*type Todo \{/);
+    assert.doesNotMatch(out, /scalar String/);
+  });
+
+  test('a bad enum value brings the enum', async () => {
+    const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos(status: NOPE) { id } }' }));
+    assert.match(out, /enum TodoStatus \{/);
+  });
+
+  test('a missing input field brings the input type and its example', async () => {
+    const out = bodyOf(
+      await call(makeTools(), 'graphql_execute', {
+        query: 'mutation { createTodo(input: { userId: "u" }) { id } }',
+      }),
+    );
+    assert.match(out, /input CreateTodoInput \{/);
+    assert.match(out, /# Minimal JSON example/);
+  });
+
+  test('an unknown input field brings the input object', async () => {
+    const out = bodyOf(
+      await call(makeTools(), 'graphql_validate', {
+        query: 'mutation { createTodo(input: { userId: "u", description: "d", bogus: 1 }) { id } }',
+      }),
+    );
+    assert.match(out, /input CreateTodoInput \{/);
+  });
+
+  test('a fragment on the wrong type brings that type', async () => {
+    const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos { ... on User { id } } }' }));
+    assert.match(out, /type User \{/);
+  });
+
+  test('an unknown argument brings the root type, trimmed to the callable fields', async () => {
+    const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
+      query: '{ todos(bogus: 1) { id } }',
+    });
+    assert.equal(result.isError, true);
+    const out = bodyOf(result);
+    assert.match(out, /Unknown argument "bogus"/);
+    assert.match(out, /type Query \{\n {2}todos\(status: TodoStatus\): \[Todo!\]!\n\}/);
+    assert.doesNotMatch(out, /todo\(id/);
+  });
+
+  test('Mutation is not shown when mutations are off', async () => {
+    const query = 'mutation { nope }';
+    const off = bodyOf(await call(makeTools({ allowMutations: false }), 'graphql_validate', { query }));
+    assert.match(off, /Cannot query field "nope" on type "Mutation"/);
+    assert.doesNotMatch(off, /Types involved|createTodo/);
+    const on = bodyOf(await call(makeTools(), 'graphql_validate', { query }));
+    assert.match(on, /type Mutation \{\n {2}createTodo/);
+  });
+
+  test('a type that does not fit maxChars is named instead', async () => {
+    const out = bodyOf(await call(makeTools({ maxChars: 400 }), 'graphql_validate', { query: '{ todos { nope } }' }));
+    assert.doesNotMatch(out, /type Todo \{/);
+    assert.match(out, /left out for size: Todo\. Call `graphql_introspect` with a type name/);
+  });
+});
+
 describe('graphql_execute', () => {
   test('runs a document and returns the data', async () => {
     const result = await call(makeTools(), 'graphql_execute', {
