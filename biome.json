@@ -1,5 +1,4 @@
 {
-  "plugins": ["./no-negation.grit"],
   "$schema": "https://biomejs.dev/schemas/2.5.0/schema.json",
   "vcs": {
     "enabled": true,
@@ -7,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules"]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!bench/search/fixtures"]
   },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "linter": {

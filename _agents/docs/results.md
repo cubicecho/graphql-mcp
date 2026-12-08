@@ -4,7 +4,7 @@ The JSON envelope every generated tool answers with, how errors and truncation r
 
 ## The envelope
 
-A generated or operation tool returns one text block of JSON:
+A generated or operation tool returns one text block of compact JSON, with no indentation or line breaks. The examples on this page are spaced out to be readable:
 
 ```json
 {

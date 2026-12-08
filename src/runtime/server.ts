@@ -25,6 +25,7 @@ import type { GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import { extendSchemaForMcp, type SchemaExtension } from '../catalog/extend.ts';
 import { buildOperationTools, type OperationsInput } from '../catalog/operations.ts';
+import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { type BuildToolsOptions, buildTools, type ToolDescriptor } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
@@ -262,6 +263,8 @@ interface PreparedServer {
   customTools: CustomTool[];
   maxChars: number;
   metaOptions: MetaToolsOptions | null;
+  /** Built once here rather than per server, because building it costs ten times a search. */
+  searchIndex: SearchIndex | undefined;
   decorateServer: ServerDecorator | undefined;
 }
 
@@ -292,6 +295,8 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
     customTools: options.tools ?? [],
     maxChars: options.maxChars ?? RESULT_DEFAULTS.maxChars,
     metaOptions,
+    searchIndex:
+      metaOptions && (metaOptions.tools ?? ['search']).includes('search') ? buildSearchIndex(schema) : undefined,
     decorateServer: options.decorateServer,
   };
 }
@@ -310,11 +315,14 @@ function populate(
   context: unknown | ContextFactory,
   selection: ToolSelection | undefined,
 ): void {
-  const { schema, descriptors, executor, customTools, maxChars, metaOptions } = prepared;
+  const { schema, descriptors, executor, customTools, maxChars, metaOptions, searchIndex } = prepared;
   const offers = offeredBy(selection);
   // Built per server: `execute` closes over this server's GraphQL context.
   const metaTools = metaOptions
-    ? buildMetaTools({ schema, executor, resolveContext: (extra) => resolveContext(context, extra) }, metaOptions)
+    ? buildMetaTools(
+        { schema, executor, searchIndex, resolveContext: (extra) => resolveContext(context, extra) },
+        metaOptions,
+      )
     : [];
   // Later wins by name: user `tools` override meta tools, both override generated ones.
   const byName = new Map<string, CustomTool>();
