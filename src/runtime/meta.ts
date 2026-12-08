@@ -327,7 +327,7 @@ function searchTool({ prefix, deps, allows, allowMutations, maxChars }: MetaTool
         .int()
         .positive()
         .optional()
-        .describe(`Maximum matches to return. Default ${SEARCH_DEFAULTS.limit}.`),
+        .describe(`Maximum lines to return, best first. Default ${SEARCH_DEFAULTS.limit}.`),
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     handler: (args) => {

@@ -26,9 +26,9 @@ const MODES: Mode[] = [
   { name: 'one call per term', applies: () => true, calls: (c) => c.terms.map((term) => ({ query: term })) },
   { name: 'terms', applies: (search) => 'terms' in (search.inputSchema ?? {}), calls: (c) => [{ terms: c.terms }] },
   {
-    name: 'terms, limit 10',
+    name: 'terms, limit 50',
     applies: (search) => 'terms' in (search.inputSchema ?? {}),
-    calls: (c) => [{ terms: c.terms, limit: 10 }],
+    calls: (c) => [{ terms: c.terms, limit: 50 }],
   },
 ];
 
