@@ -13,9 +13,6 @@ import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } from '../core/types.ts';
 
-/** Spaces per level in the JSON a result is printed as. */
-const JSON_INDENT = 2;
-
 /**
  * Truncates `value` to `maxChars`, appending a note that says how much was cut
  * and what to do about it.
@@ -171,7 +168,8 @@ export function toCallToolResult(
     if (truncated) {
       payload.truncated = truncated;
     }
-    return JSON.stringify(payload, null, JSON_INDENT);
+    // Compact: indentation would spend a large share of `maxChars` and of the reader's context on whitespace.
+    return JSON.stringify(payload);
   };
 
   const whole = envelope(result.data);

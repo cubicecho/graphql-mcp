@@ -1,0 +1,67 @@
+"""A book in the catalogue."""
+type Book {
+  id: ID!
+  title: String!
+  author: Author!
+  publishedYear: Int
+  """Copies on the shelf right now."""
+  availableCopies: Int!
+  genres: [Genre!]!
+}
+
+type Author {
+  id: ID!
+  name: String!
+  books: [Book!]!
+}
+
+"""A book lent to a member."""
+type Loan {
+  id: ID!
+  book: Book!
+  member: Member!
+  borrowedAt: String!
+  """When the book must be back."""
+  dueAt: String!
+  returnedAt: String
+}
+
+type Member {
+  id: ID!
+  name: String!
+  loans(active: Boolean): [Loan!]!
+}
+
+enum Genre {
+  FICTION
+  HISTORY
+  SCIENCE
+  POETRY
+}
+
+enum BookSort {
+  TITLE_ASC
+  PUBLISHED_DESC
+  POPULARITY_DESC
+}
+
+input LoanFilter {
+  memberId: ID
+  """Only loans past their due date."""
+  overdue: Boolean
+}
+
+type Query {
+  books(authorId: ID, genre: Genre, sort: BookSort = TITLE_ASC): [Book!]!
+  book(id: ID!): Book
+  authors: [Author!]!
+  loans(filter: LoanFilter = {}): [Loan!]!
+  member(id: ID!): Member
+}
+
+type Mutation {
+  """Lend a book to a member."""
+  borrowBook(bookId: ID!, memberId: ID!): Loan!
+  """Bring a lent book back."""
+  returnBook(loanId: ID!): Loan!
+}
