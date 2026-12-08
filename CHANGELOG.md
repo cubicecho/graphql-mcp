@@ -1,3 +1,11 @@
+# [4.5.0](https://github.com/cubicecho/graphql-mcp/compare/v4.4.0...v4.5.0) (2026-12-08)
+
+
+### Features
+
+* add a graphql-mcp command that serves any GraphQL endpoint ([000d365](https://github.com/cubicecho/graphql-mcp/commit/000d3655f9c1b03dd6f7f6b72a10c95c36a627e8)), closes [#50](https://github.com/cubicecho/graphql-mcp/issues/50)
+* export loadSchema, which reads a schema from an endpoint or a file ([2b2055f](https://github.com/cubicecho/graphql-mcp/commit/2b2055ffab75c13cd2df6ba389b4bfbc00537be8))
+
 # [4.4.0](https://github.com/cubicecho/graphql-mcp/compare/v4.3.0...v4.4.0) (2026-12-08)
 
 
