@@ -18,8 +18,8 @@ export const handler = createHttpHandler({
 | --- | --- |
 | `graphql_introspect` | With no argument, the callable root fields and every type name. With `type`, that type's SDL, and a JSON shape example for an input type |
 | `graphql_search` | Finds types and fields by substring in names and descriptions. `limit` defaults to 50 |
-| `graphql_validate` | Checks a document without running it |
-| `graphql_execute` | Runs a document with `variables` and `operationName` |
+| `graphql_validate` | Checks a document without running it. Errors come with the SDL of the types they name |
+| `graphql_execute` | Runs a document with `variables` and `operationName`. A document that fails validation is answered like `validate` |
 
 `metaTools: true` adds all four beside the generated tools. A `tools` entry of the same name replaces a meta tool, and a meta tool replaces an operation or a generated tool.
 
@@ -42,6 +42,15 @@ export const handler = createHttpHandler({
 ```
 
 Keep `introspect` with `execute`: the description of `execute` points to it, and nothing else shows the schema.
+
+## Errors that bring the schema
+
+When `validate` or `execute` rejects a document, the answer lists the errors, then the SDL of the types they are about, under `Types involved:`. For `Cannot query field "nme" on type "Country"` that is `type Country { … }`, so the agent can fix the document without calling `introspect`. The types come from where each error points in the document (the type a field was selected on, an argument's or input field's type, a variable's type) and from type names quoted in the message.
+
+- An input type comes with its JSON shape example, as `introspect` prints it.
+- `Query` and `Mutation` list only the fields `execute` may call. `Mutation` is left out when mutations are off, and `Subscription` always.
+- Built-in scalars and introspection types are left out.
+- Types are added in order while the answer fits `maxChars`. One that doesn't fit is named at the end, never cut.
 
 ## What execute may call
 

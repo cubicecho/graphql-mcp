@@ -40,7 +40,8 @@ import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import { type GraphqlExecutor, OperationKind } from '../core/types.ts';
 import { exampleForType } from '../input/arg-example.ts';
-import { runWithContext, text, toCallToolResult } from '../output/result.ts';
+import { type InvolvedType, invalidDocumentResult, runWithContext, text, toCallToolResult } from '../output/result.ts';
+import { involvedTypes } from './involved-types.ts';
 import type { CustomTool } from './server.ts';
 
 /** Prefix for a meta tool's name when the caller gives none. */
@@ -243,7 +244,8 @@ function searchTool({ prefix, deps, allows, maxChars }: MetaToolContext): Custom
  * @param context - The prefix, schema access, allow rules and limits shared by the meta tools.
  * @returns The tool, which answers `Valid.` or an error result listing what is wrong.
  */
-function validateTool({ prefix, deps }: MetaToolContext): CustomTool {
+function validateTool(context: MetaToolContext): CustomTool {
+  const { prefix, deps } = context;
   const { schema } = deps;
   return {
     name: `${prefix}validate`,
@@ -263,7 +265,7 @@ function validateTool({ prefix, deps }: MetaToolContext): CustomTool {
       }
       const errors = validate(schema, parsed.document);
       if (errors.length) {
-        return invalidDocument(errors);
+        return invalidDocument(parsed.document, errors, context);
       }
       return text('Valid.');
     },
@@ -276,7 +278,8 @@ function validateTool({ prefix, deps }: MetaToolContext): CustomTool {
  * @param context - The prefix, schema access, allow rules and limits shared by the meta tools.
  * @returns The tool, which answers with an error result when the document is invalid or not permitted.
  */
-function executeTool({ prefix, deps, allows, allowMutations, maxChars }: MetaToolContext): CustomTool {
+function executeTool(context: MetaToolContext): CustomTool {
+  const { prefix, deps, allows, allowMutations, maxChars } = context;
   return {
     name: `${prefix}execute`,
     title: 'Execute GraphQL Operation',
@@ -309,7 +312,7 @@ function executeTool({ prefix, deps, allows, allowMutations, maxChars }: MetaToo
 
       const errors = validate(deps.schema, parsed.document);
       if (errors.length) {
-        return invalidDocument(errors);
+        return invalidDocument(parsed.document, errors, context);
       }
 
       const operationName = stringOf(args.operationName);
@@ -629,13 +632,65 @@ function errorText(body: string): CallToolResult {
 }
 
 /**
- * The error result for a document that failed validation.
+ * The error result for a document that failed validation, with the SDL of the types the errors are about.
  *
+ * @param document - The rejected document.
  * @param errors - The validation errors, at least one.
- * @returns An error result listing each message.
+ * @param context - The prefix, schema, rules and budget shared by the meta tools.
+ * @returns An error result listing each message, then the SDL that fits.
  */
-function invalidDocument(errors: ReadonlyArray<GraphQLError>): CallToolResult {
-  return errorText(`Invalid document:\n${errors.map((e) => `- ${e.message}`).join('\n')}`);
+function invalidDocument(
+  document: DocumentNode,
+  errors: ReadonlyArray<GraphQLError>,
+  context: MetaToolContext,
+): CallToolResult {
+  const involved: InvolvedType[] = [];
+  for (const type of involvedTypes(context.deps.schema, document, errors)) {
+    const sdl = shownSdl(type, context);
+    if (sdl) {
+      involved.push({ name: type.name, sdl });
+    }
+  }
+  return invalidDocumentResult(
+    errors.map((error) => error.message),
+    involved,
+    `Call \`${context.prefix}introspect\` with a type name to see one.`,
+    context.maxChars,
+  );
+}
+
+/**
+ * The SDL a rejected document may be shown for one type, keeping to what the tools let an agent call.
+ *
+ * A root type lists only the fields the allow rules let `execute` call, like the overview does; `Mutation` is left
+ * out when mutations are off, and `Subscription` always. Any other type prints in full, as `introspect` prints it.
+ *
+ * @param type - A type the errors are about.
+ * @param context - The schema, allow rules and mutation switch shared by the meta tools.
+ * @returns The SDL, or `undefined` when nothing of the type may be shown.
+ */
+function shownSdl(type: GraphQLNamedType, { deps, allows, allowMutations }: MetaToolContext): string | undefined {
+  const { schema } = deps;
+  if (type === schema.getSubscriptionType()) {
+    return undefined;
+  }
+  const roots = [
+    [schema.getQueryType(), OperationKind.query],
+    [schema.getMutationType(), OperationKind.mutation],
+  ] as const;
+  const root = roots.find(([rootType]) => rootType === type);
+  if (!root?.[0]) {
+    return withShapeExample(type);
+  }
+  const [rootType, kind] = root;
+  if (kind === OperationKind.mutation && !allowMutations) {
+    return undefined;
+  }
+  const fields = Object.values(rootType.getFields()).filter((field) => allows(field.name, kind));
+  if (!fields.length) {
+    return undefined;
+  }
+  return [`type ${rootType.name} {`, ...fields.map((field) => `  ${signature(field)}`), '}'].join('\n');
 }
 
 /**
