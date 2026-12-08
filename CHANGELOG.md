@@ -1,3 +1,10 @@
+# [4.4.0](https://github.com/cubicecho/graphql-mcp/compare/v4.3.0...v4.4.0) (2026-12-08)
+
+
+### Features
+
+* attach the involved types' SDL to validation errors ([4931192](https://github.com/cubicecho/graphql-mcp/commit/4931192d0bd0f495af67e2c02e9ce8fb56fc6c69)), closes [#52](https://github.com/cubicecho/graphql-mcp/issues/52)
+
 # [4.3.0](https://github.com/cubicecho/graphql-mcp/compare/v4.2.0...v4.3.0) (2026-12-08)
 
 
