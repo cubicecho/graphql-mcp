@@ -39,6 +39,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
+    "bench:search": "node --experimental-strip-types bench/search/run.ts",
     "test:watch": "node --test --watch --experimental-strip-types \"src/**/*.test.ts\"",
     "coverage": "node --test --experimental-strip-types --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=85 \"src/**/*.test.ts\"",
     "format": "biome format --write .",
