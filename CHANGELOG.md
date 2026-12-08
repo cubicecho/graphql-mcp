@@ -1,3 +1,23 @@
+# [4.3.0](https://github.com/cubicecho/graphql-mcp/compare/v4.2.0...v4.3.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* read argument defaults the way graphql 17 stores them ([02e3667](https://github.com/cubicecho/graphql-mcp/commit/02e36672dbb1d297b93463431902e77cb41aa0d3))
+* show argument defaults in the introspect overview ([e2a4033](https://github.com/cubicecho/graphql-mcp/commit/e2a40336e5b07d07a57ddef73ac8ad4ff58d11f2))
+* write introspected argument defaults as GraphQL literals ([4d65ac7](https://github.com/cubicecho/graphql-mcp/commit/4d65ac7cd4a6b4b269a23287d7fd95e45379c783))
+
+
+### Features
+
+* answer graphql_search with validated example documents ([ea7ad6c](https://github.com/cubicecho/graphql-mcp/commit/ea7ad6c049d1771daedfdfa816472f832909cdbf)), closes [#51](https://github.com/cubicecho/graphql-mcp/issues/51)
+* export the types a search hit refers to ([a82434f](https://github.com/cubicecho/graphql-mcp/commit/a82434f27b84740534d37e285cac7b9678722e7b))
+* index arguments, input fields and enum values in search ([3b4f8b1](https://github.com/cubicecho/graphql-mcp/commit/3b4f8b194006aa7b79d768f65be8564596fb9ae1))
+* introspect depth ([f86ee66](https://github.com/cubicecho/graphql-mcp/commit/f86ee6602c2cb3022c47a6c60ceb52cccc19d14f))
+* print tool results as compact JSON ([74bbfa3](https://github.com/cubicecho/graphql-mcp/commit/74bbfa3cd56e9d102f3b2dbd2ef6c720157e48fb))
+* ranked multi-term graphql_search ([2e1f665](https://github.com/cubicecho/graphql-mcp/commit/2e1f665c313a17ea6dd79d0af4d0be88c464e790))
+* return 10 search lines by default ([fb50b78](https://github.com/cubicecho/graphql-mcp/commit/fb50b78fc923051f8f787b61bf695c5564fe1ecd))
+
 # [4.2.0](https://github.com/cubicecho/graphql-mcp/compare/v4.1.0...v4.2.0) (2026-12-06)
 
 
