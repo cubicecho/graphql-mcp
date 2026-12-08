@@ -1,0 +1,97 @@
+/**
+ * {@link loadSchema} gets a `GraphQLSchema` from where a server that forwards to a remote endpoint finds one: the
+ * endpoint itself, through introspection, or a file of SDL or introspection JSON. The schema it returns has no
+ * resolvers, so pair it with {@link createHttpExecutor} pointed at the same endpoint.
+ */
+
+import {
+  buildClientSchema,
+  buildSchema,
+  type GraphQLSchema,
+  getIntrospectionQuery,
+  type IntrospectionQuery,
+} from 'graphql';
+import { packageError } from '../core/errors.ts';
+
+/** Options for {@link loadSchema}. */
+export interface LoadSchemaOptions {
+  /** Headers on the introspection request, such as `authorization`. Not read for a file. */
+  headers?: Record<string, string>;
+  /** Override the `fetch` implementation (defaults to the global `fetch`). */
+  fetch?: typeof fetch;
+}
+
+/**
+ * Loads a schema from a GraphQL endpoint or a file. An `http:` or `https:` URL is introspected with
+ * `getIntrospectionQuery`; a path ending in `.json` is read as an introspection result, with or without its `data`
+ * wrapper; any other path is read as SDL.
+ *
+ * @param source - The endpoint URL, or the path of a `.graphql` or `.json` file.
+ * @param options - Headers and `fetch` for the introspection request.
+ * @returns The schema, without resolvers.
+ * @throws When the endpoint fails or refuses introspection, or the file is not a schema.
+ */
+export async function loadSchema(source: string | URL, options: LoadSchemaOptions = {}): Promise<GraphQLSchema> {
+  const location = String(source);
+  if (/^https?:\/\//i.test(location)) {
+    return buildClientSchema(await introspect(location, options));
+  }
+  // Imported here, so the package still loads on a runtime without `node:fs`.
+  const { readFile } = await import('node:fs/promises');
+  const text = await readFile(location, 'utf8');
+  if (location.toLowerCase().endsWith('.json')) {
+    return buildClientSchema(introspectionIn(JSON.parse(text), location));
+  }
+  return buildSchema(text);
+}
+
+/**
+ * Runs the introspection query against an endpoint.
+ *
+ * @param endpoint - The GraphQL endpoint URL.
+ * @param options - Headers and `fetch`.
+ * @returns The introspection result.
+ * @throws When the response is not OK or carries no `__schema`.
+ */
+async function introspect(endpoint: string, options: LoadSchemaOptions): Promise<IntrospectionQuery> {
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const response = await doFetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', ...options.headers },
+    body: JSON.stringify({ query: getIntrospectionQuery() }),
+  });
+  if (!response.ok) {
+    throw packageError(`introspecting ${endpoint} failed: it responded ${response.status} ${response.statusText}.`);
+  }
+  return introspectionIn(await response.json(), endpoint);
+}
+
+/**
+ * Finds the introspection result in a parsed body, which may or may not wrap it in `data`.
+ *
+ * @param body - The parsed JSON.
+ * @param where - The endpoint or file, for the error.
+ * @returns The introspection result.
+ * @throws When the body holds no `__schema`, quoting its first error when it has one.
+ */
+function introspectionIn(body: unknown, where: string): IntrospectionQuery {
+  const record = isRecord(body) ? body : {};
+  const data = isRecord(record.data) ? record.data : record;
+  if (isRecord(data.__schema)) {
+    // Cast: only the presence of `__schema` is checked; buildClientSchema reports a malformed one.
+    return data as unknown as IntrospectionQuery;
+  }
+  const errors = Array.isArray(record.errors) ? record.errors : [];
+  const first = isRecord(errors[0]) && typeof errors[0].message === 'string' ? `: ${errors[0].message}` : '.';
+  throw packageError(`${where} gave no introspection result (no \`__schema\`)${first}`);
+}
+
+/**
+ * Whether a value is a non-null object.
+ *
+ * @param value - Anything.
+ * @returns `true` for an object that is not `null`.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}

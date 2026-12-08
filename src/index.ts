@@ -85,6 +85,8 @@ export {
   /** `extensions.code` on a failure caused by the server's own configuration. */
   BAD_TOOL_CONFIG,
 } from './runtime/handlers.ts';
+export type { LoadSchemaOptions } from './runtime/load-schema.ts';
+export { loadSchema } from './runtime/load-schema.ts';
 export type { MetaToolDeps, MetaToolName, MetaToolsOptions } from './runtime/meta.ts';
 export { buildMetaTools } from './runtime/meta.ts';
 export type {
