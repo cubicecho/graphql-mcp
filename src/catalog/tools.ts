@@ -9,7 +9,7 @@
  * them to an executor and an `McpServer`.
  */
 
-import type { GraphQLArgument, GraphQLField, GraphQLObjectType, GraphQLSchema } from 'graphql';
+import type { ConstValueNode, GraphQLArgument, GraphQLField, GraphQLObjectType, GraphQLSchema } from 'graphql';
 import { astFromValue, isNonNullType, print } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
@@ -834,12 +834,17 @@ export function defaultOf(arg: GraphQLArgument): string | undefined {
   if (node) {
     return print(node);
   }
-  if (arg.defaultValue === undefined) {
+  // graphql 17 keeps a default in `default`, as a literal or a value, and leaves `defaultValue` unset.
+  const declared = (arg as { default?: { literal?: ConstValueNode; value?: unknown } }).default;
+  if (declared?.literal) {
+    return print(declared.literal);
+  }
+  const value = declared ? declared.value : arg.defaultValue;
+  if (value === undefined) {
     return undefined;
   }
   // A schema built from introspection or in code carries no AST: write the coerced value back out as a literal.
-  const literal = literalOf(arg.defaultValue, arg);
-  return literal ?? JSON.stringify(arg.defaultValue);
+  return literalOf(value, arg) ?? JSON.stringify(value);
 }
 
 /**

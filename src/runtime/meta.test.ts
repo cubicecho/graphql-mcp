@@ -611,7 +611,7 @@ describe('graphql_introspect argument defaults', () => {
 
   test('the overview shows each default an argument has', async () => {
     const text = await overviewOf(sdl);
-    assert.match(text, /todos\(status: Status = OPEN, first: Int = 20, filter: Filter = \{ ?\}\)/);
+    assert.match(text, /todos\(status: Status = OPEN, first: Int = 20, filter: Filter = \{ *\}\)/);
     assert.match(text, /todo\(id: ID!\): String/);
   });
 
@@ -620,6 +620,6 @@ describe('graphql_introspect argument defaults', () => {
     const text = await overviewOf(buildClientSchema(introspectionFromSchema(sdl)));
     assert.match(text, /status: Status = OPEN/);
     assert.match(text, /first: Int = 20/);
-    assert.match(text, /filter: Filter = \{ ?\}/);
+    assert.match(text, /filter: Filter = \{ *\}/);
   });
 });
