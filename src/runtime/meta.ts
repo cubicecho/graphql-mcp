@@ -21,10 +21,13 @@ import {
   type GraphQLField,
   type GraphQLNamedType,
   type GraphQLSchema,
+  getNamedType,
   isInputObjectType,
   isInterfaceType,
   isIntrospectionType,
   isObjectType,
+  isSpecifiedScalarType,
+  isUnionType,
   Kind,
   type OperationDefinitionNode,
   parse,
@@ -164,10 +167,19 @@ function introspectTool({ prefix, deps, allows, maxChars }: MetaToolContext): Cu
     description:
       'Print the SDL for a GraphQL type. Call with no arguments for an overview: the callable ' +
       'root fields and the names of every type in the schema. Then call again with a `type` ' +
-      "name to see that type's fields. Use this before writing a document for " +
-      `\`${prefix}execute\`.`,
+      "name to see that type's fields, and a `depth` above 1 to see the types those fields use in the same call. " +
+      `Use this before writing a document for \`${prefix}execute\`.`,
     inputSchema: {
       type: z.string().optional().describe('Type name to print (e.g. `Todo`). Omit for the schema overview.'),
+      depth: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+          'With `type`: 1 prints that type only (the default); 2 adds the types its fields, arguments and input ' +
+            'fields use; each step adds the next level, as far as the size limit allows.',
+        ),
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     handler: (args) => {
@@ -182,9 +194,84 @@ function introspectTool({ prefix, deps, allows, maxChars }: MetaToolContext): Cu
             'Call with no arguments to list every type.',
         );
       }
-      return text(withShapeExample(type), maxChars);
+      const depth = typeof args.depth === 'number' ? args.depth : 1;
+      return text(depth > 1 ? withReferencedTypes(schema, type, depth, maxChars) : withShapeExample(type), maxChars);
     },
   };
+}
+
+/**
+ * The SDL for one type followed by the types it uses, nearest first, up to `depth` levels and within `maxChars`.
+ *
+ * @param schema - The schema the type belongs to.
+ * @param type - The type asked for.
+ * @param depth - How many levels to print: 1 is the type alone.
+ * @param maxChars - The budget the blocks must fit in, with room left for the note on what was left out.
+ * @returns The SDL blocks separated by blank lines, and a note naming the types the budget left out.
+ */
+function withReferencedTypes(schema: GraphQLSchema, type: GraphQLNamedType, depth: number, maxChars: number): string {
+  const blocks = [withShapeExample(type)];
+  let used = blocks[0].length;
+  const seen = new Set([type.name]);
+  const omitted: string[] = [];
+  let level = [type];
+  for (let step = 1; step < depth && level.length; step += 1) {
+    const next: GraphQLNamedType[] = [];
+    for (const name of level.flatMap(referencedTypeNames)) {
+      const found = schema.getType(name);
+      if (seen.has(name) || !found || isSpecifiedScalarType(found) || isHiddenType(found)) {
+        continue;
+      }
+      seen.add(name);
+      const block = withShapeExample(found);
+      // Leaves room for the note, so a clamp never cuts a block in half.
+      if (omitted.length || used + block.length + 2 > maxChars - OMITTED_NOTE_ROOM) {
+        omitted.push(name);
+        continue;
+      }
+      blocks.push(block);
+      used += block.length + 2;
+      next.push(found);
+    }
+    level = next;
+  }
+  if (omitted.length) {
+    const named = omitted.slice(0, OMITTED_NAMES_SHOWN).join(', ');
+    const more = omitted.length > OMITTED_NAMES_SHOWN ? `, and ${omitted.length - OMITTED_NAMES_SHOWN} more` : '';
+    blocks.push(`# Left out to stay within the size limit: ${named}${more}. Introspect them by name.`);
+  }
+  return blocks.join('\n\n');
+}
+
+/** Characters kept free for the note that names the types `depth` could not fit. */
+const OMITTED_NOTE_ROOM = 600;
+
+/** The most left-out type names the note lists. */
+const OMITTED_NAMES_SHOWN = 20;
+
+/**
+ * Names the types a type's SDL mentions: field, argument and input field types, union members and interfaces.
+ *
+ * @param type - The type to read.
+ * @returns The named types, in the order the SDL mentions them, possibly repeated.
+ */
+function referencedTypeNames(type: GraphQLNamedType): string[] {
+  if (isUnionType(type)) {
+    return type.getTypes().map((member) => member.name);
+  }
+  if (isInputObjectType(type)) {
+    return Object.values(type.getFields()).map((field) => getNamedType(field.type).name);
+  }
+  if (isObjectType(type) || isInterfaceType(type)) {
+    return [
+      ...type.getInterfaces().map((iface) => iface.name),
+      ...Object.values(type.getFields()).flatMap((field) => [
+        getNamedType(field.type).name,
+        ...field.args.map((arg) => getNamedType(arg.type).name),
+      ]),
+    ];
+  }
+  return [];
 }
 
 /**

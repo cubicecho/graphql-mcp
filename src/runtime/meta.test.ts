@@ -106,6 +106,30 @@ describe('graphql_introspect', () => {
     assert.match(bodyOf(result), /Did you mean 'Todo'/);
   });
 
+  test('depth 2 adds the types the fields and arguments use, once each', async () => {
+    const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Query', depth: 2 }));
+    assert.match(out, /^type Query \{/);
+    assert.match(out, /^type Todo \{/m);
+    assert.match(out, /^enum TodoStatus \{/m);
+    assert.equal(out.match(/^type Todo \{/gm)?.length, 1);
+    // `User` is reached only through `Todo`, a level further down.
+    assert.doesNotMatch(out, /^type User \{/m);
+    assert.doesNotMatch(out, /^scalar (String|ID|Boolean)/m);
+  });
+
+  test('depth 3 reaches a level further', async () => {
+    const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Query', depth: 3 }));
+    assert.match(out, /^type User \{/m);
+  });
+
+  test('depth stops within maxChars and names what it left out', async () => {
+    const out = bodyOf(await call(makeTools({ maxChars: 700 }), 'graphql_introspect', { type: 'Query', depth: 5 }));
+    assert.ok(out.length <= 700, `${out.length} characters`);
+    assert.match(out, /^type Query \{/);
+    assert.match(out, /# Left out to stay within the size limit: .*Introspect them by name\.$/);
+    assert.doesNotMatch(out, /\[truncated/);
+  });
+
   test('introspection types are not reachable', async () => {
     const result = await call(makeTools(), 'graphql_introspect', { type: '__Schema' });
     assert.equal(result.isError, true);

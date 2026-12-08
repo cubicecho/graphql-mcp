@@ -16,7 +16,7 @@ export const handler = createHttpHandler({
 
 | Tool | Does |
 | --- | --- |
-| `graphql_introspect` | With no argument, the callable root fields and every type name. With `type`, that type's SDL, and a JSON shape example for an input type |
+| `graphql_introspect` | With no argument, the callable root fields and every type name. With `type`, that type's SDL, and a JSON shape example for an input type. With `depth` above 1, also the types it uses, a level at a time, until `maxChars`; the types that did not fit are named |
 | `graphql_search` | Ranks the types and fields that match `terms` or a `query`, best first. See [Search](#search). `limit` defaults to 50 |
 | `graphql_validate` | Checks a document without running it |
 | `graphql_execute` | Runs a document with `variables` and `operationName` |
