@@ -8,9 +8,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildClientSchema, buildSchema, introspectionFromSchema } from 'graphql';
+import { buildSearchIndex } from '../catalog/search-index.ts';
 import { bodyOf, makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from './executor.ts';
-import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
+import { buildMetaTools, type MetaToolDeps, type MetaToolsOptions } from './meta.ts';
 import type { CustomTool } from './server.ts';
 
 function makeTools(options: MetaToolsOptions = {}): Map<string, CustomTool> {
@@ -139,6 +140,67 @@ describe('graphql_search', () => {
     const result = await call(makeTools(), 'graphql_search', { query: 'zzz' });
     assert.equal(result.isError, undefined);
     assert.match(bodyOf(result), /No type or field matches 'zzz'/);
+  });
+
+  test('asks for terms or a query when given neither', async () => {
+    const result = await call(makeTools(), 'graphql_search', {});
+    assert.equal(result.isError, true);
+    assert.match(bodyOf(result), /Pass `terms`, `query` or both/);
+  });
+});
+
+describe('graphql_search ranking', () => {
+  const schema = buildSchema(/* GraphQL */ `
+    type Loan {
+      id: ID!
+      "When the book must be back."
+      dueAt: String!
+      returnedAt: String
+    }
+    type Book {
+      title: String!
+      availableCopies: Int!
+    }
+    type Query {
+      loans(overdue: Boolean): [Loan!]!
+      books: [Book!]!
+    }
+  `);
+  const searchWith = async (args: Record<string, unknown>, deps: Partial<MetaToolDeps> = {}) => {
+    const [tool] = buildMetaTools({ schema, executor: createLocalExecutor(schema), ...deps }, { tools: ['search'] });
+    return bodyOf(await tool.handler(args, undefined));
+  };
+
+  // No one name holds "loan" and "due", so a substring search for the phrase found nothing.
+  test('a phrase finds fields that match some of its words, best match first', async () => {
+    const lines = (await searchWith({ query: 'when is the loan due' })).split('\n');
+    assert.match(lines[0], /^Loan\.dueAt: String!/);
+  });
+
+  test('terms are searched together, and an argument name finds its field', async () => {
+    const lines = (await searchWith({ terms: ['overdue', 'late'] })).split('\n');
+    assert.match(lines[0], /^Query\.loans\(overdue: Boolean\)/);
+  });
+
+  test('names split at case changes', async () => {
+    assert.match(await searchWith({ terms: ['copies'] }), /^Book\.availableCopies: Int!/);
+  });
+
+  test('a substring no word matches still turns up', async () => {
+    assert.match(await searchWith({ query: 'urned' }), /Loan\.returnedAt/);
+  });
+
+  test('a prebuilt index is used instead of building one', async () => {
+    const searchIndex = { schema, search: () => [{ type: 'Book', field: 'title', score: 1 }] };
+    assert.match(await searchWith({ query: 'nothing like it' }, { searchIndex }), /^Book\.title: String!$/);
+  });
+
+  test('an index built from another schema is refused', () => {
+    const other = buildSearchIndex(buildSchema('type Query { a: Int }'));
+    assert.throws(
+      () => buildMetaTools({ schema, executor: createLocalExecutor(schema), searchIndex: other }),
+      /different schema/,
+    );
   });
 });
 

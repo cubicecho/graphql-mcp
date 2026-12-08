@@ -17,7 +17,7 @@ export const handler = createHttpHandler({
 | Tool | Does |
 | --- | --- |
 | `graphql_introspect` | With no argument, the callable root fields and every type name. With `type`, that type's SDL, and a JSON shape example for an input type |
-| `graphql_search` | Finds types and fields by substring in names and descriptions. `limit` defaults to 50 |
+| `graphql_search` | Ranks the types and fields that match `terms` or a `query`, best first. See [Search](#search). `limit` defaults to 50 |
 | `graphql_validate` | Checks a document without running it |
 | `graphql_execute` | Runs a document with `variables` and `operationName` |
 
@@ -42,6 +42,17 @@ export const handler = createHttpHandler({
 ```
 
 Keep `introspect` with `execute`: the description of `execute` points to it, and nothing else shows the schema.
+
+## Search
+
+`graphql_search` takes `terms`, a list of words and short phrases, and a `query` phrase, either or both. Every type and field is ranked with BM25 by how well it matches any of the words, so a question such as `["overdue", "due date", "deadline", "todo"]` finds `Todo.dueAt` though no name holds all of it. Its description asks agents to include synonyms, since the agent's words and the schema's often differ.
+
+- Names split at case changes and underscores: `availableCopies` matches "copies".
+- A match counts most in a field's name, then its return type, then its parent type and argument names, then its description.
+- Plain substring matches follow the ranked ones, so a fragment such as `urned` still finds `returnedAt`.
+- Root fields the rules refuse are left out, as `execute` would refuse them.
+
+The index is built once per server factory, not per request: about 15 ms on a schema of 1,700 fields, against 2 ms a search. A caller of `buildMetaTools` can build it with `buildSearchIndex(schema)` and pass it as `searchIndex`. Without one, the tools build their own on the first search. `npm run bench:search` measures the ranking against a fixed set of questions.
 
 ## What execute may call
 

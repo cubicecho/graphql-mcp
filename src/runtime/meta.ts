@@ -35,6 +35,7 @@ import {
 import { z } from 'zod';
 import { kindOf } from '../catalog/operation.ts';
 import type { RuleMatcher } from '../catalog/rules.ts';
+import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
@@ -85,6 +86,11 @@ export interface MetaToolDeps {
   executor: GraphqlExecutor;
   /** Resolves the per-call GraphQL context from the MCP `extra`. */
   resolveContext?: (extra: unknown) => Promise<unknown>;
+  /**
+   * The index `search` ranks with, built from `schema` by `buildSearchIndex`. Pass it when building the tools more
+   * than once for one schema; without it, the tools build their own on the first search.
+   */
+  searchIndex?: SearchIndex;
 }
 
 /**
@@ -96,6 +102,9 @@ export interface MetaToolDeps {
  * @returns One {@link CustomTool} per requested meta tool.
  */
 export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {}): CustomTool[] {
+  if (deps.searchIndex && deps.searchIndex.schema !== deps.schema) {
+    throw new Error('buildMetaTools: searchIndex was built from a different schema than deps.schema.');
+  }
   const prefix = options.prefix ?? META_TOOL_PREFIX;
   const wanted = options.tools ?? META_TOOL_NAMES;
   const maxChars = options.maxChars ?? RESULT_DEFAULTS.maxChars;
@@ -201,22 +210,29 @@ function withShapeExample(type: GraphQLNamedType): string {
 }
 
 /**
- * Builds the `search` tool, which finds types and fields whose name or description contains a substring.
+ * Builds the `search` tool, which ranks the types and fields that match a set of words.
  *
  * @param context - The prefix, schema access, allow rules and limits shared by the meta tools.
- * @returns The tool, which answers with one line per match or a note that nothing matched.
+ * @returns The tool, which answers with one line per match, best first, or a note that nothing matched.
  */
 function searchTool({ prefix, deps, allows, maxChars }: MetaToolContext): CustomTool {
   const { schema } = deps;
+  let index = deps.searchIndex;
   return {
     name: `${prefix}search`,
     title: 'Search GraphQL Schema',
     description:
-      'Find types and fields by substring, matching names and descriptions (case-insensitive). ' +
-      'Use this to locate the right operation in a large schema — e.g. search "todo" to find ' +
-      'every todo-related field — then introspect the types it mentions.',
+      'Find the types and fields that answer a question, best match first. Pass several `terms`, including ' +
+      'synonyms and the words the API itself might use, e.g. ["overdue", "due date", "deadline", "todo"]: names, ' +
+      'argument names, return types and descriptions are all searched, and names split at case changes. ' +
+      'Then introspect the types it mentions.',
     inputSchema: {
-      query: z.string().min(1).describe('Substring to look for in type and field names.'),
+      terms: z
+        .array(z.string().min(1))
+        .min(1)
+        .optional()
+        .describe('Words and short phrases to look for, synonyms included. Matching any one is enough.'),
+      query: z.string().min(1).optional().describe('One phrase to look for, instead of or as well as `terms`.'),
       limit: z
         .number()
         .int()
@@ -226,11 +242,16 @@ function searchTool({ prefix, deps, allows, maxChars }: MetaToolContext): Custom
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     handler: (args) => {
-      const needle = String(args.query).toLowerCase();
+      const query = stringOf(args.query);
+      const texts = [...(Array.isArray(args.terms) ? args.terms.map(String) : []), ...(query ? [query] : [])];
+      if (!texts.length) {
+        return errorText('Pass `terms`, `query` or both.');
+      }
       const limit = typeof args.limit === 'number' ? args.limit : SEARCH_DEFAULTS.limit;
-      const hits = search(schema, needle, limit, allows);
+      index ??= buildSearchIndex(schema);
+      const hits = search(schema, index, texts, limit, allows);
       if (!hits.length) {
-        return text(`No type or field matches '${args.query}'.`, maxChars);
+        return text(`No type or field matches ${texts.map((t) => `'${t}'`).join(', ')}.`, maxChars);
       }
       return text(hits.join('\n'), maxChars);
     },
@@ -482,17 +503,30 @@ function overview(schema: GraphQLSchema, allows: RuleMatcher): string {
   return lines.join('\n');
 }
 
+/** A type, or a field of a type, as a search names it. */
+interface SchemaMember {
+  type: string;
+  field?: string;
+}
+
 /**
- * Lists the types and fields whose name or description contains `needle`, leaving out hidden types and root fields
- * the allow rules refuse.
+ * Lists the types and fields that match, ranked hits first and then plain substring matches, leaving out hidden
+ * types and root fields the allow rules refuse.
  *
  * @param schema - The schema to search.
- * @param needle - The substring to look for, already lower-cased.
+ * @param index - The ranked index of that schema.
+ * @param texts - The words and phrases asked for.
  * @param limit - The most matches to return.
  * @param allows - Decides which root fields may be shown.
  * @returns One line per match, empty when nothing matches.
  */
-function search(schema: GraphQLSchema, needle: string, limit: number, allows: RuleMatcher): string[] {
+function search(
+  schema: GraphQLSchema,
+  index: SearchIndex,
+  texts: string[],
+  limit: number,
+  allows: RuleMatcher,
+): string[] {
   const rootKinds = new Map<string, OperationKind>();
   const queryType = schema.getQueryType();
   const mutationType = schema.getMutationType();
@@ -503,41 +537,92 @@ function search(schema: GraphQLSchema, needle: string, limit: number, allows: Ru
     rootKinds.set(mutationType.name, OperationKind.mutation);
   }
 
-  const hits: string[] = [];
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  const add = ({ type, field }: SchemaMember) => {
+    const key = field === undefined ? type : `${type}.${field}`;
+    const kind = rootKinds.get(type);
+    // Don't advertise a root field the execute tool would refuse.
+    if (seen.has(key) || (kind !== undefined && field !== undefined && !allows(field, kind))) {
+      return;
+    }
+    seen.add(key);
+    const line = memberLine(schema, { type, field });
+    if (line) {
+      lines.push(line);
+    }
+  };
+
+  for (const hit of index.search(texts)) {
+    if (lines.length >= limit) {
+      return lines;
+    }
+    add(hit);
+  }
+  // A substring the words miss, such as `Id` inside `taskId`, still turns up after the ranked hits.
+  for (const needle of texts.map((t) => t.toLowerCase())) {
+    for (const member of substringMatches(schema, needle)) {
+      if (lines.length >= limit) {
+        return lines;
+      }
+      add(member);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Lists the types and fields whose name or description contains a substring.
+ *
+ * @param schema - The schema to search.
+ * @param needle - The substring to look for, already lower-cased.
+ * @returns Each match in schema order, leaving out hidden types.
+ */
+function* substringMatches(schema: GraphQLSchema, needle: string): Generator<SchemaMember> {
   const matches = (...values: (string | null | undefined)[]) =>
     values.some((value) => value?.toLowerCase().includes(needle));
-
   for (const type of Object.values(schema.getTypeMap())) {
     if (isHiddenType(type)) {
       continue;
     }
-    if (hits.length >= limit) {
-      break;
-    }
     if (matches(type.name, type.description)) {
-      hits.push(`${kindWord(type)} ${type.name}${describeSuffix(type.description)}`);
+      yield { type: type.name };
     }
-    const hasFields = isObjectType(type) || isInterfaceType(type) || isInputObjectType(type);
-    if (hasFields === false) {
+    if (!(isObjectType(type) || isInterfaceType(type) || isInputObjectType(type))) {
       continue;
     }
-    const kind = rootKinds.get(type.name);
     for (const field of Object.values(type.getFields())) {
-      if (hits.length >= limit) {
-        break;
+      if (matches(field.name, field.description)) {
+        yield { type: type.name, field: field.name };
       }
-      // Don't advertise a root field the execute tool would refuse.
-      if (kind && !allows(field.name, kind)) {
-        continue;
-      }
-      if (!matches(field.name, field.description)) {
-        continue;
-      }
-      const shown = 'args' in field ? signature(field) : `${field.name}: ${field.type}`;
-      hits.push(`${type.name}.${shown}${describeSuffix(field.description)}`);
     }
   }
-  return hits;
+}
+
+/**
+ * Renders a type or field as a search answers with it.
+ *
+ * @param schema - The schema the member belongs to.
+ * @param member - The type, or the type and field.
+ * @returns A line such as `Todo.dueAt: String — When it is due`, or `undefined` when the schema has no such member.
+ */
+function memberLine(schema: GraphQLSchema, { type: typeName, field: fieldName }: SchemaMember): string | undefined {
+  const type = schema.getType(typeName);
+  if (!type) {
+    return undefined;
+  }
+  if (fieldName === undefined) {
+    return `${kindWord(type)} ${type.name}${describeSuffix(type.description)}`;
+  }
+  if (!(isObjectType(type) || isInterfaceType(type) || isInputObjectType(type))) {
+    return undefined;
+  }
+  const field = type.getFields()[fieldName];
+  if (!field) {
+    return undefined;
+  }
+  const shown = 'args' in field ? signature(field) : `${field.name}: ${field.type}`;
+  return `${type.name}.${shown}${describeSuffix(field.description)}`;
 }
 
 /**

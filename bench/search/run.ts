@@ -25,6 +25,11 @@ const MODES: Mode[] = [
   { name: 'phrase', applies: () => true, calls: (c) => [{ query: c.terms.join(' ') }] },
   { name: 'one call per term', applies: () => true, calls: (c) => c.terms.map((term) => ({ query: term })) },
   { name: 'terms', applies: (search) => 'terms' in (search.inputSchema ?? {}), calls: (c) => [{ terms: c.terms }] },
+  {
+    name: 'terms, limit 10',
+    applies: (search) => 'terms' in (search.inputSchema ?? {}),
+    calls: (c) => [{ terms: c.terms, limit: 10 }],
+  },
 ];
 
 /** One case's outcome in one mode. */

@@ -54,7 +54,7 @@ How a change passes locally and fails there is in [`_agents/conventions.md`](_ag
   `rewriteRelativeImportExtensions`) rewrites them to `.js` and emits `dist/`. Node >= 22.
 - Tests use Node's built-in runner, with **no test framework dependency**.
 - [Biome](https://biomejs.dev/). Every `if`/loop body is a braced block (`useBlockStatements`).
-- `@graphql-tools/schema` is the only runtime dependency. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
+- `@graphql-tools/schema` and `minisearch` (search ranking) are the only runtime dependencies. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
   and `zod` (`^4.2`) are **peer deps**. Reach the SDK through `@cubicecho/mcp-host`, and never through a private
   field. Express is not a dependency.
 

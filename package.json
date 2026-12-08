@@ -54,7 +54,8 @@
     "zod": "^4.2.0"
   },
   "dependencies": {
-    "@graphql-tools/schema": "^10.1.0"
+    "@graphql-tools/schema": "^10.1.0",
+    "minisearch": "^7.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.0",
