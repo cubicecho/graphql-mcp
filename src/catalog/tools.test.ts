@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildSchema, GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
+import {
+  buildClientSchema,
+  buildSchema,
+  GraphQLInt,
+  GraphQLObjectType,
+  GraphQLSchema,
+  GraphQLString,
+  introspectionFromSchema,
+} from 'graphql';
 import { z } from 'zod';
 import { makeTodoSchema, setMcpExtensions } from '../core/fixtures.test.ts';
 import { listedInputSchema } from '../input/gated-input.ts';
@@ -528,6 +536,14 @@ describe('buildTools argument defaults', () => {
     // would write, which is all `defaultOf` promises, so the assertion tolerates
     // either rather than pinning prose to one major's printer.
     assert.match(description(), /`filter`: `Filter` \(omit for the default `\{ ?tag: "x" ?\}`/);
+  });
+
+  // A schema built from introspection, as a server for a remote endpoint has, carries no AST to print.
+  test('defaults of a schema built from introspection are GraphQL literals, not JSON', () => {
+    const schema = buildClientSchema(introspectionFromSchema(buildSchema(sdl)));
+    const text = buildTools(schema).find((t) => t.name === 'list')?.description ?? '';
+    assert.match(text, /`status`: `Status` \(omit for the default `OPEN`/);
+    assert.match(text, /`filter`: `Filter` \(omit for the default `\{ ?tag: "x" ?\}`/);
   });
 
   test('a nullable default says that an explicit null is not a request for it', () => {

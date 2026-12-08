@@ -12,7 +12,7 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
 ## Dependencies
 
 - **Dependencies:** `@graphql-tools/schema` (schema merging for the `extend`
-  option) is the only runtime dependency. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
+  option) and `minisearch` (`graphql_search` ranking) are the only runtime dependencies. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
   and `zod` (`^4.2`) are **peer deps** — zod because the SDK renders the
   caller's schemas through `~standard.jsonSchema`, which zod has from 4.2, and a
   second copy in our own tree makes `instanceof` checks fail across the

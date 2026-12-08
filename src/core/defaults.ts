@@ -25,6 +25,6 @@ export const RESULT_DEFAULTS: Readonly<{
 
 /** Limits on the `search` meta tool. */
 export const SEARCH_DEFAULTS: Readonly<{
-  /** Matches returned when the caller gives no limit. */
+  /** Answer lines returned when the caller gives no limit: on the benchmark, 15 or 20 found no more than 10. */
   limit: number;
-}> = Object.freeze({ limit: 50 });
+}> = Object.freeze({ limit: 10 });

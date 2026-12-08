@@ -19,6 +19,7 @@ in the same app, or as its own process forwarding to a remote GraphQL endpoint.
 | `npm run coverage` | the same with coverage thresholds |
 | `npm run build` | `tsc` into `dist/` |
 | `npm run llms` | writes `llms.txt` from `_agents/docs/` and the exports; gitignored |
+| `npm run bench:search` | how often `graphql_search` shows the answer to a fixed set of questions, how often its example document runs it, and how large its answers are (`bench/search/`); `-- --remote` adds two public APIs, `-- --verbose` lists each case. Not in CI |
 | `npm run docs:check` | page sizes, links, the README pointer, and what ships; run `llms` first |
 
 `prepack` runs `build` and `llms`, so the published `llms.txt` always matches.
@@ -52,9 +53,8 @@ How a change passes locally and fails there is in [`_agents/conventions.md`](_ag
 - Source uses `.ts` import specifiers. Run it with `node --experimental-strip-types`; `tsc` (with
   `rewriteRelativeImportExtensions`) rewrites them to `.js` and emits `dist/`. Node >= 22.
 - Tests use Node's built-in runner, with **no test framework dependency**.
-- [Biome](https://biomejs.dev/). Every `if`/loop body is a braced block (`useBlockStatements`), and a logic
-  check is negated with `=== false`, not `!` (`no-negation.grit`; `!` stays for null guards).
-- `@graphql-tools/schema` is the only runtime dependency. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
+- [Biome](https://biomejs.dev/). Every `if`/loop body is a braced block (`useBlockStatements`).
+- `@graphql-tools/schema` and `minisearch` (search ranking) are the only runtime dependencies. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
   and `zod` (`^4.2`) are **peer deps**. Reach the SDK through `@cubicecho/mcp-host`, and never through a private
   field. Express is not a dependency.
 

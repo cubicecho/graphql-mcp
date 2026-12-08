@@ -13,9 +13,6 @@ import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } from '../core/types.ts';
 
-/** Spaces per level in the JSON a result is printed as. */
-const JSON_INDENT = 2;
-
 /**
  * Truncates `value` to `maxChars`, appending a note that says how much was cut
  * and what to do about it.
@@ -57,6 +54,63 @@ function adviceFor(hint?: string): string {
  */
 export function text(body: string, maxChars = RESULT_DEFAULTS.maxChars): CallToolResult {
   return { content: [{ type: 'text', text: clamp(body, maxChars) }] };
+}
+
+/** The line between a rejected document's errors and the SDL of the types they are about. */
+const INVOLVED_TYPES_HEADING = 'Types involved:';
+
+/** Room kept for the note that names the types left out. */
+const OMITTED_NOTE_ROOM = 300;
+
+/** One type's SDL, as attached to a rejected document. */
+export interface InvolvedType {
+  /** The type's name, listed in the note when its SDL does not fit. */
+  name: string;
+  /** The SDL to show. */
+  sdl: string;
+}
+
+/**
+ * The error result for a document that failed validation: one line per message, then the SDL of the types the
+ * errors are about.
+ *
+ * Types are added in order while they fit `maxChars`; a type that doesn't is skipped and named in a closing note,
+ * so a smaller one after it can still be shown. The SDL is never cut mid-type.
+ *
+ * @param messages - The validation messages, at least one.
+ * @param involved - The types the errors are about, most relevant first.
+ * @param advice - What the closing note tells the caller to do about a type left out.
+ * @param [maxChars] - Character budget for the whole body.
+ * @returns A result with `isError` set.
+ */
+export function invalidDocumentResult(
+  messages: readonly string[],
+  involved: readonly InvolvedType[],
+  advice: string,
+  maxChars = RESULT_DEFAULTS.maxChars,
+): CallToolResult {
+  const listing = `Invalid document:\n${messages.map((message) => `- ${message}`).join('\n')}`;
+  const budget = maxChars - listing.length - INVOLVED_TYPES_HEADING.length - OMITTED_NOTE_ROOM;
+  const shown: string[] = [];
+  const omitted: string[] = [];
+  let used = 0;
+  for (const type of involved) {
+    const cost = type.sdl.length + 2;
+    if (used + cost > budget) {
+      omitted.push(type.name);
+      continue;
+    }
+    shown.push(type.sdl);
+    used += cost;
+  }
+  const parts = [listing];
+  if (shown.length) {
+    parts.push(`${INVOLVED_TYPES_HEADING}\n${shown.join('\n\n')}`);
+  }
+  if (omitted.length) {
+    parts.push(`Also involved, left out for size: ${omitted.join(', ')}. ${advice}`);
+  }
+  return { content: [{ type: 'text', text: clamp(parts.join('\n\n'), maxChars) }], isError: true };
 }
 
 /**
@@ -114,7 +168,8 @@ export function toCallToolResult(
     if (truncated) {
       payload.truncated = truncated;
     }
-    return JSON.stringify(payload, null, JSON_INDENT);
+    // Compact: indentation would spend a large share of `maxChars` and of the reader's context on whitespace.
+    return JSON.stringify(payload);
   };
 
   const whole = envelope(result.data);
