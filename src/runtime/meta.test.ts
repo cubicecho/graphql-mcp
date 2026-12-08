@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema } from 'graphql';
+import { buildClientSchema, buildSchema, introspectionFromSchema } from 'graphql';
 import { bodyOf, makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from './executor.ts';
 import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
@@ -444,5 +444,40 @@ describe('graphql_introspect deprecation', () => {
   test('the per-type view still prints SDL deprecations', async () => {
     const text = await introspect({ type: 'T' });
     assert.match(text, /stale: String @deprecated\(reason: "gone in v3"\)/);
+  });
+});
+
+describe('graphql_introspect argument defaults', () => {
+  const sdl = buildSchema(/* GraphQL */ `
+    enum Status {
+      OPEN
+      DONE
+    }
+    input Filter {
+      status: Status
+    }
+    type Query {
+      todos(status: Status = OPEN, first: Int = 20, filter: Filter = {}): [String!]!
+      todo(id: ID!): String
+    }
+  `);
+
+  async function overviewOf(schema: typeof sdl): Promise<string> {
+    const tools = buildMetaTools({ schema, executor: createLocalExecutor(schema) }, { tools: ['introspect'] });
+    return bodyOf(await tools[0].handler({}, {}));
+  }
+
+  test('the overview shows each default an argument has', async () => {
+    const text = await overviewOf(sdl);
+    assert.match(text, /todos\(status: Status = OPEN, first: Int = 20, filter: Filter = \{ ?\}\)/);
+    assert.match(text, /todo\(id: ID!\): String/);
+  });
+
+  // A schema built from introspection, as a server for a remote endpoint has, carries no AST.
+  test('defaults survive a schema built from introspection', async () => {
+    const text = await overviewOf(buildClientSchema(introspectionFromSchema(sdl)));
+    assert.match(text, /status: Status = OPEN/);
+    assert.match(text, /first: Int = 20/);
+    assert.match(text, /filter: Filter = \{ ?\}/);
   });
 });

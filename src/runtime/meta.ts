@@ -35,7 +35,7 @@ import {
 import { z } from 'zod';
 import { kindOf } from '../catalog/operation.ts';
 import type { RuleMatcher } from '../catalog/rules.ts';
-import { exposureOf } from '../catalog/tools.ts';
+import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import { type GraphqlExecutor, OperationKind } from '../core/types.ts';
@@ -548,13 +548,22 @@ function search(schema: GraphQLSchema, needle: string, limit: number, allows: Ru
  */
 // biome-ignore lint/suspicious/noExplicitAny: signatures are printed for any root field
 function signature(field: GraphQLField<any, any>): string {
-  const args = field.args.length
-    ? `(${field.args.map((arg: GraphQLArgument) => `${arg.name}: ${arg.type}`).join(', ')})`
-    : '';
+  const args = field.args.length ? `(${field.args.map(argumentSignature).join(', ')})` : '';
   // The overview builds its own lines instead of printing SDL, so it has to add `@deprecated` itself.
   // Without it an agent may pick a deprecated root field, since this listing can be its whole view of them.
   const deprecated = field.deprecationReason ? ` @deprecated(reason: ${JSON.stringify(field.deprecationReason)})` : '';
   return `${field.name}${args}: ${field.type}${deprecated}`;
+}
+
+/**
+ * Renders an argument the way SDL writes it, with its default when it has one.
+ *
+ * @param arg - The argument to render.
+ * @returns The argument, such as `first: Int = 20`.
+ */
+function argumentSignature(arg: GraphQLArgument): string {
+  const fallback = defaultOf(arg);
+  return fallback === undefined ? `${arg.name}: ${arg.type}` : `${arg.name}: ${arg.type} = ${fallback}`;
 }
 
 /**

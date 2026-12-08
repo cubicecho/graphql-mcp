@@ -829,7 +829,7 @@ export function describeArgument(
  * @returns The default as a GraphQL literal, as JSON only when the value cannot be written as one, or `undefined`
  *   when there is none.
  */
-function defaultOf(arg: GraphQLArgument): string | undefined {
+export function defaultOf(arg: GraphQLArgument): string | undefined {
   const node = arg.astNode?.defaultValue;
   if (node) {
     return print(node);
