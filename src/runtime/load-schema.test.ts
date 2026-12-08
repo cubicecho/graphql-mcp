@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, test } from 'node:test';
+import { introspectionFromSchema, printSchema } from 'graphql';
+import { makeTodoSchema, TODO_SDL } from '../core/fixtures.test.ts';
+import { loadSchema } from './load-schema.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'graphql-mcp-load-'));
+
+/**
+ * Writes a file into the suite's temporary folder.
+ *
+ * @param name - The file name.
+ * @param text - Its contents.
+ * @returns The file's path.
+ */
+function file(name: string, text: string): string {
+  const path = join(dir, name);
+  writeFileSync(path, text);
+  return path;
+}
+
+/**
+ * A `fetch` that answers every request with one JSON body, recording what it was sent.
+ *
+ * @param body - The body to answer with.
+ * @param status - The status to answer with.
+ * @returns The fake and the requests it saw.
+ */
+function fakeFetch(body: unknown, status = 200): { fetch: typeof fetch; seen: RequestInit[] } {
+  const seen: RequestInit[] = [];
+  const fake = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    seen.push(init ?? {});
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return { fetch: fake as typeof fetch, seen };
+}
+
+describe('loadSchema', () => {
+  const { schema } = makeTodoSchema();
+  const sdl = printSchema(schema);
+
+  test('reads SDL from a file', async () => {
+    const loaded = await loadSchema(file('todo.graphql', TODO_SDL));
+    assert.equal(printSchema(loaded), sdl);
+  });
+
+  test('reads introspection JSON from a file, with or without the data wrapper', async () => {
+    const result = introspectionFromSchema(schema);
+    assert.equal(printSchema(await loadSchema(file('bare.json', JSON.stringify(result)))), sdl);
+    assert.equal(printSchema(await loadSchema(file('wrapped.JSON', JSON.stringify({ data: result })))), sdl);
+  });
+
+  test('refuses a JSON file with no __schema', async () => {
+    await assert.rejects(loadSchema(file('empty.json', '{}')), /gave no introspection result/);
+  });
+
+  test('introspects an endpoint with the given headers', async () => {
+    const { fetch, seen } = fakeFetch({ data: introspectionFromSchema(schema) });
+    const loaded = await loadSchema('https://api.example.com/graphql', { fetch, headers: { authorization: 'x' } });
+    assert.equal(printSchema(loaded), sdl);
+    const headers = seen[0]?.headers as Record<string, string>;
+    assert.equal(headers.authorization, 'x');
+    assert.match(String(seen[0]?.body), /__schema/);
+  });
+
+  test('accepts a URL object', async () => {
+    const { fetch } = fakeFetch({ data: introspectionFromSchema(schema) });
+    const loaded = await loadSchema(new URL('http://localhost/graphql'), { fetch });
+    assert.equal(printSchema(loaded), sdl);
+  });
+
+  test('quotes the endpoint error when introspection is refused', async () => {
+    const { fetch } = fakeFetch({ errors: [{ message: 'introspection is disabled' }] });
+    await assert.rejects(loadSchema('https://api.example.com/graphql', { fetch }), /introspection is disabled/);
+  });
+
+  test('reports a failing status', async () => {
+    const { fetch } = fakeFetch({}, 401);
+    await assert.rejects(loadSchema('https://api.example.com/graphql', { fetch }), /responded 401/);
+  });
+});

@@ -4,6 +4,7 @@ Where a tool's GraphQL operation runs, in-process, over HTTP or in code of your 
 
 - [In-process](#in-process)
 - [Over HTTP](#over-http)
+- [A schema from the endpoint](#a-schema-from-the-endpoint)
 - [Your own executor](#your-own-executor)
 - [Context](#context)
 
@@ -46,6 +47,26 @@ export const handler = createHttpHandler({
 - A body that is not JSON, or has neither `data` nor `errors`, is reported as an error too.
 - `fetch` replaces the global `fetch`.
 - Fields added by [`extend`](schema-extensions.md) are unknown to the remote endpoint.
+
+## A schema from the endpoint
+
+With no schema in code, `loadSchema` introspects the endpoint, or reads a file of SDL or introspection JSON:
+
+```ts
+import { createHttpExecutor, createHttpHandler, loadSchema } from '@cubicecho/graphql-mcp';
+
+const endpoint = 'https://api.example.com/graphql';
+const headers = { authorization: `Bearer ${process.env.API_TOKEN}` };
+
+export const handler = createHttpHandler({
+  schema: await loadSchema(endpoint, { headers }), // or loadSchema('schema.graphql')
+  executor: createHttpExecutor(endpoint, { headers }),
+});
+```
+
+- A URL starting `http://` or `https://` is introspected; a path ending `.json` is an introspection result, with or without `data`; any other path is SDL.
+- The schema has no resolvers, so pair it with `createHttpExecutor`. An endpoint that refuses introspection needs a file.
+- The [`graphql-mcp` command](cli.md) does this from the command line.
 
 ## Your own executor
 

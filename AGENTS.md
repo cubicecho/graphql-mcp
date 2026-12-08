@@ -60,7 +60,7 @@ How a change passes locally and fails there is in [`_agents/conventions.md`](_ag
 
 ## Layout
 
-Folders import downward only: `transport` → `runtime` → `catalog` → `output` → `input` → `core`. No folder has
+Folders import downward only: `cli` → `transport` → `runtime` → `catalog` → `output` → `input` → `core`. No folder has
 an index file; a module imports the file it needs.
 
 | Path | Holds |
@@ -72,6 +72,7 @@ an index file; a module imports the file it needs.
 | `src/catalog/` | which tools exist and what each one says: fields, operations, rules, `extend` |
 | `src/runtime/` | registering tools on a server and running their calls: server, argument checks, executors, meta tools |
 | `src/transport/` | serving over HTTP through `@cubicecho/mcp-host`: Node, fetch, the per-request factory |
+| `src/cli/` | the `graphql-mcp` command: arguments, then serving an endpoint over stdio or HTTP. Nothing else imports it |
 | `src/**/*.test.ts` | each test sits beside the module it tests |
 | `_agents/docs/` | pages for agents using the package; they ship with it |
 

@@ -405,6 +405,14 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   (`Request`/`Response`) differ only in how a request reaches the factory;
   `request-server.ts` builds the factory for both, and both refuse the removed
   `sessions` option rather than ignore it.
+- **`loadSchema` imports `node:fs` inside the call** (`load-schema.ts`). It is
+  exported from the one entry the fetch runtimes load too, so a top-level
+  `node:` import would break them; a URL never reaches the import.
+- **The command is a thin caller of the public API** (`src/cli/`). It builds
+  `HttpHandlerOptions` and hands them to `createHttpHandler` or
+  `createMcpServerFactory`, so it gains nothing a library user can't write.
+  Over HTTP a caller's `Authorization` replaces the configured one: a shared
+  server would otherwise act as whoever configured it for everyone.
 - **Custom tools** (the `tools` option) add to — or override by name — generated
   tools. `registerTool` throws on duplicate names, so overrides are resolved
   *before* registering. Full precedence, four surfaces deep:

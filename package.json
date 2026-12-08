@@ -16,6 +16,9 @@
   "bugs": {
     "url": "https://github.com/cubicecho/graphql-mcp/issues"
   },
+  "bin": {
+    "graphql-mcp": "dist/cli/main.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
