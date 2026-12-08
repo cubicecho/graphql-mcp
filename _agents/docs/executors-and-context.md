@@ -66,6 +66,7 @@ export const handler = createHttpHandler({
 
 - A URL starting `http://` or `https://` is introspected; a path ending `.json` is an introspection result, with or without `data`; any other path is SDL.
 - The schema has no resolvers, so pair it with `createHttpExecutor`. An endpoint that refuses introspection needs a file.
+- The [`graphql-mcp` command](cli.md) does this from the command line.
 
 ## Your own executor
 

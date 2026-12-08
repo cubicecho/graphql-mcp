@@ -96,6 +96,7 @@ Point an MCP client at `http://localhost:4000` over Streamable HTTP, and it list
 - [Schema-exploration tools](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/meta-tools.md)
 - [Custom tools, prompts and resources](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/custom-tools.md)
 - [Serve it](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/transports.md): Node, fetch runtimes, stdio, extensions
+- [Serve any endpoint from the command line](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/cli.md): `npx @cubicecho/graphql-mcp --endpoint <url>`
 - [Common mistakes](https://github.com/cubicecho/graphql-mcp/blob/main/_agents/docs/common-mistakes.md)
 - [Every export](https://cdn.jsdelivr.net/npm/@cubicecho/graphql-mcp/llms.txt), as `llms.txt`
 - [Changelog](https://github.com/cubicecho/graphql-mcp/blob/main/CHANGELOG.md)
