@@ -35,6 +35,7 @@ import {
 import { z } from 'zod';
 import { kindOf } from '../catalog/operation.ts';
 import type { RuleMatcher } from '../catalog/rules.ts';
+import { groupHits, type SearchGroup } from '../catalog/search-groups.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
@@ -215,17 +216,18 @@ function withShapeExample(type: GraphQLNamedType): string {
  * @param context - The prefix, schema access, allow rules and limits shared by the meta tools.
  * @returns The tool, which answers with one line per match, best first, or a note that nothing matched.
  */
-function searchTool({ prefix, deps, allows, maxChars }: MetaToolContext): CustomTool {
+function searchTool({ prefix, deps, allows, allowMutations, maxChars }: MetaToolContext): CustomTool {
   const { schema } = deps;
   let index = deps.searchIndex;
   return {
     name: `${prefix}search`,
     title: 'Search GraphQL Schema',
     description:
-      'Find the types and fields that answer a question, best match first. Pass several `terms`, including ' +
-      'synonyms and the words the API itself might use, e.g. ["overdue", "due date", "deadline", "todo"]: names, ' +
-      'argument names, return types and descriptions are all searched, and names split at case changes. ' +
-      'Then introspect the types it mentions.',
+      'Find where a schema answers a question, best match first. Pass several `terms`, including synonyms and the ' +
+      'words the API itself might use, e.g. ["overdue", "due date", "deadline", "todo"]: names, arguments, input ' +
+      'fields, enum values and descriptions are all searched. Each line starts at the root field a document would ' +
+      'begin with, e.g. `Query.Page → Page.media(sort): [Media] — MediaSort.SCORE_DESC, Media.averageScore`: the ' +
+      'field, its matching arguments, and the members that matched. Then introspect the types it mentions.',
     inputSchema: {
       terms: z
         .array(z.string().min(1))
@@ -249,7 +251,7 @@ function searchTool({ prefix, deps, allows, maxChars }: MetaToolContext): Custom
       }
       const limit = typeof args.limit === 'number' ? args.limit : SEARCH_DEFAULTS.limit;
       index ??= buildSearchIndex(schema);
-      const hits = search(schema, index, texts, limit, allows);
+      const hits = search(schema, index, texts, limit, { allows, allowMutations });
       if (!hits.length) {
         return text(`No type or field matches ${texts.map((t) => `'${t}'`).join(', ')}.`, maxChars);
       }
@@ -509,23 +511,29 @@ interface SchemaMember {
   field?: string;
 }
 
+/** The most matched members one search line lists after its field. */
+const EVIDENCE_PER_LINE = 4;
+
+/** The most matched arguments one search line shows on its field. */
+const ARGUMENTS_PER_LINE = 3;
+
 /**
- * Lists the types and fields that match, ranked hits first and then plain substring matches, leaving out hidden
- * types and root fields the allow rules refuse.
+ * Lists where the schema answers the words: ranked groups first, then plain substring matches the groups did not
+ * mention, leaving out hidden types and root fields that `execute` would refuse.
  *
  * @param schema - The schema to search.
  * @param index - The ranked index of that schema.
  * @param texts - The words and phrases asked for.
- * @param limit - The most matches to return.
- * @param allows - Decides which root fields may be shown.
- * @returns One line per match, empty when nothing matches.
+ * @param limit - The most lines to return.
+ * @param rules - Which root fields may be shown, and whether mutations may.
+ * @returns One line per answer, empty when nothing matches.
  */
 function search(
   schema: GraphQLSchema,
   index: SearchIndex,
   texts: string[],
   limit: number,
-  allows: RuleMatcher,
+  rules: { allows: RuleMatcher; allowMutations: boolean },
 ): string[] {
   const rootKinds = new Map<string, OperationKind>();
   const queryType = schema.getQueryType();
@@ -536,39 +544,67 @@ function search(
   if (mutationType) {
     rootKinds.set(mutationType.name, OperationKind.mutation);
   }
-
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  const add = ({ type, field }: SchemaMember) => {
-    const key = field === undefined ? type : `${type}.${field}`;
+  // Don't advertise a root field the execute tool would refuse.
+  const allowed = (type: string, field: string) => {
     const kind = rootKinds.get(type);
-    // Don't advertise a root field the execute tool would refuse.
-    if (seen.has(key) || (kind !== undefined && field !== undefined && !allows(field, kind))) {
-      return;
-    }
-    seen.add(key);
-    const line = memberLine(schema, { type, field });
-    if (line) {
-      lines.push(line);
-    }
+    return (
+      kind === undefined || ((kind !== OperationKind.mutation || rules.allowMutations) && rules.allows(field, kind))
+    );
   };
 
-  for (const hit of index.search(texts)) {
-    if (lines.length >= limit) {
-      return lines;
+  const lines: string[] = [];
+  const mentioned = new Set<string>();
+  for (const group of groupHits(schema, index.search(texts), allowed).slice(0, limit)) {
+    lines.push(groupLine(schema, group));
+    for (const id of [...group.path.map((use) => `${use.type}.${use.field}`), ...group.evidence, group.owner]) {
+      mentioned.add(id);
     }
-    add(hit);
   }
-  // A substring the words miss, such as `Id` inside `taskId`, still turns up after the ranked hits.
+  // A substring the words miss, such as `Id` inside `taskId`, still turns up after the ranked answers.
   for (const needle of texts.map((t) => t.toLowerCase())) {
     for (const member of substringMatches(schema, needle)) {
       if (lines.length >= limit) {
         return lines;
       }
-      add(member);
+      const key = member.field === undefined ? member.type : `${member.type}.${member.field}`;
+      if (mentioned.has(key) || (member.field !== undefined && !allowed(member.type, member.field))) {
+        continue;
+      }
+      mentioned.add(key);
+      const line = memberLine(schema, member);
+      if (line) {
+        lines.push(line);
+      }
     }
   }
   return lines;
+}
+
+/**
+ * Renders one search answer: the root field, the field it leads to with its matching arguments and type, and what
+ * matched.
+ *
+ * @param schema - The schema the group comes from.
+ * @param group - The answer.
+ * @returns A line such as `Query.Page → Page.media(sort): [Media] — MediaSort.SCORE_DESC, Media.averageScore`, with
+ *   every field on the way from the root.
+ */
+function groupLine(schema: GraphQLSchema, group: SearchGroup): string {
+  const last = group.path.at(-1);
+  let head: string;
+  if (last) {
+    const args =
+      group.field !== undefined && group.arguments.length
+        ? `(${group.arguments.slice(0, ARGUMENTS_PER_LINE).join(', ')})`
+        : '';
+    const type = schema.getType(last.type);
+    const returns = isObjectType(type) || isInterfaceType(type) ? `: ${type.getFields()[last.field]?.type}` : '';
+    head = `${group.path.map((use) => `${use.type}.${use.field}`).join(' → ')}${args}${returns}`;
+  } else {
+    head = group.field === undefined ? group.owner : `${group.owner}.${group.field}`;
+  }
+  const evidence = group.evidence.slice(0, EVIDENCE_PER_LINE);
+  return evidence.length ? `${head} — ${evidence.join(', ')}` : head;
 }
 
 /**

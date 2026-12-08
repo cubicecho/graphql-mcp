@@ -115,9 +115,9 @@ describe('graphql_introspect', () => {
 describe('graphql_search', () => {
   test('matches type and field names', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_search', { query: 'todo' }));
-    assert.match(out, /type Todo/);
-    assert.match(out, /Query\.todos\(/);
-    assert.match(out, /Mutation\.createTodo\(/);
+    assert.match(out, /^Query\.todos/m);
+    assert.match(out, /^Mutation\.createTodo/m);
+    assert.match(out, /Todo\.id/);
   });
 
   test('matches descriptions too', async () => {
@@ -166,6 +166,26 @@ describe('graphql_search ranking', () => {
       books: [Book!]!
     }
   `);
+  const library = buildSchema(/* GraphQL */ `
+    enum BookSort {
+      TITLE_ASC
+      PUBLISHED_DESC
+    }
+    type Author {
+      name: String!
+      biography: String
+    }
+    type Book {
+      title: String!
+      author: Author!
+    }
+    type Query {
+      books(sort: BookSort, score_greater: Int, score_lesser: Int): [Book!]!
+    }
+    type Mutation {
+      borrowBook(bookId: ID!): Book!
+    }
+  `);
   const searchWith = async (args: Record<string, unknown>, deps: Partial<MetaToolDeps> = {}) => {
     const [tool] = buildMetaTools({ schema, executor: createLocalExecutor(schema), ...deps }, { tools: ['search'] });
     return bodyOf(await tool.handler(args, undefined));
@@ -174,25 +194,61 @@ describe('graphql_search ranking', () => {
   // No one name holds "loan" and "due", so a substring search for the phrase found nothing.
   test('a phrase finds fields that match some of its words, best match first', async () => {
     const lines = (await searchWith({ query: 'when is the loan due' })).split('\n');
-    assert.match(lines[0], /^Loan\.dueAt: String!/);
+    assert.match(lines[0], /^Query\.loans(\(overdue\))?: \[Loan!\]! — Loan\.dueAt/);
   });
 
   test('terms are searched together, and an argument name finds its field', async () => {
     const lines = (await searchWith({ terms: ['overdue', 'late'] })).split('\n');
-    assert.match(lines[0], /^Query\.loans\(overdue: Boolean\)/);
+    assert.match(lines[0], /^Query\.loans\(overdue\): \[Loan!\]!/);
   });
 
   test('names split at case changes', async () => {
-    assert.match(await searchWith({ terms: ['copies'] }), /^Book\.availableCopies: Int!/);
+    assert.match(await searchWith({ terms: ['copies'] }), /^Query\.books: \[Book!\]! — Book\.availableCopies$/m);
   });
 
   test('a substring no word matches still turns up', async () => {
     assert.match(await searchWith({ query: 'urned' }), /Loan\.returnedAt/);
+    assert.match(await searchWith({ query: 'oan' }), /^type Loan$/m);
   });
 
   test('a prebuilt index is used instead of building one', async () => {
-    const searchIndex = { schema, search: () => [{ type: 'Book', field: 'title', score: 1 }] };
-    assert.match(await searchWith({ query: 'nothing like it' }, { searchIndex }), /^Book\.title: String!$/);
+    const hit = {
+      id: 'Book.title',
+      kind: 'field' as const,
+      type: 'Book',
+      usedBy: [{ type: 'Book', field: 'title' }],
+      score: 1,
+    };
+    const searchIndex = { schema, search: () => [hit] };
+    assert.match(
+      await searchWith({ query: 'nothing like it' }, { searchIndex }),
+      /^Query\.books: \[Book!\]! — Book\.title$/m,
+    );
+  });
+
+  test('an enum value and an input field answer through the field that takes them', async () => {
+    const lines = (await searchWith({ terms: ['newest', 'published'] }, { schema: library })).split('\n');
+    assert.match(lines[0], /^Query\.books\(sort\): \[Book!\]! — .*BookSort\.PUBLISHED_DESC/);
+  });
+
+  test('a scalar deeper in the graph is shown with each step from the root to its object', async () => {
+    const out = await searchWith({ terms: ['biography'] }, { schema: library });
+    assert.match(out, /^Query\.books → Book\.author: Author! — Author\.biography$/m);
+  });
+
+  test('mutations are left out when execute may not run them', async () => {
+    const [tool] = buildMetaTools(
+      { schema: library, executor: createLocalExecutor(library) },
+      { tools: ['search'], allowMutations: false },
+    );
+    const out = bodyOf(await tool.handler({ terms: ['borrow', 'book'] }, undefined));
+    assert.doesNotMatch(out, /Mutation\./);
+  });
+
+  test('comparison variants of one argument are shown once', async () => {
+    const out = await searchWith({ terms: ['score'] }, { schema: library });
+    assert.match(out, /^Query\.books\(score_greater\)/m);
+    assert.doesNotMatch(out, /score_lesser/);
   });
 
   test('an index built from another schema is refused', () => {

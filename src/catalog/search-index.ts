@@ -1,18 +1,19 @@
 /**
  * A ranked keyword index over a schema, for the `search` meta tool. An agent asks in its own words ("overdue todos",
- * "token usage"), which rarely appear verbatim in one name, so every type and field is a document scored with BM25
- * across several terms at once, not matched as one substring.
+ * "token usage"), which rarely appear verbatim in one name, so every type, field, argument, input field and enum
+ * value is a document scored with BM25 across several terms at once, not matched as one substring.
  *
- * Names are split at case changes and underscores, so `dueAt` matches "due". A field is also found by its parent
- * type, its return type, its argument names and its description, each weighted by how much it says about the field.
+ * Names are split at case changes and underscores, so `dueAt` matches "due". A member is also found by its parent,
+ * its type, its argument names and its description, each weighted by how much it says about the member. Each hit
+ * records which fields use it, so an enum value deep in a filter input still points at the field that takes it.
  */
 
 import {
   type GraphQLField,
-  type GraphQLInputField,
   type GraphQLNamedType,
   type GraphQLSchema,
   getNamedType,
+  isEnumType,
   isInputObjectType,
   isInterfaceType,
   isIntrospectionType,
@@ -20,12 +21,31 @@ import {
 } from 'graphql';
 import MiniSearch from 'minisearch';
 
-/** A type or field that matched, best first. */
-export interface SearchHit {
-  /** The type that matched, or the type that holds the field that matched. */
+/** What kind of schema member a hit is. */
+export type SearchHitKind = 'type' | 'field' | 'argument' | 'inputField' | 'enumValue';
+
+/** An output field, or one argument of it, that uses what a search matched. */
+export interface FieldUse {
+  /** The object or interface type that holds the field. */
   type: string;
-  /** The field that matched; absent when the type itself matched. */
-  field?: string;
+  field: string;
+  /** The argument through which the field takes the match, for an argument, input field or enum value. */
+  argument?: string;
+}
+
+/** A schema member that matched, best first. */
+export interface SearchHit {
+  /** `Type`, `Type.field`, `Type.field(argument)` or `Enum.VALUE`. */
+  id: string;
+  kind: SearchHitKind;
+  /** The type the member belongs to. */
+  type: string;
+  /**
+   * The fields that use the member: the field itself; the field that takes the argument; or every field whose
+   * arguments reach the input type or enum, through nested input fields too. Empty for a type, and for an input type
+   * or enum no argument reaches.
+   */
+  usedBy: FieldUse[];
   /** The BM25 score: only the order between hits means anything. */
   score: number;
 }
@@ -35,7 +55,7 @@ export interface SearchIndex {
   /** The schema the index was built from. */
   readonly schema: GraphQLSchema;
   /**
-   * Ranks the types and fields that match any of the words.
+   * Ranks the members that match any of the words.
    *
    * @param texts - Words or phrases, split the same way names are.
    * @returns Every match, best first; empty when no word survives splitting.
@@ -48,10 +68,10 @@ const FIELD_BOOSTS = { name: 4, out: 2, parent: 1.5, args: 1.5, desc: 1 } as con
 
 type SearchedPart = keyof typeof FIELD_BOOSTS;
 
-/** One searchable document: a type or a field, with its parts already split into words. */
+/** One searchable document, with its parts already split into words. */
 type Doc = { id: number } & Record<SearchedPart, string>;
 
-/** Words that say nothing about which field is meant. */
+/** Words that say nothing about which member is meant. */
 const NOISE_WORDS = new Set(
   (
     'about all also am an and any are as at be been being but by can could do does for from had has have how if in ' +
@@ -93,7 +113,8 @@ function wordsOf(...texts: (string | null | undefined)[]): string {
 }
 
 /**
- * Builds the index of every type and field in a schema, leaving out GraphQL's own introspection types.
+ * Builds the index of every type, field, argument, input field and enum value in a schema, leaving out GraphQL's own
+ * introspection types.
  *
  * @param schema - The schema to index.
  * @returns The index, which does not change when the schema object is later mutated.
@@ -105,27 +126,58 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
     docs.push({ id: targets.length, name: '', out: '', parent: '', args: '', desc: '', ...parts });
     targets.push(target);
   };
+  const takers = inputTakers(schema);
 
   for (const type of Object.values(schema.getTypeMap())) {
     if (isHidden(type)) {
       continue;
     }
-    add({ type: type.name }, { name: wordsOf(type.name), desc: wordsOf(type.description) });
-    if (!(isObjectType(type) || isInterfaceType(type) || isInputObjectType(type))) {
-      continue;
-    }
-    // biome-ignore lint/suspicious/noExplicitAny: a field's source and context types do not matter to the index
-    for (const field of Object.values<GraphQLField<any, any> | GraphQLInputField>(type.getFields())) {
-      add(
-        { type: type.name, field: field.name },
-        {
-          name: wordsOf(field.name),
-          parent: wordsOf(type.name),
-          out: wordsOf(getNamedType(field.type).name),
-          args: 'args' in field ? wordsOf(...field.args.map((arg) => arg.name)) : '',
-          desc: wordsOf(field.description),
-        },
-      );
+    add(
+      { id: type.name, kind: 'type', type: type.name, usedBy: [] },
+      { name: wordsOf(type.name), desc: wordsOf(type.description) },
+    );
+    if (isEnumType(type)) {
+      for (const value of type.getValues()) {
+        add(
+          { id: `${type.name}.${value.name}`, kind: 'enumValue', type: type.name, usedBy: takers.get(type.name) ?? [] },
+          { name: wordsOf(value.name), parent: wordsOf(type.name), desc: wordsOf(value.description) },
+        );
+      }
+    } else if (isInputObjectType(type)) {
+      for (const field of Object.values(type.getFields())) {
+        add(
+          {
+            id: `${type.name}.${field.name}`,
+            kind: 'inputField',
+            type: type.name,
+            usedBy: takers.get(type.name) ?? [],
+          },
+          memberParts(type.name, field),
+        );
+      }
+    } else if (isObjectType(type) || isInterfaceType(type)) {
+      for (const field of Object.values(type.getFields())) {
+        const use = { type: type.name, field: field.name };
+        add(
+          { id: `${type.name}.${field.name}`, kind: 'field', type: type.name, usedBy: [use] },
+          {
+            ...memberParts(type.name, field),
+            args: wordsOf(...field.args.map((arg) => arg.name)),
+          },
+        );
+        for (const arg of field.args) {
+          add(
+            {
+              id: `${type.name}.${field.name}(${arg.name})`,
+              kind: 'argument',
+              type: type.name,
+              usedBy: [{ ...use, argument: arg.name }],
+            },
+            // No parent words: the field's own document already matches them, and the argument would echo it.
+            { ...memberParts(arg.name, arg), parent: '' },
+          );
+        }
+      }
     }
   }
 
@@ -149,6 +201,68 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
         .map((result) => ({ ...targets[result.id], score: result.score }));
     },
   };
+}
+
+/**
+ * The searched parts every member has: its name, its parent, its type and its description.
+ *
+ * @param parent - The name of the type, or field, that holds the member.
+ * @param member - The field, argument or input field.
+ * @returns The parts, split into words.
+ */
+function memberParts(
+  parent: string,
+  member: { name: string; description?: string | null; type: Parameters<typeof getNamedType>[0] },
+): Partial<Record<SearchedPart, string>> {
+  return {
+    name: wordsOf(member.name),
+    parent: wordsOf(parent),
+    out: wordsOf(getNamedType(member.type)?.name),
+    desc: wordsOf(member.description),
+  };
+}
+
+/**
+ * How many input levels below an argument's own type still count as taken by its field. Generated filter inputs refer
+ * to one another (`RunFilters.task` takes `TaskFilters`), so following them all credits every filter to every field.
+ */
+const NESTED_INPUT_DEPTH = 1;
+
+/**
+ * Finds, for every input type and enum, the output fields whose arguments take it, directly or one input level down.
+ *
+ * @param schema - The schema to read.
+ * @returns The fields that take each input type or enum, keyed by its name.
+ */
+function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
+  const takers = new Map<string, FieldUse[]>();
+  const reach = (type: GraphQLNamedType, use: FieldUse, depth: number) => {
+    if (!(isInputObjectType(type) || isEnumType(type))) {
+      return;
+    }
+    const known = takers.get(type.name) ?? [];
+    if (known.some((taker) => taker.type === use.type && taker.field === use.field)) {
+      return;
+    }
+    takers.set(type.name, [...known, use]);
+    if (isInputObjectType(type) && depth < NESTED_INPUT_DEPTH) {
+      for (const field of Object.values(type.getFields())) {
+        reach(getNamedType(field.type), use, depth + 1);
+      }
+    }
+  };
+  for (const type of Object.values(schema.getTypeMap())) {
+    if (isHidden(type) || !(isObjectType(type) || isInterfaceType(type))) {
+      continue;
+    }
+    // biome-ignore lint/suspicious/noExplicitAny: a field's source and context types do not matter to the index
+    for (const field of Object.values<GraphQLField<any, any>>(type.getFields())) {
+      for (const arg of field.args) {
+        reach(getNamedType(arg.type), { type: type.name, field: field.name, argument: arg.name }, 0);
+      }
+    }
+  }
+  return takers;
 }
 
 /**

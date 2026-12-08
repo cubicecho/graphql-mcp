@@ -45,14 +45,25 @@ Keep `introspect` with `execute`: the description of `execute` points to it, and
 
 ## Search
 
-`graphql_search` takes `terms`, a list of words and short phrases, and a `query` phrase, either or both. Every type and field is ranked with BM25 by how well it matches any of the words, so a question such as `["overdue", "due date", "deadline", "todo"]` finds `Todo.dueAt` though no name holds all of it. Its description asks agents to include synonyms, since the agent's words and the schema's often differ.
+`graphql_search` takes `terms`, a list of words and short phrases, and a `query` phrase, either or both. Its description asks agents to include synonyms, since the agent's words and the schema's often differ. Every type, field, argument, input field and enum value is ranked with BM25 by how well it matches any of the words, so `["overdue", "due date", "deadline", "todo"]` finds `Todo.dueAt` though no name holds all of it.
 
-- Names split at case changes and underscores: `availableCopies` matches "copies".
-- A match counts most in a field's name, then its return type, then its parent type and argument names, then its description.
-- Plain substring matches follow the ranked ones, so a fragment such as `urned` still finds `returnedAt`.
-- Root fields the rules refuse are left out, as `execute` would refuse them.
+Each line of the answer is one place to start a document, best first:
 
-The index is built once per server factory, not per request: about 15 ms on a schema of 1,700 fields, against 2 ms a search. A caller of `buildMetaTools` can build it with `buildSearchIndex(schema)` and pass it as `searchIndex`. Without one, the tools build their own on the first search. `npm run bench:search` measures the ranking against a fixed set of questions.
+```text
+Query.Page → Page.media(sort, type): [Media] — Media.averageScore, MediaSort.SCORE_DESC
+```
+
+- The path runs from the root field down to the field the matches belong to, each step shown.
+- The arguments in parentheses are the ones that matched, a sort first. Comparison variants such as `score_greater` and `score_lesser` are shown once.
+- After the dash come up to four members that matched: fields to select first, then input fields and enum values to pass.
+- An input field or enum value counts toward every field whose arguments take it, directly or one input level down. One that many fields take counts less toward each.
+- A scalar counts toward the field that returns its object, and a deeper field scores a little lower than a shallow one.
+- Plain substring matches follow the ranked lines, so a fragment such as `urned` still finds `returnedAt`.
+- Root fields the rules refuse are left out, and so are mutations when `allowMutations` is off, as `execute` would refuse them.
+
+Names split at case changes and underscores, so `availableCopies` matches "copies". A match counts most in a name, then in a type, then in a parent type or argument name, then in a description.
+
+The index is built once per server factory, not per request: 50–100 ms on the benchmark's generated schemas of about 170 types, against 2–3 ms a search. A caller of `buildMetaTools` can build it with `buildSearchIndex(schema)` and pass it as `searchIndex`. Without one, the tools build their own on the first search. `npm run bench:search` measures the ranking against a fixed set of questions.
 
 ## What execute may call
 

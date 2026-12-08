@@ -47,8 +47,8 @@ const refuse: GraphqlExecutor = async () => ({ errors: [{ message: 'The search b
 /** A schema member as the answer may name it: `Type.member`, optionally followed by an argument list. */
 const MEMBER_RE = /\b([A-Z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(\(([^)]*)\))?/g;
 
-/** An argument name inside an argument list, as in `(id: ID!, sort: Sort)`. */
-const ARG_NAME_RE = /(\w+)\s*:/g;
+/** An argument name inside an argument list, as in `(id: ID!, sort: Sort)` or `(id, sort)`. */
+const ARG_NAME_RE = /(?:^|,)\s*(\w+)/g;
 
 /**
  * Lists the schema members an answer shows.
@@ -189,7 +189,16 @@ const flags = new Set(process.argv.slice(2));
 const fixtures = flags.has('--remote') ? [...FIXTURES, ...REMOTE_FIXTURES] : FIXTURES;
 const all = new Map<string, Outcome[]>();
 for (const fixture of fixtures) {
-  for (const [mode, outcomes] of await runFixture(fixture)) {
+  const remote = REMOTE_FIXTURES.includes(fixture);
+  // A public API that is down skips its fixture; a committed fixture that fails is a bug in the benchmark.
+  const results = await runFixture(fixture).catch((error: unknown) => {
+    if (!remote) {
+      throw error;
+    }
+    console.warn(`Skipped ${fixture.name}: ${error instanceof Error ? error.message : String(error)}`);
+    return new Map<string, Outcome[]>();
+  });
+  for (const [mode, outcomes] of results) {
     all.set(mode, [...(all.get(mode) ?? []), ...outcomes]);
   }
 }

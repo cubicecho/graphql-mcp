@@ -33,8 +33,8 @@ All have been reconsidered and settled; reopen them only against new evidence.
   minting is the number to attack, not the meta tools — issue #16 did exactly
   that and found the real cost was the SDK's per-request `tools/list` rendering,
   now shared by `handlers.ts`.
-  The search index is the exception that fits this: building it costs 14–35 ms,
-  ten times a search, so `prepareServer` builds it once beside the descriptors.
+  The search index is the exception that fits this: building it costs 50–100 ms,
+  twenty times a search, so `prepareServer` builds it once beside the descriptors.
   It is built eagerly from the schema alone and filtered by the rules at search
   time, so it has neither a cache key nor one caller's view to leak.
 - **Subscriptions are ignored.** MCP has no streaming-subscription tool shape, so
