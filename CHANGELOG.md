@@ -1,3 +1,19 @@
+# [4.6.0](https://github.com/cubicecho/graphql-mcp/compare/v4.5.0...v4.6.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* hide root fields execute refuses from introspect and search ([8d13b30](https://github.com/cubicecho/graphql-mcp/commit/8d13b30a6496f433484226cbc8bacf8e1bac1699))
+* name the endpoint or file loadSchema could not parse ([1cf4510](https://github.com/cubicecho/graphql-mcp/commit/1cf4510d32e338ce51588af04afcf2a055472a13))
+* prefix the mismatched search index error and say how to fix it ([4420b53](https://github.com/cubicecho/graphql-mcp/commit/4420b534d9eeae479196d539384b277136c1eb57))
+* refuse two operations that case to the same tool name ([0afebf7](https://github.com/cubicecho/graphql-mcp/commit/0afebf71a3991c9f6d68ee68daeb1183f4c77fe8))
+* report CLI shutdown failures and later server errors ([0eaa2e8](https://github.com/cubicecho/graphql-mcp/commit/0eaa2e87d075503073ee4cf3d210cb74c872e6e4))
+
+
+### Features
+
+* time limits and cancellation for calls to a GraphQL endpoint ([1c82da2](https://github.com/cubicecho/graphql-mcp/commit/1c82da2310e6bca72a5ba9c6421329ab93572d80))
+
 # [4.5.0](https://github.com/cubicecho/graphql-mcp/compare/v4.4.0...v4.5.0) (2026-12-08)
 
 
