@@ -35,7 +35,7 @@ export const server = createMcpServer({
 To run GraphQL and answer like the generated tools, use their helpers:
 
 ```ts
-import { BAD_INPUT, createLocalExecutor, createMcpServer, runExecutor, toCallToolResult } from '@cubicecho/graphql-mcp';
+import { createLocalExecutor, createMcpServer, ErrorCode, runExecutor, toCallToolResult } from '@cubicecho/graphql-mcp';
 import { z } from 'zod';
 import { schema } from './schema.js';
 
@@ -52,7 +52,7 @@ export const server = createMcpServer({
       handler: async (args) => {
         if (Number(args.days) > 30) {
           return toCallToolResult({
-            errors: [{ message: 'days must be 30 or less', extensions: { code: BAD_INPUT } }],
+            errors: [{ message: 'days must be 30 or less', extensions: { code: ErrorCode.BadInput } }],
           });
         }
         return toCallToolResult(await runExecutor(executor, { query: '{ todos(status: OPEN) { id description } }' }));

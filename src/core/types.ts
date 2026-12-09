@@ -18,7 +18,14 @@ import type { GraphQLField } from 'graphql';
 export type AnyGraphQLField = GraphQLField<any, any>;
 
 /** Whether a root field originates from the schema's `Query` or `Mutation` type. */
-export const OperationKind = { query: 'query', mutation: 'mutation' } as const;
+export const OperationKind = {
+  Query: 'query',
+  Mutation: 'mutation',
+  /** @deprecated Use `OperationKind.Query`; removed in the next major. */
+  query: 'query',
+  /** @deprecated Use `OperationKind.Mutation`; removed in the next major. */
+  mutation: 'mutation',
+} as const;
 export type OperationKind = (typeof OperationKind)[keyof typeof OperationKind];
 
 /** A single GraphQL error, mirroring the spec's error shape. */
@@ -103,5 +110,12 @@ export interface ToolAnnotations {
  * The choice is a real trade, which is why it is an option rather than a fix.
  * See `ZodShapeOptions.nullBranches`.
  */
-export const NullBranches = { always: 'always', never: 'never' } as const;
+export const NullBranches = {
+  Always: 'always',
+  Never: 'never',
+  /** @deprecated Use `NullBranches.Always`; removed in the next major. */
+  always: 'always',
+  /** @deprecated Use `NullBranches.Never`; removed in the next major. */
+  never: 'never',
+} as const;
 export type NullBranches = (typeof NullBranches)[keyof typeof NullBranches];

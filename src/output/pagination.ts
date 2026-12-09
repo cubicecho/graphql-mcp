@@ -11,7 +11,8 @@
 import type { GraphQLArgument } from 'graphql';
 
 /** How a field's "next page" argument advances: by cursor, offset, or page number. */
-export type PaginationStyle = 'cursor' | 'offset' | 'page';
+export const PaginationStyle = { Cursor: 'cursor', Offset: 'offset', Page: 'page' } as const;
+export type PaginationStyle = (typeof PaginationStyle)[keyof typeof PaginationStyle];
 
 /** The pagination arguments found on a field. */
 export interface Pagination {
@@ -30,18 +31,18 @@ export interface Pagination {
  * rather than to whichever single argument happened to be listed first.
  */
 const CONVENTIONS: ReadonlyArray<{ limit?: string; next?: string; style: PaginationStyle }> = [
-  { limit: 'first', next: 'after', style: 'cursor' },
-  { limit: 'last', next: 'before', style: 'cursor' },
-  { limit: 'limit', next: 'offset', style: 'offset' },
-  { limit: 'limit', next: 'cursor', style: 'cursor' },
-  { limit: 'limit', next: 'skip', style: 'offset' },
-  { limit: 'take', next: 'skip', style: 'offset' },
-  { limit: 'pagesize', next: 'page', style: 'page' },
-  { limit: 'perpage', next: 'page', style: 'page' },
-  { limit: 'count', next: 'offset', style: 'offset' },
-  { next: 'page', style: 'page' },
-  { next: 'cursor', style: 'cursor' },
-  { next: 'after', style: 'cursor' },
+  { limit: 'first', next: 'after', style: PaginationStyle.Cursor },
+  { limit: 'last', next: 'before', style: PaginationStyle.Cursor },
+  { limit: 'limit', next: 'offset', style: PaginationStyle.Offset },
+  { limit: 'limit', next: 'cursor', style: PaginationStyle.Cursor },
+  { limit: 'limit', next: 'skip', style: PaginationStyle.Offset },
+  { limit: 'take', next: 'skip', style: PaginationStyle.Offset },
+  { limit: 'pagesize', next: 'page', style: PaginationStyle.Page },
+  { limit: 'perpage', next: 'page', style: PaginationStyle.Page },
+  { limit: 'count', next: 'offset', style: PaginationStyle.Offset },
+  { next: 'page', style: PaginationStyle.Page },
+  { next: 'cursor', style: PaginationStyle.Cursor },
+  { next: 'after', style: PaginationStyle.Cursor },
 ];
 
 /**

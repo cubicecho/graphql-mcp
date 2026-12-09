@@ -23,7 +23,7 @@ export interface ToolSettings {
 export const TOOL_DEFAULTS: Readonly<ToolSettings> = Object.freeze({
   selectionDepth: 2,
   exampleDepth: 3,
-  nullBranches: NullBranches.always,
+  nullBranches: NullBranches.Always,
   maxImplementations: 8,
   maxExampleChars: 300,
 });

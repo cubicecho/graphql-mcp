@@ -36,8 +36,8 @@ export type {
 export { buildOperationTools } from './catalog/operations.ts';
 export type { RuleMatcher } from './catalog/rules.ts';
 export { compileRules } from './catalog/rules.ts';
-export type { FieldUse, SearchHit, SearchHitKind, SearchIndex } from './catalog/search-index.ts';
-export { buildSearchIndex } from './catalog/search-index.ts';
+export type { FieldUse, SearchHit, SearchIndex } from './catalog/search-index.ts';
+export { buildSearchIndex, SearchHitKind } from './catalog/search-index.ts';
 export type {
   ArgMapper,
   BuildToolsOptions,
@@ -88,8 +88,8 @@ export type {
 } from './input/zod-schema.ts';
 export { argsToZodShape } from './input/zod-schema.ts';
 export { buildOutputSchema } from './output/output-schema.ts';
-export type { Pagination, PaginationStyle } from './output/pagination.ts';
-export { detectPagination, paginationHint } from './output/pagination.ts';
+export type { Pagination } from './output/pagination.ts';
+export { detectPagination, PaginationStyle, paginationHint } from './output/pagination.ts';
 export type { ExecutorRequest } from './output/result.ts';
 export { clamp, runExecutor, text, toCallToolResult } from './output/result.ts';
 export { buildSelectionSet } from './output/selection.ts';
@@ -104,6 +104,8 @@ export {
   BAD_INPUT,
   /** `extensions.code` on a failure caused by the server's own configuration. */
   BAD_TOOL_CONFIG,
+  /** The `extensions.code` values on the errors this package raises, for a custom tool to answer with. */
+  ErrorCode,
 } from './runtime/handlers.ts';
 export type { LoadSchemaOptions } from './runtime/load-schema.ts';
 export { loadSchema } from './runtime/load-schema.ts';

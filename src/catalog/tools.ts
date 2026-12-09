@@ -37,7 +37,7 @@ import { compileRules } from './rules.ts';
  *
  * `args` has already been checked against the tool's advertised `inputSchema`, so a mapper reshapes and never
  * validates. `extra` is the SDK's per-call handler argument, so a mapper can inject something request-scoped. A key
- * that is not a variable the operation declares is reported as `BAD_TOOL_CONFIG`, because graphql-js would otherwise
+ * that is not a variable the operation declares is reported as `ErrorCode.BadToolConfig`, because graphql-js would otherwise
  * discard it silently.
  */
 export type ArgMapper = (
@@ -171,7 +171,7 @@ export type SelectionDepth = number | ((field: AnyGraphQLField, kind: OperationK
  * callback cannot.
  *
  * ```ts
- * nullBranches: (_field, kind) => (kind === OperationKind.query ? 'never' : 'always')
+ * nullBranches: (_field, kind) => (kind === OperationKind.Query ? 'never' : 'always')
  * nullBranches: { byType: (type) => (type.name.endsWith('Filter') ? 'never' : 'always') }
  * ```
  */
@@ -194,7 +194,14 @@ export type ExampleDepth = number | ((field: AnyGraphQLField, kind: OperationKin
  * `'snake'` (the default) matches the convention MCP servers use; `'preserve'`
  * keeps the field name exactly as the schema spells it.
  */
-export const NameCase = { snake: 'snake', preserve: 'preserve' } as const;
+export const NameCase = {
+  Snake: 'snake',
+  Preserve: 'preserve',
+  /** @deprecated Use `NameCase.Snake`; removed in the next major. */
+  snake: 'snake',
+  /** @deprecated Use `NameCase.Preserve`; removed in the next major. */
+  preserve: 'preserve',
+} as const;
 export type NameCase = (typeof NameCase)[keyof typeof NameCase];
 
 /**
@@ -205,7 +212,14 @@ export type NameCase = (typeof NameCase)[keyof typeof NameCase];
  * `destroy` sets `idempotentHint`, and any other name keeps the uniform default. It is opt-in because it changes
  * what a client asks the operator to confirm.
  */
-export const MutationHints = { uniform: 'uniform', byName: 'byName' } as const;
+export const MutationHints = {
+  Uniform: 'uniform',
+  ByName: 'byName',
+  /** @deprecated Use `MutationHints.Uniform`; removed in the next major. */
+  uniform: 'uniform',
+  /** @deprecated Use `MutationHints.ByName`; removed in the next major. */
+  byName: 'byName',
+} as const;
 export type MutationHints = (typeof MutationHints)[keyof typeof MutationHints];
 
 /** Options controlling which fields become tools and how they're named. */
@@ -356,7 +370,7 @@ export interface BuildToolsOptions {
 export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {}): ToolDescriptor[] {
   const { includeQueries = true, includeMutations = true } = options;
   const isExposed = exposureOf(options);
-  const included = { [OperationKind.query]: includeQueries, [OperationKind.mutation]: includeMutations };
+  const included = { [OperationKind.Query]: includeQueries, [OperationKind.Mutation]: includeMutations };
   const roots = operationRoots(schema).filter(([, kind]) => included[kind]);
   const descriptors: ToolDescriptor[] = [];
   const seen = new Set<string>();
@@ -460,7 +474,7 @@ function descriptorOptionsFor(
       nullBranches: extensions?.nullBranches ?? branchesFor(options.nullBranches, field, kind),
       inputField: options.inputField,
     },
-    mutationHints: options.mutationHints ?? MutationHints.uniform,
+    mutationHints: options.mutationHints ?? MutationHints.Uniform,
     exampleDepth: extensions?.exampleDepth ?? depthFor(options.exampleDepth, field, kind),
   };
 }
@@ -625,7 +639,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
     kind,
     selectionDepth,
     shape = {},
-    mutationHints = MutationHints.uniform,
+    mutationHints = MutationHints.Uniform,
     exampleDepth = TOOL_DEFAULTS.exampleDepth,
   } = options;
   const { query, operationName, argNames, selection } = buildOperation(kind, field, selectionDepth, schema);
@@ -805,7 +819,7 @@ export function describeArgument(
   // GraphQL treats a passed null as null, not as a request for the default, so the line says to omit the argument.
   // The null warning appears only where null can still be sent, which `nullBranches: 'never'` rules out.
   if (fallback) {
-    const nullable = !isNonNullType(arg.type) && branchesAt(nullBranches, arg.type) !== NullBranches.never;
+    const nullable = !isNonNullType(arg.type) && branchesAt(nullBranches, arg.type) !== NullBranches.Never;
     parts.push(
       nullable
         ? `(omit for the default \`${fallback}\`; an explicit \`null\` is sent as null)`
@@ -889,11 +903,11 @@ export function annotationsFor(
   kind: OperationKind,
   fieldName: string,
   title: string,
-  mutationHints: MutationHints = MutationHints.uniform,
+  mutationHints: MutationHints = MutationHints.Uniform,
 ): ToolAnnotations {
-  const isQuery = kind === OperationKind.query;
+  const isQuery = kind === OperationKind.Query;
   const isMutation = !isQuery;
-  const byName = isMutation && mutationHints === MutationHints.byName;
+  const byName = isMutation && mutationHints === MutationHints.ByName;
   const isAdditive = byName && ADDITIVE_PREFIX.test(fieldName);
   return {
     title,
@@ -940,8 +954,8 @@ function toSnakeCase(fieldName: string): string {
  * @param [nameCase] - The casing convention, `'snake'` by default.
  * @returns The name unchanged under `'preserve'`, otherwise in `snake_case`.
  */
-export function applyNameCase(fieldName: string, nameCase: NameCase = NameCase.snake): string {
-  return nameCase === NameCase.preserve ? fieldName : toSnakeCase(fieldName);
+export function applyNameCase(fieldName: string, nameCase: NameCase = NameCase.Snake): string {
+  return nameCase === NameCase.Preserve ? fieldName : toSnakeCase(fieldName);
 }
 
 /**

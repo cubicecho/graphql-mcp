@@ -20,8 +20,8 @@ import { OperationKind } from '../core/types.ts';
 export type RuleMatcher = (fieldName: string, kind: OperationKind) => boolean;
 
 const PREFIX_KINDS: Record<string, OperationKind> = {
-  Query: OperationKind.query,
-  Mutation: OperationKind.mutation,
+  Query: OperationKind.Query,
+  Mutation: OperationKind.Mutation,
 };
 
 /**

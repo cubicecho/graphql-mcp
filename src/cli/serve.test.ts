@@ -190,7 +190,7 @@ describe('stopWithin', () => {
   test('reports a clean stop as ok', async () => {
     const code = await stopWithin({ close: async () => {} }, () => {});
 
-    assert.equal(code, ExitCode.ok);
+    assert.equal(code, ExitCode.Ok);
   });
 
   test('reports a stop that throws as failed, with the reason', async () => {
@@ -205,7 +205,7 @@ describe('stopWithin', () => {
       (text) => logged.push(text),
     );
 
-    assert.equal(code, ExitCode.failed);
+    assert.equal(code, ExitCode.Failed);
     assert.match(logged.join('\n'), /stopping failed: socket stuck/);
   });
 
@@ -214,7 +214,7 @@ describe('stopWithin', () => {
 
     const code = await stopWithin({ close: () => new Promise(() => {}) }, (text) => logged.push(text), 0.01);
 
-    assert.equal(code, ExitCode.failed);
+    assert.equal(code, ExitCode.Failed);
     assert.match(logged.join('\n'), /did not stop within 0\.01 seconds/);
   });
 });

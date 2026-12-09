@@ -36,7 +36,7 @@ import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { gatedInput } from '../input/gated-input.ts';
 import { runWithContext, toCallToolResult } from '../output/result.ts';
 import { createLocalExecutor } from './executor.ts';
-import { BAD_INPUT, BAD_TOOL_CONFIG, checkArguments } from './handlers.ts';
+import { checkArguments, ErrorCode } from './handlers.ts';
 import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
 
 /**
@@ -596,7 +596,7 @@ async function toVariables(
     } catch (error) {
       // A mapper holds the server's own argument rules, so what it throws is usually something the caller can fix.
       const message = error instanceof Error ? error.message : String(error);
-      return { failure: failureOf(message, BAD_INPUT, maxChars) };
+      return { failure: failureOf(message, ErrorCode.BadInput, maxChars) };
     }
     const declared = new Set(descriptor.argNames);
     const undeclared = Object.keys(source).filter((key) => !declared.has(key));
@@ -607,7 +607,7 @@ async function toVariables(
         `Tool '${descriptor.name}' is misconfigured: its argument mapper returned ` +
         `${undeclared.map((key) => `'${key}'`).join(', ')}, which the operation does ` +
         'not declare. Retrying with different arguments will not help.';
-      return { failure: failureOf(message, BAD_TOOL_CONFIG, maxChars) };
+      return { failure: failureOf(message, ErrorCode.BadToolConfig, maxChars) };
     }
   }
   const variables: Record<string, unknown> = {};
@@ -623,11 +623,11 @@ async function toVariables(
  * A failed call reported as a result: one error carrying a machine-readable code.
  *
  * @param message - What went wrong, written for the caller.
- * @param code - `BAD_INPUT` or `BAD_TOOL_CONFIG`.
+ * @param code - `ErrorCode.BadInput` or `ErrorCode.BadToolConfig`.
  * @param maxChars - Character budget for the result body.
  * @returns The error result.
  */
-function failureOf(message: string, code: string, maxChars: number): CallToolResult {
+function failureOf(message: string, code: ErrorCode, maxChars: number): CallToolResult {
   return toCallToolResult({ errors: [{ message, extensions: { code } }] }, maxChars);
 }
 
