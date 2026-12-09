@@ -9,7 +9,6 @@
  */
 
 import {
-  type GraphQLField,
   type GraphQLNamedType,
   type GraphQLSchema,
   getNamedType,
@@ -20,6 +19,7 @@ import {
   isObjectType,
 } from 'graphql';
 import MiniSearch from 'minisearch';
+import type { AnyGraphQLField } from '../core/types.ts';
 
 /** What kind of schema member a hit is. */
 export type SearchHitKind = 'type' | 'field' | 'argument' | 'inputField' | 'enumValue';
@@ -255,8 +255,7 @@ function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
     if (isHidden(type) || !(isObjectType(type) || isInterfaceType(type))) {
       continue;
     }
-    // biome-ignore lint/suspicious/noExplicitAny: a field's source and context types do not matter to the index
-    for (const field of Object.values<GraphQLField<any, any>>(type.getFields())) {
+    for (const field of Object.values<AnyGraphQLField>(type.getFields())) {
       for (const arg of field.args) {
         reach(getNamedType(arg.type), { type: type.name, field: field.name, argument: arg.name }, 0);
       }

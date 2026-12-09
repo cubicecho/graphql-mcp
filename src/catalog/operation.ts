@@ -12,9 +12,9 @@
  * ```
  */
 
-import type { GraphQLField, GraphQLSchema, OperationDefinitionNode } from 'graphql';
+import type { GraphQLSchema, OperationDefinitionNode } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
-import { OperationKind } from '../core/types.ts';
+import { type AnyGraphQLField, OperationKind } from '../core/types.ts';
 import { buildSelectionSet } from '../output/selection.ts';
 
 /** A built operation: the document plus the metadata needed to invoke it. */
@@ -45,8 +45,7 @@ export interface BuiltOperation {
  */
 export function buildOperation(
   kind: OperationKind,
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant here
-  field: GraphQLField<any, any>,
+  field: AnyGraphQLField,
   selectionDepth = TOOL_DEFAULTS.selectionDepth,
   schema?: GraphQLSchema,
 ): BuiltOperation {

@@ -9,11 +9,11 @@
  * them to an executor and an `McpServer`.
  */
 
-import type { ConstValueNode, GraphQLArgument, GraphQLField, GraphQLObjectType, GraphQLSchema } from 'graphql';
+import type { ConstValueNode, GraphQLArgument, GraphQLObjectType, GraphQLSchema } from 'graphql';
 import { astFromValue, isNonNullType, print } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
-import { NullBranches, OperationKind, type ToolAnnotations } from '../core/types.ts';
+import { type AnyGraphQLField, NullBranches, OperationKind, type ToolAnnotations } from '../core/types.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { buildArgExample } from '../input/arg-example.ts';
 import {
@@ -156,10 +156,7 @@ export interface McpFieldExtensions {
  * there. With a single number the worst field sets the depth and every other
  * tool pays for it.
  */
-export type SelectionDepth =
-  | number
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant to depth
-  | ((field: GraphQLField<any, any>, kind: OperationKind) => number);
+export type SelectionDepth = number | ((field: AnyGraphQLField, kind: OperationKind) => number);
 
 /**
  * Null-branch handling for a schema's tools, as one mode for every field, a callback deciding per field, or
@@ -178,8 +175,7 @@ export type SelectionDepth =
  */
 export type NullBranchesOption =
   | NullBranchesSetting
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant here
-  | ((field: GraphQLField<any, any>, kind: OperationKind) => NullBranchesSetting);
+  | ((field: AnyGraphQLField, kind: OperationKind) => NullBranchesSetting);
 
 /**
  * How deep an argument's `shape:` example expands, or a callback deciding per
@@ -189,10 +185,7 @@ export type NullBranchesOption =
  * because an example missing one is a call the server rejects. See
  * {@link BuildToolsOptions.exampleDepth}.
  */
-export type ExampleDepth =
-  | number
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant here
-  | ((field: GraphQLField<any, any>, kind: OperationKind) => number);
+export type ExampleDepth = number | ((field: AnyGraphQLField, kind: OperationKind) => number);
 
 /**
  * How a GraphQL field name is cased when projected into a tool name.
@@ -294,8 +287,7 @@ export interface BuildToolsOptions {
   /** Drop fields matching one of these patterns. Wins over `include` and `filter`. */
   exclude?: string[];
   /** Keep a field only when this returns `true`. Receives the field and its kind. The `execute` meta tool obeys it too. */
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant to a filter
-  filter?: (field: GraphQLField<any, any>, kind: OperationKind) => boolean;
+  filter?: (field: AnyGraphQLField, kind: OperationKind) => boolean;
   /**
    * Case convention for generated tool names. Default `'snake'`, which converts
    * the GraphQL field name to `snake_case` (`createTodo` → `create_todo`) —
@@ -314,8 +306,7 @@ export interface BuildToolsOptions {
    * casing, because a hand-rolled snake_case diverges from {@link applyNameCase} on an acronym run such as
    * `parseURLFilter` and nothing reports it.
    */
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant to naming
-  toolName?: (field: GraphQLField<any, any>, kind: OperationKind) => string | undefined;
+  toolName?: (field: AnyGraphQLField, kind: OperationKind) => string | undefined;
   /**
    * Adjust a generated descriptor last, after `extensions.mcp` metadata. Return
    * a full or partial descriptor to merge, or nothing to keep it as-is. Keys set
@@ -325,8 +316,7 @@ export interface BuildToolsOptions {
    */
   decorate?: (
     descriptor: ToolDescriptor,
-    // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant here
-    field: GraphQLField<any, any>,
+    field: AnyGraphQLField,
     kind: OperationKind,
   ) => ToolDescriptor | Partial<ToolDescriptor> | undefined;
 }
@@ -384,16 +374,13 @@ export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {
   return descriptors;
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant here
-type RootField = GraphQLField<any, any>;
-
 /**
  * Reads a field's `extensions.mcp` metadata.
  *
  * @param field - A root field.
  * @returns The metadata, or `undefined` when the field carries none.
  */
-function mcpExtensionsOf(field: RootField): McpFieldExtensions | undefined {
+function mcpExtensionsOf(field: AnyGraphQLField): McpFieldExtensions | undefined {
   return (field.extensions as { mcp?: McpFieldExtensions } | undefined)?.mcp;
 }
 
@@ -407,7 +394,7 @@ export type ExposureOptions = Pick<BuildToolsOptions, 'includeDeprecated' | 'inc
  * @param options - Reads `includeDeprecated`, `include`, `exclude` and `filter`.
  * @returns A predicate over a root field and its kind.
  */
-export function exposureOf(options: ExposureOptions): (field: RootField, kind: OperationKind) => boolean {
+export function exposureOf(options: ExposureOptions): (field: AnyGraphQLField, kind: OperationKind) => boolean {
   const { includeDeprecated = true } = options;
   // A present-but-empty `include` denies everything (matching `compileRules([])`);
   // only an omitted `include` keeps every field.
@@ -444,7 +431,7 @@ export function exposureOf(options: ExposureOptions): (field: RootField, kind: O
  */
 function descriptorOptionsFor(
   schema: GraphQLSchema,
-  field: RootField,
+  field: AnyGraphQLField,
   kind: OperationKind,
   extensions: McpFieldExtensions | undefined,
   options: BuildToolsOptions,
@@ -473,7 +460,7 @@ function descriptorOptionsFor(
  * @returns The descriptor before any `decorate` patch.
  */
 function describeField(
-  field: RootField,
+  field: AnyGraphQLField,
   built: DescriptorOptions,
   extensions: McpFieldExtensions | undefined,
 ): ToolDescriptor {
@@ -484,7 +471,7 @@ function describeField(
 /** What {@link decorated} needs beyond the descriptor itself. */
 interface Decoration {
   /** The root field the descriptor was built from. */
-  field: RootField;
+  field: AnyGraphQLField;
   /** The options it was built with, reused for a rebuild. */
   built: DescriptorOptions;
   /** The field's `extensions.mcp`, reapplied after a rebuild. */
@@ -617,7 +604,7 @@ interface DescriptorOptions {
  * @param options - The tool name, the kind and the per-field settings.
  * @returns The descriptor before any `extensions.mcp` metadata or `decorate` patch is applied.
  */
-function toDescriptor(field: RootField, options: DescriptorOptions): ToolDescriptor {
+function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolDescriptor {
   const {
     schema,
     name,
@@ -668,7 +655,7 @@ function toDescriptor(field: RootField, options: DescriptorOptions): ToolDescrip
  */
 function depthFor(
   depth: SelectionDepth | ExampleDepth | undefined,
-  field: RootField,
+  field: AnyGraphQLField,
   kind: OperationKind,
 ): number | undefined {
   return typeof depth === 'function' ? depth(field, kind) : depth;
@@ -686,7 +673,7 @@ function depthFor(
  */
 function branchesFor(
   nullBranches: NullBranchesOption | undefined,
-  field: RootField,
+  field: AnyGraphQLField,
   kind: OperationKind,
 ): NullBranchesSetting | undefined {
   return typeof nullBranches === 'function' ? nullBranches(field, kind) : nullBranches;
@@ -694,7 +681,7 @@ function branchesFor(
 
 /** What a generated tool's description is written from. */
 interface FieldProse {
-  field: RootField;
+  field: AnyGraphQLField;
   kind: OperationKind;
   /** The selection set the tool's operation requests. */
   selection: string;

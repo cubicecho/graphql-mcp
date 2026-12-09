@@ -8,6 +8,15 @@
  * a separate GraphQL server running side-by-side instead.
  */
 
+import type { GraphQLField } from 'graphql';
+
+/**
+ * A field of any schema, whatever its resolvers' source and context types: this package reads fields, never
+ * resolves them.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: resolver source and context types are the schema author's, not ours
+export type AnyGraphQLField = GraphQLField<any, any>;
+
 /** Whether a root field originates from the schema's `Query` or `Mutation` type. */
 export const OperationKind = { query: 'query', mutation: 'mutation' } as const;
 export type OperationKind = (typeof OperationKind)[keyof typeof OperationKind];

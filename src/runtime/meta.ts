@@ -18,7 +18,6 @@ import {
   type DocumentNode,
   type GraphQLArgument,
   type GraphQLError,
-  type GraphQLField,
   type GraphQLNamedType,
   type GraphQLObjectType,
   type GraphQLSchema,
@@ -45,7 +44,7 @@ import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
-import { type GraphqlExecutor, OperationKind } from '../core/types.ts';
+import { type AnyGraphQLField, type GraphqlExecutor, OperationKind } from '../core/types.ts';
 import { exampleForType } from '../input/arg-example.ts';
 import { type InvolvedType, invalidDocumentResult, runWithContext, text, toCallToolResult } from '../output/result.ts';
 import { involvedTypes } from './involved-types.ts';
@@ -77,8 +76,7 @@ export interface MetaToolsOptions {
    * Let `execute` call a root field only when this returns `true`. Defaults to the
    * server's own `filter`. A field marked `extensions.mcp.hidden` is refused either way.
    */
-  // biome-ignore lint/suspicious/noExplicitAny: a root field's source/context types are irrelevant to a filter
-  filter?: (field: GraphQLField<any, any>, kind: OperationKind) => boolean;
+  filter?: (field: AnyGraphQLField, kind: OperationKind) => boolean;
   /** Let `execute` run mutations. Defaults to the server's `includeMutations`. */
   allowMutations?: boolean;
   /** Character budget for a meta-tool result before truncation. Default `50_000`. */
@@ -764,8 +762,7 @@ function memberLine(schema: GraphQLSchema, { type: typeName, field: fieldName }:
  * @param field - The field to render.
  * @returns The line, such as `todo(id: ID!): Todo`.
  */
-// biome-ignore lint/suspicious/noExplicitAny: signatures are printed for any root field
-function signature(field: GraphQLField<any, any>): string {
+function signature(field: AnyGraphQLField): string {
   const args = field.args.length ? `(${field.args.map(argumentSignature).join(', ')})` : '';
   // The overview builds its own lines instead of printing SDL, so it has to add `@deprecated` itself.
   // Without it an agent may pick a deprecated root field, since this listing can be its whole view of them.

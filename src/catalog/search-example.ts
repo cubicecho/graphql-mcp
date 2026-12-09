@@ -6,7 +6,6 @@
 
 import {
   type GraphQLArgument,
-  type GraphQLField,
   type GraphQLInterfaceType,
   type GraphQLNamedType,
   type GraphQLObjectType,
@@ -22,6 +21,7 @@ import {
   parse,
   validate,
 } from 'graphql';
+import type { AnyGraphQLField } from '../core/types.ts';
 import { defaultJsonOf } from '../input/zod-schema.ts';
 import type { SearchGroup } from './search-groups.ts';
 
@@ -216,8 +216,7 @@ function leafNames(type: GraphQLObjectType | GraphQLInterfaceType): string[] {
  * @param field - The field's name.
  * @returns The field, or `undefined` when there is none.
  */
-// biome-ignore lint/suspicious/noExplicitAny: a field's source/context types are irrelevant here
-function fieldOf(schema: GraphQLSchema, type: string, field: string): GraphQLField<any, any> | undefined {
+function fieldOf(schema: GraphQLSchema, type: string, field: string): AnyGraphQLField | undefined {
   const named = schema.getType(type);
   return isObjectType(named) || isInterfaceType(named) ? named.getFields()[field] : undefined;
 }
