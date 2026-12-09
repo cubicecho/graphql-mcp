@@ -443,10 +443,12 @@ export function exposureOf(options: ExposureOptions): (field: AnyGraphQLField, k
     if (excluded?.(field.name, kind)) {
       return false;
     }
-    if (included && !included(field.name, kind)) {
+    const isNotIncluded = included !== undefined && !included(field.name, kind);
+    if (isNotIncluded) {
       return false;
     }
-    if (options.filter !== undefined && !options.filter(field, kind)) {
+    const isFilteredOut = options.filter !== undefined && !options.filter(field, kind);
+    if (isFilteredOut) {
       return false;
     }
     return !mcpExtensionsOf(field)?.hidden;
@@ -560,7 +562,9 @@ function decorated(descriptor: ToolDescriptor, decoration: Decoration): ToolDesc
 function applyPatch(descriptor: ToolDescriptor, patch: ToolDescriptor | Partial<ToolDescriptor>): ToolDescriptor {
   // A replaced `inputSchema` under the generated `description` would describe arguments the tool now rejects, so
   // that pairing is refused at boot. A mapper that keeps the same keys sets no `inputSchema` and never trips it.
-  if (patch.mapArgs && patch.inputSchema && patch.description === undefined) {
+  const remapsUnderGeneratedDescription =
+    patch.mapArgs !== undefined && patch.inputSchema !== undefined && patch.description === undefined;
+  if (remapsUnderGeneratedDescription) {
     throw packageError(
       `tool '${descriptor.name}' sets \`mapArgs\` and \`inputSchema\` without a ` +
         "`description`. The generated description still lists the field's own arguments, " +
@@ -572,7 +576,8 @@ function applyPatch(descriptor: ToolDescriptor, patch: ToolDescriptor | Partial<
   if (patch.annotations) {
     merged.annotations = { ...descriptor.annotations, ...patch.annotations };
   }
-  if (patch.title !== undefined && patch.annotations?.title === undefined) {
+  const titleNeedsMirroring = patch.title !== undefined && patch.annotations?.title === undefined;
+  if (titleNeedsMirroring) {
     merged.annotations = { ...merged.annotations, title: patch.title };
   }
   return merged;
@@ -760,11 +765,13 @@ function buildDescription({
     lines.push(selection);
   }
   // Without these lines a left-out field is absent with no trace (issues #11 and #12).
-  if (gaps.needArguments.length > 0) {
+  const hasFieldsNeedingArguments = gaps.needArguments.length > 0;
+  if (hasFieldsNeedingArguments) {
     lines.push('');
     lines.push(`Not selected, because they require arguments: ${gaps.needArguments.join(', ')}`);
   }
-  if (gaps.unexpanded.length > 0) {
+  const hasUnexpandedTypes = gaps.unexpanded.length > 0;
+  if (hasUnexpandedTypes) {
     lines.push('');
     lines.push(
       `Only the interface's own fields are selected, because it has more than ${TOOL_DEFAULTS.maxImplementations} implementations: ${gaps.unexpanded.join(', ')}`,

@@ -374,7 +374,8 @@ function toInputSchema(
     inputField: options.inputField,
   });
   variables.forEach((variable, index) => {
-    if (!variable.defaultValue || variable.type.kind !== Kind.NON_NULL_TYPE) {
+    const isNonNullWithDefault = variable.defaultValue !== undefined && variable.type.kind === Kind.NON_NULL_TYPE;
+    if (!isNonNullWithDefault) {
       return;
     }
     const name = args[index].name;
@@ -403,7 +404,8 @@ function toArgument(schema: GraphQLSchema, variable: VariableDefinitionNode): Gr
   const type = typeFromAST(schema, variable.type);
   // Unreachable in practice, because `validate` rejects a variable whose type is not an input type, but the cast
   // below needs a check to justify it.
-  if (!type || !isInputType(type)) {
+  const isKnownInputType = type !== undefined && isInputType(type);
+  if (!isKnownInputType) {
     throw packageError(`variable \`$${name}\` is not a GraphQL input type.`);
   }
   return {
@@ -493,10 +495,12 @@ function leadingComments(node: { loc?: OperationDefinitionNode['loc'] }): string
   let next = node.loc?.startToken;
   let token = next?.prev;
   while (next && token && token.kind === TokenKind.COMMENT) {
-    if (next.line - token.line > 1) {
+    const isSeparatedByBlankLine = next.line - token.line > 1;
+    if (isSeparatedByBlankLine) {
       break;
     }
-    if (token.prev && token.prev.line === token.line) {
+    const followsCodeOnItsLine = token.prev?.line === token.line;
+    if (followsCodeOnItsLine) {
       break;
     }
     const value = token.value?.trim();

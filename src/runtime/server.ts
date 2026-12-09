@@ -367,7 +367,8 @@ function populate(
     byName.set(tool.name, tool);
   }
   for (const descriptor of descriptors) {
-    if (byName.has(descriptor.name) || !offers(descriptor.name)) {
+    const isReplacedOrNotOffered = byName.has(descriptor.name) || !offers(descriptor.name);
+    if (isReplacedOrNotOffered) {
       continue;
     }
     registerGeneratedTool(server, {
@@ -639,7 +640,8 @@ async function toVariables(
     }
     const declared = new Set(descriptor.argNames);
     const undeclared = Object.keys(source).filter((key) => !declared.has(key));
-    if (undeclared.length) {
+    const hasUndeclaredKeys = undeclared.length > 0;
+    if (hasUndeclaredKeys) {
       // graphql-js silently drops an undeclared variable, so the call would succeed with the mapped intent discarded.
       // The message blames the server so that an agent stops instead of retrying its own input.
       const message =
@@ -758,7 +760,8 @@ function dataSchemaOf(tool: ToolDescriptor | CustomTool): AnyZodType {
  * @param structuredContent - Whether a tool that declares an output schema registers its envelope.
  */
 function registerCustomTool(server: McpServer, tool: CustomTool, maxChars: number, structuredContent: boolean): void {
-  const outputSchema = structuredContent && tool.outputSchema ? envelopeOf(tool) : undefined;
+  const registersEnvelope = structuredContent && tool.outputSchema !== undefined;
+  const outputSchema = registersEnvelope ? envelopeOf(tool) : undefined;
   const config = {
     title: tool.title,
     description: tool.description,

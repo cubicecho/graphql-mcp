@@ -94,7 +94,8 @@ function isZodIssue(value: unknown): value is ZodIssue {
  */
 function inputErrors(error: unknown): GraphqlError[] {
   const issues = isRecord(error) && Array.isArray(error.issues) ? error.issues.filter(isZodIssue) : [];
-  if (!issues.length) {
+  const hasNoIssues = issues.length === 0;
+  if (hasNoIssues) {
     return [
       {
         message: messageOf(error, 'The arguments were rejected.'),

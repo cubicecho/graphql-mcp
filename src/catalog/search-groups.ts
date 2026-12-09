@@ -75,30 +75,35 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
     const key = field === undefined ? owner : `${owner}.${field}`;
     const draft = drafts.get(key) ?? { owner, field, hits: 0, score: 0, evidence: [], arguments: new Set<string>() };
     drafts.set(key, draft);
-    draft.score += hit.score * (draft.hits === 0 ? 1 : SEARCH_DEFAULTS.laterHitWeight);
+    const isFirstHit = draft.hits === 0;
+    draft.score += hit.score * (isFirstHit ? 1 : SEARCH_DEFAULTS.laterHitWeight);
     draft.hits += 1;
     if (argument) {
       draft.arguments.add(argument);
     }
     // An argument hit is shown by its argument; an input field or enum value reached through one is shown itself.
-    if (hit.kind !== SearchHitKind.Argument && hit.id !== key && !draft.evidence.includes(hit.id)) {
+    const isNewEvidence = hit.kind !== SearchHitKind.Argument && hit.id !== key && !draft.evidence.includes(hit.id);
+    if (isNewEvidence) {
       draft.evidence.push(hit.id);
     }
   };
 
   const outputs = new Set<string>();
   for (const hit of hits.slice(0, SEARCH_DEFAULTS.groupedHits)) {
-    if (hit.kind === SearchHitKind.Field || hit.kind === SearchHitKind.Type) {
+    const isOutputHit = hit.kind === SearchHitKind.Field || hit.kind === SearchHitKind.Type;
+    if (isOutputHit) {
       outputs.add(hit.id);
     }
-    if (hit.kind === SearchHitKind.Type && !roots.has(hit.type)) {
+    const isNonRootType = hit.kind === SearchHitKind.Type && !roots.has(hit.type);
+    if (isNonRootType) {
       credit(hit.type, undefined, hit);
     }
     // A member many fields take, such as a shared sort enum, says less about each of them.
     const shared = { ...hit, score: hit.score / Math.sqrt(hit.usedBy.length) };
     for (const use of hit.usedBy) {
       const isRoot = roots.has(use.type);
-      if (isRoot && !allowed(use.type, use.field)) {
+      const isHiddenRoot = isRoot && !allowed(use.type, use.field);
+      if (isHiddenRoot) {
         continue;
       }
       // A scalar on an object says which object is wanted, so it waits to join the field that returns that object.
@@ -135,8 +140,9 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
   return [...drafts.values()]
     .map(({ hits: _, arguments: args, ...draft }) => {
       const toOwner = paths.get(draft.owner);
-      const path =
-        toOwner && draft.field !== undefined ? [...toOwner, { type: draft.owner, field: draft.field }] : toOwner;
+      const { field } = draft;
+      const reachesField = toOwner !== undefined && field !== undefined;
+      const path = reachesField ? [...toOwner, { type: draft.owner, field }] : toOwner;
       return {
         ...draft,
         path: path ?? [],
@@ -200,13 +206,16 @@ function entryPaths(schema: GraphQLSchema, allowed: RootFieldAllowed): Map<strin
     const here = paths.get(type.name) ?? [];
     for (const field of Object.values(type.getFields())) {
       // Only a root type has an empty path.
-      if (here.length === 0 && !allowed(type.name, field.name)) {
+      const isHiddenRootField = here.length === 0 && !allowed(type.name, field.name);
+      if (isHiddenRootField) {
         continue;
       }
       const target = getNamedType(field.type);
       const reached = isUnionType(target) ? [target, ...target.getTypes()] : [target];
       for (const next of reached) {
-        if (!paths.has(next.name) && (isObjectType(next) || isInterfaceType(next) || isUnionType(next))) {
+        const isNewComposite =
+          !paths.has(next.name) && (isObjectType(next) || isInterfaceType(next) || isUnionType(next));
+        if (isNewComposite) {
           paths.set(next.name, [...here, { type: type.name, field: field.name }]);
           queue.push(next);
         }

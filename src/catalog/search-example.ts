@@ -87,7 +87,8 @@ export function exampleFor(schema: GraphQLSchema, group: SearchGroup): SearchExa
     const { field, args, returned } = steps[i];
     const next = group.path[i + 1];
     // A path through a union or interface reaches the next type through a fragment on it.
-    const inner = next && returned !== next.type ? `{ ... on ${next.type} ${body} }` : body;
+    const reachesThroughFragment = next !== undefined && returned !== next.type;
+    const inner = reachesThroughFragment ? `{ ... on ${next.type} ${body} }` : body;
     body = `{ ${field}${args.length ? `(${args.join(', ')})` : ''}${inner ? ` ${inner}` : ''} }`;
   }
   const document = `${operation}${declared.length ? `(${declared.join(', ')})` : ''} ${body}`;
@@ -115,7 +116,8 @@ function targetSelection(schema: GraphQLSchema, group: SearchGroup): string {
   if (isLeafType(target)) {
     return '';
   }
-  if (isUnionType(target) || isInterfaceType(target)) {
+  const isAbstract = isUnionType(target) || isInterfaceType(target);
+  if (isAbstract) {
     const members = isUnionType(target) ? target.getTypes() : schema.getPossibleTypes(target);
     const fragments = members
       .map((member) => {
@@ -154,10 +156,14 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
   const fields = type.getFields();
   for (const id of evidence) {
     const { owner, member } = parseMemberId(id);
-    if (owner === type.name && fields[member] && !fields[member].args.some(isRequiredArgument)) {
-      const sub = getNamedType(fields[member].type);
+    const ownField = fields[member];
+    const isSelectableOwnField =
+      owner === type.name && ownField !== undefined && !ownField.args.some(isRequiredArgument);
+    if (isSelectableOwnField) {
+      const sub = getNamedType(ownField.type);
       const leaves = isLeafType(sub) ? [] : selectableNames(sub);
-      if (isLeafType(sub) || leaves.length) {
+      const isSelectable = isLeafType(sub) || leaves.length > 0;
+      if (isSelectable) {
         own.push(isLeafType(sub) ? member : `${member} { ${leaves.slice(0, SEARCH_DEFAULTS.extraLeaves).join(' ')} }`);
       }
       continue;
@@ -189,7 +195,8 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
  * @returns The names, or `['__typename']` for a union, whose members share no fields.
  */
 function selectableNames(type: GraphQLNamedType): string[] {
-  if (isObjectType(type) || isInterfaceType(type)) {
+  const declaresFields = isObjectType(type) || isInterfaceType(type);
+  if (declaresFields) {
     return leafNames(type);
   }
   return isUnionType(type) ? [TYPENAME_FIELD] : [];

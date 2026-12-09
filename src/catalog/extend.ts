@@ -88,7 +88,8 @@ export function extendSchemaForMcp(schema: GraphQLSchema, extension: SchemaExten
     typeDefs: extension.typeDefs,
     resolvers: extension.resolvers,
   });
-  if (extension.typesOnly && !merged.getQueryType()) {
+  const droppedQueryRoot = extension.typesOnly && !merged.getQueryType();
+  if (droppedQueryRoot) {
     throw packageError(
       '`extend.typesOnly` dropped the base root types, so `extend.typeDefs` must ' +
         'declare its own `type Query { … }` (use `type`, not `extend type`).',

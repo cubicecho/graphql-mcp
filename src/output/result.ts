@@ -28,7 +28,8 @@ import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } fro
  * @returns `value` unchanged when it fits, otherwise its first `maxChars` characters followed by the note.
  */
 export function clamp(value: string, maxChars: number, hint?: string): string {
-  if (value.length <= maxChars) {
+  const fits = value.length <= maxChars;
+  if (fits) {
     return value;
   }
   const advice = adviceFor(hint);
@@ -93,7 +94,8 @@ export function invalidDocumentResult(
   let used = 0;
   for (const type of involved) {
     const cost = type.sdl.length + 2;
-    if (used + cost > budget) {
+    const wouldOverflow = used + cost > budget;
+    if (wouldOverflow) {
       omitted.push(type.name);
       continue;
     }
@@ -101,10 +103,12 @@ export function invalidDocumentResult(
     used += cost;
   }
   const parts = [listing];
-  if (shown.length) {
+  const hasShownTypes = shown.length > 0;
+  if (hasShownTypes) {
     parts.push(`${INVOLVED_TYPES_HEADING}\n${shown.join('\n\n')}`);
   }
-  if (omitted.length) {
+  const hasOmittedTypes = omitted.length > 0;
+  if (hasOmittedTypes) {
     parts.push(`Also involved, left out for size: ${omitted.join(', ')}. ${advice}`);
   }
   return { content: [{ type: 'text', text: clamp(parts.join('\n\n'), maxChars) }], isError: true };
@@ -148,7 +152,9 @@ export function toCallToolResult(
 ): CallToolResult {
   const errors = result.errors ?? [];
   const hasData = hasUsableData(result.data);
-  const failed = errors.length > 0 && !hasData;
+  const hasErrors = errors.length > 0;
+  const failed = hasErrors && !hasData;
+  const isPartial = hasErrors && hasData;
 
   /** The envelope around whatever `data` survived, serialized. */
   const envelope = (data: unknown, truncated?: TruncationRecord): string => {
@@ -156,10 +162,10 @@ export function toCallToolResult(
     if (data !== undefined) {
       payload.data = data;
     }
-    if (errors.length) {
+    if (hasErrors) {
       payload.errors = errors.map(condense);
     }
-    if (errors.length && hasData) {
+    if (isPartial) {
       payload.note = PARTIAL_NOTE;
     }
     if (truncated) {
@@ -170,7 +176,8 @@ export function toCallToolResult(
   };
 
   const whole = envelope(result.data);
-  const body = whole.length <= maxChars ? whole : shrink(envelope, result.data, maxChars, hint);
+  const wholeFits = whole.length <= maxChars;
+  const body = wholeFits ? whole : shrink(envelope, result.data, maxChars, hint);
   return { content: [{ type: 'text', text: body }], isError: failed };
 }
 
@@ -193,7 +200,8 @@ export function toStructuredResult(
 ): CallToolResult {
   const plain = toCallToolResult(result, maxChars, hint);
   const [block] = plain.content;
-  if (plain.isError || block?.type !== 'text') {
+  const getsNoStructuredContent = plain.isError || block?.type !== 'text';
+  if (getsNoStructuredContent) {
     return plain;
   }
   return { ...plain, structuredContent: JSON.parse(block.text) };
@@ -228,10 +236,12 @@ function shrink(
     const counter = { dropped: 0 };
     const capped = capArrays(data, keep, counter);
     // A cap that drops nothing yields the oversized body we already rejected.
-    const candidate = counter.dropped
+    const droppedSome = counter.dropped > 0;
+    const candidate = droppedSome
       ? envelope(capped, { droppedItems: counter.dropped, totalItems, advice })
       : envelope(capped);
-    if (candidate.length <= maxChars && counter.dropped) {
+    const fitsAfterDropping = candidate.length <= maxChars && droppedSome;
+    if (fitsAfterDropping) {
       best = candidate;
       low = keep + 1;
     } else {
@@ -380,7 +390,8 @@ export async function runWithContext(
  * @returns `false` when `data` is `null`, absent, or holds only `null` root fields.
  */
 function hasUsableData(data: Record<string, unknown> | null | undefined): boolean {
-  if (data === null || data === undefined) {
+  const isAbsent = data === null || data === undefined;
+  if (isAbsent) {
     return false;
   }
   return Object.values(data).some((value) => value !== null);
@@ -399,10 +410,12 @@ function hasUsableData(data: Record<string, unknown> | null | undefined): boolea
  */
 function condense(error: GraphqlError): GraphqlError {
   const condensed: GraphqlError = { message: error.message };
-  if (error.path?.length) {
+  const hasPath = (error.path?.length ?? 0) > 0;
+  if (hasPath) {
     condensed.path = error.path;
   }
-  if (error.extensions && Object.keys(error.extensions).length) {
+  const hasExtensions = Object.keys(error.extensions ?? {}).length > 0;
+  if (hasExtensions) {
     condensed.extensions = error.extensions;
   }
   return condensed;

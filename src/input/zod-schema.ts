@@ -256,7 +256,8 @@ function fieldToZod(
   if (position === 'element') {
     return base.nullable();
   }
-  return branchesAt(ctx.nullBranches, type, parent) === NullBranches.Never ? base.optional() : base.nullish();
+  const nullIsNeverSent = branchesAt(ctx.nullBranches, type, parent) === NullBranches.Never;
+  return nullIsNeverSent ? base.optional() : base.nullish();
 }
 
 /**
@@ -296,7 +297,8 @@ function baseToZod(type: GraphQLInputType, ctx: Ctx): AnyZodType {
     );
     const shape: ZodShape = {};
     for (const [name, field] of Object.entries(type.getFields())) {
-      if (ctx.inputField && !ctx.inputField(field, type)) {
+      const isPruned = ctx.inputField !== undefined && !ctx.inputField(field, type);
+      if (isPruned) {
         // A pruned non-null field would advertise a tool the server rejects on every call, so refuse at build time.
         if (isNonNullType(field.type)) {
           throw packageError(
@@ -355,7 +357,8 @@ export function scalarSchema(type: GraphQLScalarType, resolve: ScalarResolver): 
 export function enumSchema(type: GraphQLEnumType): AnyZodType {
   const names = type.getValues().map((value) => value.name);
   // An enum with no values can't happen in a valid schema, but guard the cast.
-  return names.length ? z.enum(names as [string, ...string[]]) : z.string();
+  const hasValues = names.length > 0;
+  return hasValues ? z.enum(names as [string, ...string[]]) : z.string();
 }
 
 /**
@@ -370,7 +373,8 @@ export function enumSchema(type: GraphQLEnumType): AnyZodType {
  */
 export function defaultJsonOf(source: GraphQLArgument | GraphQLInputField): unknown {
   const declared = declaredDefault(source);
-  if (declared && 'literal' in declared) {
+  const isDeclaredAsLiteral = declared !== undefined && 'literal' in declared;
+  if (isDeclaredAsLiteral) {
     return valueFromASTUntyped(declared.literal);
   }
   return declared?.value;

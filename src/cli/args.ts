@@ -145,12 +145,14 @@ export function parseCliArgs(
 export function parseHeaderLines(text: string, where: string): Record<string, string> {
   const headers: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
-    if (line.trim() === '') {
+    const isBlank = line.trim() === '';
+    if (isBlank) {
       continue;
     }
     // A header name holds neither `=` nor `:`, so the first of them ends it.
     const at = line.search(/[=:]/);
-    const name = at < 0 ? '' : line.slice(0, at).trim().toLowerCase();
+    const hasSeparator = at >= 0;
+    const name = hasSeparator ? line.slice(0, at).trim().toLowerCase() : '';
     if (name === '') {
       throw packageError(`${where}: "${line}" is not a header; write name=value.`);
     }
@@ -190,7 +192,8 @@ function portOf(value: string | undefined): number {
     return CLI_DEFAULTS.port;
   }
   const port = Number(value);
-  if (!/^\d+$/.test(value) || port > MAX_PORT) {
+  const isValidPort = /^\d+$/.test(value) && port <= MAX_PORT;
+  if (!isValidPort) {
     throw packageError(`--port must be a number from 0 to ${MAX_PORT}; got "${value}".`);
   }
   return port;

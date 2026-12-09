@@ -47,10 +47,12 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
   // An empty object, however many lists wrap it, teaches nothing: an all-optional object
   // whose budget ran out before its first field.
   const json = JSON.stringify(value);
-  if (json === undefined || isEmptyShape(value)) {
+  const teachesNothing = json === undefined || isEmptyShape(value);
+  if (teachesNothing) {
     return undefined;
   }
-  return json.length > TOOL_DEFAULTS.maxExampleChars ? undefined : json;
+  const isTooLong = json.length > TOOL_DEFAULTS.maxExampleChars;
+  return isTooLong ? undefined : json;
 }
 
 /**
@@ -66,7 +68,8 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
  */
 export function buildArgExample(arg: GraphQLArgument, depth: number = TOOL_DEFAULTS.exampleDepth): string | undefined {
   const fallback = defaultJsonOf(arg);
-  if (fallback !== null && typeof fallback === 'object') {
+  const hasObjectOrListDefault = fallback !== null && typeof fallback === 'object';
+  if (hasObjectOrListDefault) {
     return undefined;
   }
   return exampleForType(arg.type, depth);
@@ -148,12 +151,14 @@ function renderNamed(
   // An all-optional object would render `{}`, so show its first field to make the nesting visible. This is the only
   // expansion `depth` bounds.
   const [first] = fields;
-  if (required === 0 && first && depth >= 1) {
+  const shouldShowFirstField = required === 0 && first !== undefined && depth >= 1;
+  if (shouldShowFirstField) {
     const value = renderField(first, depth - 1, nextPath);
     // Drop a fallback that rendered empty, so the example is suppressed instead of shipped half-built. A scalar is
     // dropped only at the top level, where it names one arbitrary key, and deeper down it is the nesting being shown.
     const worthShowing = !top || isRecord(value);
-    if (value !== ABANDON && worthShowing && !isEmptyShape(value)) {
+    const shouldKeepFirstField = value !== ABANDON && worthShowing && !isEmptyShape(value);
+    if (shouldKeepFirstField) {
       shape[first.name] = value;
     }
   }
@@ -170,7 +175,8 @@ function isEmptyShape(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.length === 1 && isEmptyShape(value[0]);
   }
-  if (typeof value !== 'object' || value === null) {
+  const isObject = typeof value === 'object' && value !== null;
+  if (!isObject) {
     return false;
   }
   return Object.keys(value).length === 0;
