@@ -1,3 +1,16 @@
+# [4.7.0](https://github.com/cubicecho/graphql-mcp/compare/v4.6.0...v4.7.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* read argument defaults the same way on graphql 16 and 17 ([9487086](https://github.com/cubicecho/graphql-mcp/commit/948708681e5fe7cd0b0ac81fa9f4c38e24a06d5d)), closes [#58](https://github.com/cubicecho/graphql-mcp/issues/58)
+
+
+### Features
+
+* export every tunable in named settings groups ([c357df2](https://github.com/cubicecho/graphql-mcp/commit/c357df2e9e7fa834a0b959da2281f2f1b8edfb04))
+* PascalCase members for the closed sets, and SearchHitKind, PaginationStyle and ErrorCode sets ([75f97fd](https://github.com/cubicecho/graphql-mcp/commit/75f97fd2b7f190f89c951d91782a6dbcd1cfcd83))
+
 # [4.6.0](https://github.com/cubicecho/graphql-mcp/compare/v4.5.0...v4.6.0) (2026-12-09)
 
 
