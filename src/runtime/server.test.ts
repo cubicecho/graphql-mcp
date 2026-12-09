@@ -25,7 +25,7 @@ import {
 } from '../core/fixtures.test.ts';
 import { NullBranches, runExecutor, toCallToolResult } from '../index.ts';
 import { createLocalExecutor } from './executor.ts';
-import { BAD_INPUT, BAD_TOOL_CONFIG } from './handlers.ts';
+import { ErrorCode } from './handlers.ts';
 import {
   type CreateMcpServerOptions,
   createMcpServer,
@@ -1146,7 +1146,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_INPUT);
+        assert.equal(error.extensions.code, ErrorCode.BadInput);
         assert.match(error.message, /not a slug/);
         await client.close();
       });
@@ -1186,7 +1186,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_TOOL_CONFIG);
+        assert.equal(error.extensions.code, ErrorCode.BadToolConfig);
         assert.match(error.message, /'tasks'/);
         assert.match(error.message, /'filter'/);
         // It has to say retrying won't help, or an agent loops on its own arguments.
@@ -1202,7 +1202,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_INPUT);
+        assert.equal(error.extensions.code, ErrorCode.BadInput);
         await client.close();
       });
 
@@ -1817,7 +1817,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           assert.equal(isError, true);
           assert.deepEqual(
             errors.map((error) => error.extensions?.code),
-            [BAD_INPUT],
+            [ErrorCode.BadInput],
           );
           assert.deepEqual(
             errors.map((error) => typeof error.message),
@@ -1902,7 +1902,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         });
 
         assert.equal(isErrorOf(bad), true);
-        assert.equal((JSON.parse(bodyOf(bad)).errors as InputError[])[0].extensions?.code, BAD_INPUT);
+        assert.equal((JSON.parse(bodyOf(bad)).errors as InputError[])[0].extensions?.code, ErrorCode.BadInput);
       });
 
       test('still runs a custom tool that takes no arguments', async (t) => {
@@ -2009,7 +2009,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_INPUT);
+        assert.equal(error.extensions.code, ErrorCode.BadInput);
         await client.close();
       });
 

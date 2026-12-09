@@ -15,22 +15,22 @@ describe('closed-set objects', () => {
     {
       name: 'OperationKind',
       set: OperationKind,
-      expected: { Query: 'query', Mutation: 'mutation', query: 'query', mutation: 'mutation' },
+      expected: { Query: 'query', Mutation: 'mutation' },
     },
     {
       name: 'NullBranches',
       set: NullBranches,
-      expected: { Always: 'always', Never: 'never', always: 'always', never: 'never' },
+      expected: { Always: 'always', Never: 'never' },
     },
     {
       name: 'NameCase',
       set: NameCase,
-      expected: { Snake: 'snake', Preserve: 'preserve', snake: 'snake', preserve: 'preserve' },
+      expected: { Snake: 'snake', Preserve: 'preserve' },
     },
     {
       name: 'MutationHints',
       set: MutationHints,
-      expected: { Uniform: 'uniform', ByName: 'byName', uniform: 'uniform', byName: 'byName' },
+      expected: { Uniform: 'uniform', ByName: 'byName' },
     },
     {
       name: 'SearchHitKind',

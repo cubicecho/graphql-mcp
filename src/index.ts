@@ -98,14 +98,6 @@ export { buildSelectionSet } from './output/selection.ts';
 export type { HttpExecutorOptions, LocalExecutorOptions } from './runtime/executor.ts';
 export { createHttpExecutor, createLocalExecutor } from './runtime/executor.ts';
 export {
-  /**
-   * `extensions.code` on an argument-validation error. Exported so a custom tool
-   * can answer a bad call with the same code the generated ones do — a client
-   * that branches on it should not have to know which kind of tool it called.
-   */
-  BAD_INPUT,
-  /** `extensions.code` on a failure caused by the server's own configuration. */
-  BAD_TOOL_CONFIG,
   /** The `extensions.code` values on the errors this package raises, for a custom tool to answer with. */
   ErrorCode,
 } from './runtime/handlers.ts';

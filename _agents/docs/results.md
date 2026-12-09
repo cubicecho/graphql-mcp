@@ -40,8 +40,8 @@ export async function callTool(client: Client, name: string, args: Record<string
 
 | `extensions.code` | Exported as | Means | The agent should |
 | --- | --- | --- | --- |
-| `BAD_INPUT` | `ErrorCode.BadInput` (`BAD_INPUT` is deprecated) | The arguments failed the input schema, or a `mapArgs` mapper threw | Fix the arguments and retry |
-| `BAD_TOOL_CONFIG` | `ErrorCode.BadToolConfig` (`BAD_TOOL_CONFIG` is deprecated) | A `mapArgs` mapper returned a variable the operation does not declare | Stop. Retrying cannot help |
+| `BAD_INPUT` | `ErrorCode.BadInput` | The arguments failed the input schema, or a `mapArgs` mapper threw | Fix the arguments and retry |
+| `BAD_TOOL_CONFIG` | `ErrorCode.BadToolConfig` | A `mapArgs` mapper returned a variable the operation does not declare | Stop. Retrying cannot help |
 
 Each rejected argument is its own error, naming its path:
 

@@ -204,10 +204,6 @@ export type ExampleDepth = number | ((field: AnyGraphQLField, kind: OperationKin
 export const NameCase = {
   Snake: 'snake',
   Preserve: 'preserve',
-  /** @deprecated Use `NameCase.Snake`; removed in the next major. */
-  snake: 'snake',
-  /** @deprecated Use `NameCase.Preserve`; removed in the next major. */
-  preserve: 'preserve',
 } as const;
 export type NameCase = (typeof NameCase)[keyof typeof NameCase];
 
@@ -222,10 +218,6 @@ export type NameCase = (typeof NameCase)[keyof typeof NameCase];
 export const MutationHints = {
   Uniform: 'uniform',
   ByName: 'byName',
-  /** @deprecated Use `MutationHints.Uniform`; removed in the next major. */
-  uniform: 'uniform',
-  /** @deprecated Use `MutationHints.ByName`; removed in the next major. */
-  byName: 'byName',
 } as const;
 export type MutationHints = (typeof MutationHints)[keyof typeof MutationHints];
 
