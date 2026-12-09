@@ -6,7 +6,7 @@ What to install, the smallest HTTP server that turns a GraphQL schema into MCP t
 npm install @cubicecho/graphql-mcp @cubicecho/mcp-host graphql zod
 ```
 
-Node 22 or later, ESM only. `@cubicecho/mcp-host` (1), `graphql` (16 or 17) and `zod` (4.2 or later) are peer dependencies; `@cubicecho/mcp-host` brings the SDK as its own peers (`@modelcontextprotocol/server`, `node` and `client`), which npm installs with it. Install one copy of each: the SDK reads the app's `zod` schemas, and graphql-js refuses a schema built by another copy of itself. Upgrading from 3.x: see `MIGRATING-4.md`.
+Node 22 or later, ESM only. `@cubicecho/mcp-host` (1), `graphql` (16 or 17) and `zod` (4.2 or later) are peer dependencies; `@cubicecho/mcp-host` brings the SDK as its own peers (`@modelcontextprotocol/server`, `node` and `client`), which npm installs with it. Install one copy of each: the SDK reads the app's `zod` schemas, and graphql-js refuses a schema built by another copy of itself. Upgrading from 4.x: see `MIGRATING-5.md`; from 3.x, `MIGRATING-4.md` first.
 
 ## Beside a GraphQL server
 

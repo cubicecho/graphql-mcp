@@ -45,7 +45,7 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | T2 | Test [reuse] | Moves test helpers that exist in two or three test files (`connect`, `fieldType`, `unwrap`, result-body readers) into the shared fixtures file. | One place to change when the SDK client API moves | — | done |
 | T3 | Test [reliability] | Replaces the wall-clock comparison in the listing-cache test with a count of renders; it fails about one run in three on zod 3. | The peer-version CI leg stops failing at random | — | done |
 | A1 | API change | `registerGraphqlTools` takes an options object instead of five positional arguments; breaks every caller. | Same reason as R6 | decision | done |
-| A2 | API change | `GraphqlError`'s extra keys become `unknown` instead of `any`; consumers reading extra keys need a narrowing. | P18 | decision | open |
+| A2 | API change | `GraphqlError`'s extra keys become `unknown` instead of `any`; consumers reading extra keys need a narrowing. | P18 | decision | done in 5.0: the result formatter narrows `extensions` with `isRecord` and drops one that is not an object |
 | B2 | Bug · low value | Three `messageOf` copies differ: only one turns an empty message or a thrown plain object into readable text. Is that intended? | Consistent error text | — | done |
 | B3 | Bug · low value | `createHttpExecutor` trusts the response body's shape; a JSON body that is not an object gives a confusing error (unverified). | Clearer failure message | — | done |
 | B4 | Bug · low value | The stateless HTTP path closes transport and server in a `close` listener without handling a rejection (unverified). | No stray rejection | — | done |
@@ -90,8 +90,8 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | D6 | Doc [sweep] | About 35 doc-tag fixes: defaults in prose instead of `@defaultValue`, optional params without brackets, undocumented `CustomTool` members. | P4 | — | done |
 | A5 | API change | `SearchHitKind` and `PaginationStyle` become named-member sets; additive. | P16, P18 | — | approved, in A8 |
 | A6 | API change | `GraphqlRequest.signal` and `UPSTREAM_DEFAULTS`; additive. | B7 | — | done |
-| A7 | API change | `buildOutputSchema` takes an options object; breaks callers. | Same as A1 | decision | open |
-| A8 | API change | Closed-set members become PascalCase (`NameCase.Snake`, `NullBranches.Never`, `OperationKind.Query`), with A5's two new sets and an `ErrorCode` set; the old members are deprecated for one minor first. Breaks callers in the next major. | P12, P38 | — | approved |
+| A7 | API change | `buildOutputSchema` takes an options object; breaks callers. | Same as A1 | decision | done in 5.0: `buildOutputSchema(type, { maxDepth, scalars, schema })`, typed by `BuildOutputSchemaOptions` |
+| A8 | API change | Closed-set members become PascalCase (`NameCase.Snake`, `NullBranches.Never`, `OperationKind.Query`), with A5's two new sets and an `ErrorCode` set; the old members are deprecated for one minor first. Breaks callers in the next major. | P12, P38 | — | done: PascalCase members and the deprecations in 4.7, the lowercase members and `BAD_INPUT`/`BAD_TOOL_CONFIG` removed in 5.0 (`MIGRATING-5.md`) |
 
 Status is `open`, `approved`, `declined` or `done`.
 

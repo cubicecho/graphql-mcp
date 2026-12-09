@@ -29,7 +29,8 @@
     "dist",
     "llms.txt",
     "_agents/docs",
-    "MIGRATING-4.md"
+    "MIGRATING-4.md",
+    "MIGRATING-5.md"
   ],
   "publishConfig": {
     "access": "public"
