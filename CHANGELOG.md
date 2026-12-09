@@ -1,3 +1,22 @@
+# [4.8.0](https://github.com/cubicecho/graphql-mcp/compare/v4.7.0...v4.8.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* give no example for an empty object nested in more than one list ([cf30b28](https://github.com/cubicecho/graphql-mcp/commit/cf30b285865d6f210cc72f617c6b32937825f5cb))
+* list a transforming scalar by the wire value it reads ([550dbf4](https://github.com/cubicecho/graphql-mcp/commit/550dbf4f1391dc91fe9aa016c2ef3d98ad0c7793))
+* name the tool when an argument mapper throws without a message ([9a90572](https://github.com/cubicecho/graphql-mcp/commit/9a90572699e74b87dfb0242119d09b5fbd11cb56))
+
+
+### Features
+
+* add a --structured-content flag to the CLI ([a24b450](https://github.com/cubicecho/graphql-mcp/commit/a24b450a040b493a1736ba9cb9815f5bf338d5ae))
+* decide null branches by the enclosing input type with byParent ([5227657](https://github.com/cubicecho/graphql-mcp/commit/5227657ac7308d31db8875519014f85ca62518bc)), closes [#29](https://github.com/cubicecho/graphql-mcp/issues/29)
+* derive operation tools' outputSchema from their selection set ([e5d7518](https://github.com/cubicecho/graphql-mcp/commit/e5d75189d77a5fe298fe521adf58b7cc66f6e59a)), closes [#24](https://github.com/cubicecho/graphql-mcp/issues/24)
+* key an operation tool's registered data by its root field ([6976873](https://github.com/cubicecho/graphql-mcp/commit/6976873d2bbb246b10689782c1a1a71302de3b86))
+* register a deep-nullable result envelope with structuredContent ([a3055ee](https://github.com/cubicecho/graphql-mcp/commit/a3055eeac07f82aeac8b98ba0510784bd8462bfd)), closes [#15](https://github.com/cubicecho/graphql-mcp/issues/15)
+* warn when --structured-content is given on the meta surface ([4b5334c](https://github.com/cubicecho/graphql-mcp/commit/4b5334cc21168ecc9d9aa3da652e8168c30f9098))
+
 # [4.7.0](https://github.com/cubicecho/graphql-mcp/compare/v4.6.0...v4.7.0) (2026-12-09)
 
 
