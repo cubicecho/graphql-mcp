@@ -11,40 +11,57 @@ import {
 } from '../index.ts';
 
 describe('closed-set objects', () => {
-  test('hold the string an option accepts under each PascalCase member', () => {
-    assert.equal(OperationKind.Query, 'query');
-    assert.equal(OperationKind.Mutation, 'mutation');
-    assert.equal(NullBranches.Always, 'always');
-    assert.equal(NullBranches.Never, 'never');
-    assert.equal(NameCase.Snake, 'snake');
-    assert.equal(NameCase.Preserve, 'preserve');
-    assert.equal(MutationHints.Uniform, 'uniform');
-    assert.equal(MutationHints.ByName, 'byName');
-  });
+  const SETS = [
+    {
+      name: 'OperationKind',
+      set: OperationKind,
+      expected: { Query: 'query', Mutation: 'mutation', query: 'query', mutation: 'mutation' },
+    },
+    {
+      name: 'NullBranches',
+      set: NullBranches,
+      expected: { Always: 'always', Never: 'never', always: 'always', never: 'never' },
+    },
+    {
+      name: 'NameCase',
+      set: NameCase,
+      expected: { Snake: 'snake', Preserve: 'preserve', snake: 'snake', preserve: 'preserve' },
+    },
+    {
+      name: 'MutationHints',
+      set: MutationHints,
+      expected: { Uniform: 'uniform', ByName: 'byName', uniform: 'uniform', byName: 'byName' },
+    },
+    {
+      name: 'SearchHitKind',
+      set: SearchHitKind,
+      expected: {
+        Type: 'type',
+        Field: 'field',
+        Argument: 'argument',
+        InputField: 'inputField',
+        EnumValue: 'enumValue',
+      },
+    },
+    { name: 'PaginationStyle', set: PaginationStyle, expected: { Cursor: 'cursor', Offset: 'offset', Page: 'page' } },
+    { name: 'ErrorCode', set: ErrorCode, expected: { BadInput: 'BAD_INPUT', BadToolConfig: 'BAD_TOOL_CONFIG' } },
+  ];
 
-  test('keep the deprecated lowercase members with the same values', () => {
-    assert.equal(OperationKind.query, OperationKind.Query);
-    assert.equal(OperationKind.mutation, OperationKind.Mutation);
-    assert.equal(NullBranches.always, NullBranches.Always);
-    assert.equal(NullBranches.never, NullBranches.Never);
-    assert.equal(NameCase.snake, NameCase.Snake);
-    assert.equal(NameCase.preserve, NameCase.Preserve);
-    assert.equal(MutationHints.uniform, MutationHints.Uniform);
-    assert.equal(MutationHints.byName, MutationHints.ByName);
-  });
+  for (const { name, set, expected } of SETS) {
+    test(`hold, in each key of ${name}, the string an option accepts`, () => {
+      assert.deepEqual(set, expected);
+    });
+  }
 
-  test('name the search hit kinds, pagination styles and error codes', () => {
-    assert.deepEqual(Object.values(SearchHitKind), ['type', 'field', 'argument', 'inputField', 'enumValue']);
-    assert.deepEqual(Object.values(PaginationStyle), ['cursor', 'offset', 'page']);
-    assert.deepEqual(ErrorCode, { BadInput: 'BAD_INPUT', BadToolConfig: 'BAD_TOOL_CONFIG' });
-  });
-
-  test('accept a member where the literal is', () => {
+  test('accept a member where the literal is expected', () => {
     const kind: OperationKind = OperationKind.Mutation;
 
+    assert.equal(kind, 'mutation');
+  });
+
+  test('accept the literal where the member is expected', () => {
     const branches: NullBranches = 'never';
 
-    assert.equal(kind, 'mutation');
     assert.equal(branches, NullBranches.Never);
   });
 });

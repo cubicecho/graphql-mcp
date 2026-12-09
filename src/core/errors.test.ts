@@ -3,24 +3,36 @@ import { describe, test } from 'node:test';
 import { messageOf, packageError } from './errors.ts';
 
 describe('packageError', () => {
-  test('prefixes the message and keeps the cause', () => {
-    const cause = new Error('inner');
-    const error = packageError('something broke', { cause });
+  test('prefixes the message', () => {
+    const error = packageError('something broke');
+
     assert.equal(error.message, 'graphql-mcp: something broke');
+  });
+
+  test('keeps the cause', () => {
+    const cause = new Error('inner');
+
+    const error = packageError('something broke', { cause });
+
     assert.equal(error.cause, cause);
   });
 });
 
 describe('messageOf', () => {
-  test('reads an Error and stringifies a primitive', () => {
-    assert.equal(messageOf(new Error('boom'), 'fallback'), 'boom');
-    assert.equal(messageOf('plain text', 'fallback'), 'plain text');
-    assert.equal(messageOf(42, 'fallback'), '42');
-  });
+  const ROWS: { label: string; thrown: unknown; expected: string }[] = [
+    { label: 'reads an Error', thrown: new Error('boom'), expected: 'boom' },
+    { label: 'reads a string', thrown: 'plain text', expected: 'plain text' },
+    { label: 'stringifies a number', thrown: 42, expected: '42' },
+    { label: 'falls back for an Error with no message', thrown: new Error(''), expected: 'fallback' },
+    { label: 'falls back for an object', thrown: { code: 500 }, expected: 'fallback' },
+    { label: 'falls back for an empty string', thrown: '', expected: 'fallback' },
+  ];
 
-  test('falls back when the thrown value says nothing', () => {
-    assert.equal(messageOf(new Error(''), 'fallback'), 'fallback');
-    assert.equal(messageOf({ code: 500 }, 'fallback'), 'fallback');
-    assert.equal(messageOf('', 'fallback'), 'fallback');
-  });
+  for (const { label, thrown, expected } of ROWS) {
+    test(`${label}: ${expected}`, () => {
+      const message = messageOf(thrown, 'fallback');
+
+      assert.equal(message, expected);
+    });
+  }
 });

@@ -79,11 +79,11 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | R28 | Refactor · low value | `capArrays` and one more function change their arguments; two `if` chains become lookup tables. | P8, P24 | — | open |
 | T4 | Test [consistency] | The fetch-hook and stdio tests run on both protocol eras. | AGENTS.md | — | done |
 | T5 | Test [reliability] | Each HTTP and CLI test hosts its own servers; the temp dir is removed; 13 clients are closed. | Order-independent tests | — | done |
-| T6 | Test [reuse] | Moves result readers, root-field lookup, input rendering, the HTTP test servers and a typed fake `fetch` into `fixtures.test.ts`; removes about 60 casts. | tests.md | — | approved |
-| T7 | Test [consistency] | Imports the constants tests spell by hand (`BAD_INPUT`, `BAD_TOOL_CONFIG`, `maxImplementations`, `50_000`, the todo tool names). | P16 | — | approved |
-| T8 | Test [sweep] | Blank lines between arrange, act and assert in 363 tests. | tests.md | decision | approved |
-| T9 | Test [sweep] | Splits about 94 tests that check several behaviours, and turns 15 loops into one test per row. | tests.md | decision | approved |
-| T10 | Test [sweep] · low value | Rewords 231 titles verb-first and fixes 11 `notEqual(…, true)`. | tests.md, P20 | decision | approved |
+| T6 | Test [reuse] | Moves result readers, root-field lookup, input rendering, the HTTP test servers and a typed fake `fetch` into `fixtures.test.ts`; removes about 60 casts. | tests.md | — | done |
+| T7 | Test [consistency] | Imports the constants tests spell by hand (`BAD_INPUT`, `BAD_TOOL_CONFIG`, `maxImplementations`, `50_000`, the todo tool names). | P16 | — | done |
+| T8 | Test [sweep] | Blank lines between arrange, act and assert in 319 tests (the rest already had them). | tests.md | decision | done |
+| T9 | Test [sweep] | Splits about 94 tests that check several behaviours, and turns 15 loops into one test per row. | tests.md | decision | done: 744 tests became 996, same coverage |
+| T10 | Test [sweep] · low value | Rewords 231 titles verb-first and fixes 11 `notEqual(…, true)`. | tests.md, P20 | decision | done: 332 titles; the notEqual fixes landed with T9 |
 | D3 | Doc | Removes the zod 3 wording and branches, and the dead `HAS_META` checks. | zod is ^4.2 only | — | done |
 | D4 | Doc | conventions.md no longer says `runWithContext` is exported. | Docs match the code | — | done |
 | D5 | Doc [sweep] | Trims about 60 comments that argue or tell history, and 2 section dividers. | P39, P19, P5 | decision | open |

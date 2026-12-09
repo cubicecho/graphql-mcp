@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLArgument, type GraphQLObjectType } from 'graphql';
+import { buildSchema, type GraphQLArgument } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { rootField } from '../core/fixtures.test.ts';
 import { buildArgExample, exampleForType } from './arg-example.ts';
 
 const schema = buildSchema(/* GraphQL */ `
@@ -96,7 +97,7 @@ const schema = buildSchema(/* GraphQL */ `
 `);
 
 const args = (fieldName: string): Map<string, GraphQLArgument> =>
-  new Map((schema.getQueryType() as GraphQLObjectType).getFields()[fieldName].args.map((arg) => [arg.name, arg]));
+  new Map(rootField(schema, fieldName).args.map((arg) => [arg.name, arg]));
 
 const inputType = (name: string) => schema.getType(name) as never;
 
@@ -108,14 +109,14 @@ describe('buildArgExample', () => {
     );
   });
 
-  test('an all-optional object still shows its first field', () => {
+  test('still shows the first field of an all-optional object', () => {
     // A required-only rule renders `{}` here, which teaches nothing — and this
     // is exactly the shape that caused the measured failures: an optional outer
     // object wrapping a required inner one.
     assert.equal(buildArgExample(args('filtered').get('where') as GraphQLArgument), '{"name":{"eq":"string"}}');
   });
 
-  test('an all-optional object whose first field is a scalar gets no example', () => {
+  test('gives no example for an all-optional object whose first field is a scalar', () => {
     // The fallback is for `orderBy` — an optional outer object wrapping a
     // required inner one. A flat bag of scalars has no nesting to reveal, so
     // showing one arbitrary optional key under a "required fields only" banner
@@ -125,19 +126,19 @@ describe('buildArgExample', () => {
     assert.equal(buildArgExample(args('updated').get('set') as GraphQLArgument), undefined);
   });
 
-  test('the fallback survives when the first field is a list of objects', () => {
+  test('keeps the fallback when the first field is a list of objects', () => {
     // Structural is the test, not "is an object" — a list wrapping an object
     // shows the same nesting one field deeper.
     assert.equal(buildArgExample(args('updated').get('listFirst') as GraphQLArgument), '{"tags":[{"eq":"string"}]}');
   });
 
-  test('narrowing the fallback leaves the filter it was built for alone', () => {
+  test('leaves alone the filter the narrowed fallback was built for', () => {
     // The `where` on the same field still renders: its first field is an
     // object, so there is nesting to show.
     assert.equal(buildArgExample(args('updated').get('where') as GraphQLArgument), '{"name":{"eq":"string"}}');
   });
 
-  test('a list renders one element, and an enum renders a member name', () => {
+  test('renders one element for a list and a member name for an enum', () => {
     // `"desc"` is what a model writes when it pattern-matches the field name.
     // The member's spelling is the whole point of showing one.
     assert.equal(
@@ -146,67 +147,102 @@ describe('buildArgExample', () => {
     );
   });
 
-  test("a field's own default is preferred over a placeholder", () => {
+  test("prefers a field's own default over a placeholder", () => {
     // Accurate, and the enum default arrives as its SDL name rather than
     // whatever internal value the schema happens to bind to it.
     assert.equal(buildArgExample(args('created').get('defaults') as GraphQLArgument), '{"limit":25,"dir":"DESC"}');
   });
 
-  test('an optional cycle drops the field rather than the example', () => {
+  test('drops the field rather than the example on an optional cycle', () => {
     // TaskFilters.OR/NOT refer back to TaskFilters. The `name` branch is still
     // worth printing.
     const example = buildArgExample(args('filtered').get('where') as GraphQLArgument);
     assert.equal(example, '{"name":{"eq":"string"}}');
   });
 
-  test('a required cycle abandons the whole example', () => {
+  test('abandons the whole example on a required cycle', () => {
     // `SelfNonNull.self` has no finite literal, so any example omits a required
     // field — valid-looking JSON the server rejects, which is the failure this
     // module exists to remove rather than relocate.
     assert.equal(buildArgExample(args('created').get('cyclic') as GraphQLArgument), undefined);
   });
 
-  test('depth bounds optional expansion only', () => {
+  test('reaches an optional field within the depth budget', () => {
     const where = args('filtered').get('where') as GraphQLArgument;
+
+    const example = buildArgExample(where, 2);
+
+    assert.equal(example, '{"name":{"eq":"string"}}');
+  });
+
+  test('drops an optional example the depth budget cannot see inside', () => {
     // `where` is optional all the way down, so one level of budget reaches
     // `name` but cannot look inside it — and `{"name":{}}` names a key while
     // showing nothing, so the example is dropped rather than half-built.
-    assert.equal(buildArgExample(where, 2), '{"name":{"eq":"string"}}');
-    assert.equal(buildArgExample(where, 1), undefined);
-    // Required fields are unaffected by the budget: this one is three deep.
-    assert.equal(
-      buildArgExample(args('created').get('input') as GraphQLArgument, 1),
-      '{"name":"string","done":true,"ratio":0,"id":"string","due":"<DateTime>","tags":["string"]}',
-    );
+    const where = args('filtered').get('where') as GraphQLArgument;
+
+    const example = buildArgExample(where, 1);
+
+    assert.equal(example, undefined);
   });
 
-  test('depth 0 turns the example off', () => {
+  test('expands required fields past the depth budget', () => {
+    // Required fields are unaffected by the budget: this one is three deep.
+    const input = args('created').get('input') as GraphQLArgument;
+
+    const example = buildArgExample(input, 1);
+
+    assert.equal(example, '{"name":"string","done":true,"ratio":0,"id":"string","due":"<DateTime>","tags":["string"]}');
+  });
+
+  test('turns the example off at depth 0', () => {
     assert.equal(buildArgExample(args('filtered').get('where') as GraphQLArgument, 0), undefined);
   });
 
-  test('a scalar or enum argument gets no example', () => {
-    // The argument line already carries `\`limit\`: \`Int\``; a bare `0` under it
-    // is noise.
-    assert.equal(buildArgExample(args('filtered').get('limit') as GraphQLArgument), undefined);
-    assert.equal(buildArgExample(args('filtered').get('when') as GraphQLArgument), undefined);
+  // The argument line already carries `\`limit\`: \`Int\``; a bare `0` under it
+  // is noise.
+  for (const name of ['limit', 'when']) {
+    test(`gives the scalar argument ${name} no example`, () => {
+      const arg = args('filtered').get(name) as GraphQLArgument;
+
+      const example = buildArgExample(arg);
+
+      assert.equal(example, undefined);
+    });
+  }
+
+  // The description prints that default as a GraphQL literal one line up, and
+  // two literals in two syntaxes read as one.
+  for (const { label, name } of [
+    { label: 'an object', name: 'where' },
+    { label: 'a list', name: 'tags' },
+  ]) {
+    test(`gives an argument with ${label} default no example: ${name}`, () => {
+      const arg = args('prefilled').get(name) as GraphQLArgument;
+
+      const example = buildArgExample(arg);
+
+      assert.equal(example, undefined);
+    });
+  }
+
+  test('drops an example that outgrows the budget rather than truncating it', () => {
+    const wide = args('created').get('wide') as GraphQLArgument;
+
+    const example = buildArgExample(wide);
+
+    assert.equal(example, undefined);
   });
 
-  test('an argument with an object or list default gets no example', () => {
-    // The description prints that default as a GraphQL literal one line up, and
-    // two literals in two syntaxes read as one.
-    const prefilled = args('prefilled');
-    assert.equal(buildArgExample(prefilled.get('where') as GraphQLArgument), undefined);
-    assert.equal(buildArgExample(prefilled.get('tags') as GraphQLArgument), undefined);
-  });
-
-  test('an example that outgrows the budget is dropped, not truncated', () => {
-    const created = args('created');
-    assert.equal(buildArgExample(created.get('wide') as GraphQLArgument), undefined);
+  test('renders the same shape when it is narrow enough', () => {
     // The same shape renders fine narrower, so it is the length that
-    // disqualified it and not a rendering failure.
-    const narrow = buildArgExample(created.get('narrow') as GraphQLArgument);
-    assert.equal(narrow, '{"a":{"eq":"string"}}');
-    assert.ok((narrow as string).length < TOOL_DEFAULTS.maxExampleChars);
+    // disqualified the wide one and not a rendering failure.
+    const narrow = args('created').get('narrow') as GraphQLArgument;
+
+    const example = buildArgExample(narrow);
+
+    assert.equal(example, '{"a":{"eq":"string"}}');
+    assert.ok((example as string).length < TOOL_DEFAULTS.maxExampleChars);
   });
 });
 
@@ -215,12 +251,12 @@ describe('exampleForType', () => {
     assert.equal(exampleForType(inputType('OrderByField')), '{"direction":"ASC","priority":0}');
   });
 
-  test('an object with nothing worth showing renders nothing', () => {
+  test('renders nothing for an object with nothing worth showing', () => {
     // `{}` is not an example; it is the absence of one.
     assert.equal(exampleForType(inputType('Empty'), 0), undefined);
   });
 
-  test('a non-input type has no example', () => {
+  test('gives no example for a non-input type', () => {
     assert.equal(exampleForType(inputType('Direction')), undefined);
   });
 });

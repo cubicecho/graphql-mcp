@@ -6,19 +6,18 @@
  */
 
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, before, describe, type TestContext, test } from 'node:test';
 import type { McpExtension } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { Client } from '@modelcontextprotocol/client';
-import { makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
+import { isErrorOf, listenOn, makeTodoSchema, overHttp, payloadOf, TODO_TOOL_NAMES } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from '../runtime/executor.ts';
 import { createMcpServer, createServerFactory } from '../runtime/server.ts';
 import { createHttpHandler, type McpHttpHandler, type McpHttpRequest } from './http.ts';
 
 /** Hosts an MCP HTTP handler on an ephemeral port; returns the base URL + closer. */
 async function host(handler: McpHttpHandler): Promise<{ url: URL; close: () => void }> {
-  const server = http.createServer((req, res) => {
+  const { origin, close } = await listenOn((req, res) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
@@ -28,37 +27,15 @@ async function host(handler: McpHttpHandler): Promise<{ url: URL; close: () => v
       void handler(req as McpHttpRequest, res);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, resolve));
-  const { port } = server.address() as { port: number };
-  return { url: new URL(`http://127.0.0.1:${port}/mcp`), close: () => server.close() };
+  return { url: new URL(`${origin}/mcp`), close };
 }
 
 /** The same host, with no body parser at all — `req.body` is never set. */
 async function hostRaw(handler: McpHttpHandler): Promise<{ url: URL; close: () => void }> {
-  const server = http.createServer((req, res) => {
+  const { origin, close } = await listenOn((req, res) => {
     void handler(req as McpHttpRequest, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, resolve));
-  const { port } = server.address() as { port: number };
-  return { url: new URL(`http://127.0.0.1:${port}/mcp`), close: () => server.close() };
-}
-
-/**
- * A fetch target that sends each of the client's requests to a real HTTP server.
- *
- * @param url - Where the handler is hosted.
- * @returns The target for `@cubicecho/mcp-host/testing`'s connectors.
- */
-function overHttp(url: URL): { fetch(request: Request): Promise<Response> } {
-  return {
-    fetch: async (request) =>
-      fetch(url, {
-        method: request.method,
-        headers: request.headers,
-        body: request.method === 'GET' ? undefined : await request.arrayBuffer(),
-        signal: request.signal,
-      }),
-  };
+  return { url: new URL(`${origin}/mcp`), close };
 }
 
 for (const [era, connectEra] of BOTH_ERAS) {
@@ -115,41 +92,50 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('lists the schema tools over HTTP', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
+
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
+
+        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
       });
 
       test('calls a mutation then reads it back over HTTP', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
+
         const created = await client.callTool({
           name: 'create_todo',
           arguments: { input: { userId: 'u9', description: 'via http' } },
         });
-        assert.equal((created as TextResult).isError, false);
+
+        assert.equal(isErrorOf(created), false);
 
         const readBack = await client.callTool({ name: 'todo', arguments: { id: 'todo-3' } });
-        const data = JSON.parse((readBack as TextResult).content[0].text).data;
+
+        const data = payloadOf(readBack).data;
         assert.equal(data.todo.description, 'via http');
         await client.close();
       });
 
       // Every argument of `todos` is optional, so a client has nothing to put in
       // `params.arguments` and the MCP schema lets it leave the key out entirely.
-      test('a call that omits its arguments is answered, not rejected', async (t) => {
+      test('answers a call that omits its arguments rather than rejecting it', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
+
         const result = await client.callTool({ name: 'todos' });
-        assert.equal((result as TextResult).isError, false);
-        assert.ok(JSON.parse((result as TextResult).content[0].text).data.todos.length > 0);
+
+        assert.equal(isErrorOf(result), false);
+        assert.ok(payloadOf(result).data.todos.length > 0);
         await client.close();
       });
 
-      test('contextFromRequest is handed the Node request itself, socket and all', async (t) => {
+      test('hands contextFromRequest the Node request itself, socket and all', async (t) => {
         const { url, seenContexts } = await hostRecording(t);
         const client = await connect(url);
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         // The SDK rebuilds a web Request without the socket; the handler carries the Node one through.
         assert.ok(
           seenContexts.some((ctx) => /127\.0\.0\.1/.test(String((ctx as { address?: string }).address))),
@@ -161,7 +147,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('derives per-request context from the HTTP request', async (t) => {
         const { url, seenContexts } = await hostRecording(t);
         const client = await connect(url);
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         // The executor saw a context built from contextFromRequest (auth header absent ⇒ null).
         assert.ok(seenContexts.some((ctx) => ctx !== undefined && (ctx as { auth: unknown }).auth === null));
         await client.close();
@@ -190,11 +178,13 @@ for (const [era, connectEra] of BOTH_ERAS) {
         ['todos', {}],
         ['graphql_execute', { query: '{ todos { id } }' }],
       ] as const) {
-        test(`${tool} answers with the JSON envelope`, async () => {
+        test(`answers ${tool} with the JSON envelope`, async () => {
           const client = await connect(server.url);
-          const result = (await client.callTool({ name: tool, arguments: args })) as TextResult;
-          assert.equal(result.isError, true);
-          assert.deepEqual(JSON.parse(result.content[0].text), { errors: [{ message: 'missing bearer token' }] });
+
+          const result = await client.callTool({ name: tool, arguments: args });
+
+          assert.equal(isErrorOf(result), true);
+          assert.deepEqual(payloadOf(result), { errors: [{ message: 'missing bearer token' }] });
           await client.close();
         });
       }
@@ -225,23 +215,28 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       after(() => hosted.close());
 
-      test('the prompt capability is advertised', async () => {
+      test('advertises the prompt capability', async () => {
         const client = await connect(hosted.url);
+
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
         await client.close();
       });
 
-      test('and the prompt round-trips', async () => {
+      test('round-trips the prompt', async () => {
         const client = await connect(hosted.url);
+
         const { messages } = await client.getPrompt({ name: 'triage' });
+
         assert.equal(messages.length, 1);
         await client.close();
       });
 
-      test('the generated tools are untouched', async () => {
+      test('leaves the generated tools untouched', async () => {
         const client = await connect(hosted.url);
+
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
+
+        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
       });
     });
@@ -261,17 +256,21 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       after(() => hosted.close());
 
-      test('tools/list works with req.body unset', async () => {
+      test('answers tools/list with req.body unset', async () => {
         const client = await connect(hosted.url);
+
         const { tools } = await client.listTools();
+
         assert.ok(tools.some((tool) => tool.name === 'todos'));
         await client.close();
       });
 
-      test('a tool call round-trips too', async () => {
+      test('round-trips a tool call too', async () => {
         const client = await connect(hosted.url);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        const payload = JSON.parse(result.content[0].text) as { data: { todos: unknown[] } };
+
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        const payload = payloadOf(result);
+
         assert.ok(payload.data.todos.length > 0);
         await client.close();
       });
@@ -315,25 +314,31 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return { url: hosted.url, resolved, seenByCalls };
       }
 
-      test('each caller is listed the tools chosen for it, whoever asked first', async (t) => {
+      test('lists each caller the tools chosen for it, whoever asked first', async (t) => {
         const { url } = await hostByRole(t);
         const reader = await connectAs(url, 'reader');
         const writer = await connectAs(url, 'writer');
-        assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
-        assert.deepEqual((await writer.listTools()).tools.map((t) => t.name).sort(), [
-          'create_todo',
-          'set_completed',
-          'todo',
-          'todos',
-        ]);
-        assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
+
+        const readerFirst = await reader.listTools();
+
+        assert.deepEqual(readerFirst.tools.map((t) => t.name).sort(), ['todo', 'todos']);
+
+        const writerAfter = await writer.listTools();
+
+        assert.deepEqual(writerAfter.tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
+
+        const readerAgain = await reader.listTools();
+
+        assert.deepEqual(readerAgain.tools.map((t) => t.name).sort(), ['todo', 'todos']);
         await reader.close();
         await writer.close();
       });
 
-      test('a tool left out for a caller is not there to call', async (t) => {
+      test('does not offer a tool left out for a caller to call', async (t) => {
         const { url } = await hostByRole(t);
+
         const reader = await connectAs(url, 'reader');
+
         await assert.rejects(
           reader.callTool({ name: 'create_todo', arguments: { input: { description: 'x' } } }),
           /not found/,
@@ -341,12 +346,24 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await reader.close();
       });
 
-      test('the context is resolved once per request and is the one the call runs with', async (t) => {
+      test('resolves the context once per request', async (t) => {
+        const { url, resolved } = await hostByRole(t);
+        const writer = await connectAs(url, 'writer');
+        resolved.length = 0;
+
+        await writer.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(resolved.length, 1);
+        await writer.close();
+      });
+
+      test('runs the call with the context it resolved for the request', async (t) => {
         const { url, resolved, seenByCalls } = await hostByRole(t);
         const writer = await connectAs(url, 'writer');
         resolved.length = 0;
+
         await writer.callTool({ name: 'todos', arguments: {} });
-        assert.equal(resolved.length, 1);
+
         assert.deepEqual(seenByCalls, resolved);
         assert.equal(seenByCalls[0], resolved[0]);
         await writer.close();
@@ -380,29 +397,48 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       after(() => hosted.close());
 
-      test('the host’s server answers, prompts and tools as it built them', async () => {
+      test('lists the tools the host’s server was built with', async () => {
         const reader = await connectAs(hosted.url, 'reader');
+
+        const { tools } = await reader.listTools();
+
         assert.deepEqual(
-          (await reader.listTools()).tools.map((t) => t.name),
+          tools.map((t) => t.name),
           ['todos'],
         );
-        const { messages } = await reader.getPrompt({ name: 'whoami' });
-        assert.deepEqual(messages[0].content, { type: 'text', text: 'You are reader.' });
-        const result = (await reader.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
         await reader.close();
       });
 
-      test('serverFor and extensions together are refused when the handler is made', () => {
+      test('answers a prompt the host’s server registered', async () => {
+        const reader = await connectAs(hosted.url, 'reader');
+
+        const { messages } = await reader.getPrompt({ name: 'whoami' });
+
+        assert.deepEqual(messages[0].content, { type: 'text', text: 'You are reader.' });
+        await reader.close();
+      });
+
+      test('runs a tool on the host’s server', async () => {
+        const reader = await connectAs(hosted.url, 'reader');
+
+        const result = await reader.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(isErrorOf(result), false);
+        await reader.close();
+      });
+
+      test('refuses serverFor and extensions together when the handler is made', () => {
         const { schema } = makeTodoSchema();
+
         assert.throws(
           () => createHttpHandler({ schema, extensions: [audit([])], serverFor: () => createMcpServer({ schema }) }),
           /extensions cannot be combined with serverFor/,
         );
       });
 
-      test('toolsFor and serverFor together are refused when the handler is made', () => {
+      test('refuses toolsFor and serverFor together when the handler is made', () => {
         const { schema } = makeTodoSchema();
+
         assert.throws(
           () => createHttpHandler({ schema, toolsFor: () => undefined, serverFor: () => createMcpServer({ schema }) }),
           /toolsFor and serverFor cannot be combined/,
@@ -431,34 +467,46 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
       }
 
-      test('a body under the cap is read and answered', async () => {
+      test('reads and answers a body under the cap', async () => {
         const client = await connect(hosted.url);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
+
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(isErrorOf(result), false);
         await client.close();
       });
 
-      test('a body over the cap is refused with 413 and a JSON-RPC error', async () => {
-        const response = await post(
-          JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } }),
-        );
+      /** A ping padded past the 1,024-byte cap. */
+      const overCap = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } });
+
+      test('refuses a body over the cap with 413', async () => {
+        const response = await post(overCap);
+
         assert.equal(response.status, 413);
+      });
+
+      test('answers a body over the cap with a JSON-RPC error', async () => {
+        const response = await post(overCap);
+
         const body = (await response.json()) as { jsonrpc: string; id: null; error: { code: number; message: string } };
         assert.equal(body.jsonrpc, '2.0');
         assert.equal(body.id, null);
         assert.match(body.error.message, /exceed 1024 bytes/);
       });
 
-      test('a body over the cap is refused without a Content-Length too', async () => {
+      test('refuses a body over the cap without a Content-Length too', async () => {
         const chunk = new TextEncoder().encode('x'.repeat(512));
         const stream = new ReadableStream<Uint8Array>({
+          // Four chunks of 512 bytes: the cap is crossed partway through the stream.
           start(controller) {
-            for (let index = 0; index < 4; index++) {
-              controller.enqueue(chunk);
-            }
+            controller.enqueue(chunk);
+            controller.enqueue(chunk);
+            controller.enqueue(chunk);
+            controller.enqueue(chunk);
             controller.close();
           },
         });
+
         // `duplex` is required by undici for a streamed body and missing from the DOM types.
         const response = await fetch(hosted.url, {
           method: 'POST',
@@ -466,11 +514,13 @@ for (const [era, connectEra] of BOTH_ERAS) {
           body: stream,
           duplex: 'half',
         } as RequestInit);
+
         assert.equal(response.status, 413);
       });
 
-      test('a body that is not JSON is a 400 parse error', async () => {
+      test('answers a body that is not JSON with a 400 parse error', async () => {
         const response = await post('{not json');
+
         assert.equal(response.status, 400);
         const body = (await response.json()) as { error: { code: number } };
         assert.equal(body.error.code, -32700);
@@ -498,19 +548,23 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return { url: hosted.url, calls };
       }
 
-      test('an extension is advertised under its id', async (t) => {
+      test('advertises an extension under its id', async (t) => {
         const { url } = await hostAudited(t);
         const client = await connect(url);
+
         const extensions = (client.getServerCapabilities() as { extensions?: Record<string, unknown> }).extensions;
+
         assert.deepEqual(extensions?.['com.example/audit'], { kept: 'forever' });
         await client.close();
       });
 
-      test('its tool middleware runs around a generated tool', async (t) => {
+      test('runs the extension’s tool middleware around a generated tool', async (t) => {
         const { url, calls } = await hostAudited(t);
         const client = await connect(url);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
+
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual(calls, ['todos']);
         await client.close();
       });
@@ -519,24 +573,44 @@ for (const [era, connectEra] of BOTH_ERAS) {
 }
 
 describe('createHttpHandler options', () => {
-  test('the removed sessions option is refused, not ignored', () => {
+  test('refuses the removed sessions option rather than ignoring it', () => {
     const { schema } = makeTodoSchema();
+
     assert.throws(
       () => createHttpHandler({ schema, ...({ sessions: true } as object) }),
       /sessions option was removed in 4\.0/,
     );
   });
 
-  test('the handler carries fetch, notify and close', async () => {
+  test('carries fetch', async (t) => {
+    const { schema } = makeTodoSchema();
+
+    const handler = createHttpHandler({ schema });
+    t.after(() => handler.close());
+
+    assert.equal(typeof handler.fetch, 'function');
+  });
+
+  test('carries notify', async (t) => {
+    const { schema } = makeTodoSchema();
+
+    const handler = createHttpHandler({ schema });
+    t.after(() => handler.close());
+
+    assert.ok(handler.notify);
+  });
+
+  test('closes cleanly', async () => {
     const { schema } = makeTodoSchema();
     const handler = createHttpHandler({ schema });
-    assert.equal(typeof handler.fetch, 'function');
-    assert.ok(handler.notify);
-    await handler.close();
+
+    const closing = handler.close();
+
+    await assert.doesNotReject(closing);
   });
 
   for (const [era, connectEra] of BOTH_ERAS) {
-    test(`reached through fetch, a hook that needs the Node request says which handler to use (${era})`, async () => {
+    test(`says which handler to use when a hook that needs the Node request is reached through fetch (${era})`, async () => {
       const { schema } = makeTodoSchema();
       const errors: Error[] = [];
       const handler = createHttpHandler({
