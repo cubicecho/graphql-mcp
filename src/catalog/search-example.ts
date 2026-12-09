@@ -72,6 +72,7 @@ export function exampleFor(schema: GraphQLSchema, group: SearchGroup): SearchExa
     );
     const args = passed.map((arg) => {
       const name = uniqueName(arg.name, names);
+      names.add(name);
       declared.push(`$${name}: ${arg.type}`);
       const value = isLast ? matchedValue(schema, group, arg) : undefined;
       if (value !== undefined) {
@@ -268,15 +269,14 @@ function matchedValue(schema: GraphQLSchema, group: SearchGroup, arg: GraphQLArg
  * Names a variable after its argument, numbered when another step already took the name.
  *
  * @param base - The argument's name.
- * @param taken - The names used so far; the result is added to it.
- * @returns A name not used before.
+ * @param taken - The names used so far.
+ * @returns A name not in `taken`.
  */
-function uniqueName(base: string, taken: Set<string>): string {
+function uniqueName(base: string, taken: ReadonlySet<string>): string {
   let name = base;
   for (let n = 2; taken.has(name); n += 1) {
     name = `${base}${n}`;
   }
-  taken.add(name);
   return name;
 }
 

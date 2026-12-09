@@ -233,13 +233,10 @@ function shrink(
   let best: string | undefined;
   while (low <= high) {
     const keep = Math.floor((low + high) / 2);
-    const counter = { dropped: 0 };
-    const capped = capArrays(data, keep, counter);
+    const { capped, dropped } = capArrays(data, keep);
     // A cap that drops nothing yields the oversized body we already rejected.
-    const droppedSome = counter.dropped > 0;
-    const candidate = droppedSome
-      ? envelope(capped, { droppedItems: counter.dropped, totalItems, advice })
-      : envelope(capped);
+    const droppedSome = dropped > 0;
+    const candidate = droppedSome ? envelope(capped, { droppedItems: dropped, totalItems, advice }) : envelope(capped);
     const fitsAfterDropping = candidate.length <= maxChars && droppedSome;
     if (fitsAfterDropping) {
       best = candidate;
@@ -251,23 +248,38 @@ function shrink(
   return best ?? envelope(undefined, { dataOmitted: true, totalItems, advice });
 }
 
+/** A JSON value with its arrays capped, and how many elements the cap dropped. */
+interface Capped {
+  /** The capped copy. */
+  capped: unknown;
+  /** How many array elements were dropped, anywhere under the value. */
+  dropped: number;
+}
+
 /**
  * `value` with every array under it cut to `keep` elements, counting what went.
  *
  * @param value - The JSON value to cap.
  * @param keep - The most elements any array may keep.
- * @param counter - Running total of dropped elements, which this call adds to.
- * @returns A capped copy. A value that is neither an array nor a plain object is returned as it is.
+ * @returns A capped copy and the number of elements dropped. A value that is neither an array nor a plain object is
+ *   returned as it is, with nothing dropped.
  */
-function capArrays(value: unknown, keep: number, counter: { dropped: number }): unknown {
+function capArrays(value: unknown, keep: number): Capped {
   if (Array.isArray(value)) {
-    counter.dropped += Math.max(0, value.length - keep);
-    return value.slice(0, keep).map((item) => capArrays(item, keep, counter));
+    const items = value.slice(0, keep).map((item) => capArrays(item, keep));
+    return {
+      capped: items.map((item) => item.capped),
+      dropped: items.reduce((total, item) => total + item.dropped, Math.max(0, value.length - keep)),
+    };
   }
   if (isPlainObject(value)) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, capArrays(item, keep, counter)]));
+    const entries = Object.entries(value).map(([key, item]) => [key, capArrays(item, keep)] as const);
+    return {
+      capped: Object.fromEntries(entries.map(([key, item]) => [key, item.capped])),
+      dropped: entries.reduce((total, [, item]) => total + item.dropped, 0),
+    };
   }
-  return value;
+  return { capped: value, dropped: 0 };
 }
 
 /**

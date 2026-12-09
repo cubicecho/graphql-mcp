@@ -77,6 +77,13 @@ export interface RunningServer {
   url?: URL;
 }
 
+/** Which tool sets each surface serves: one tool per root field, the schema-exploration tools, or both. */
+const TOOLS_BY_SURFACE = {
+  [Surface.Meta]: { generated: false, meta: true },
+  [Surface.Generated]: { generated: true, meta: false },
+  [Surface.Both]: { generated: true, meta: true },
+} satisfies Record<Surface, { generated: boolean; meta: boolean }>;
+
 /**
  * Builds the server options for a config and its schema.
  *
@@ -88,14 +95,14 @@ export function serverOptions(config: CliConfig, schema: GraphQLSchema): HttpHan
   const executor = createHttpExecutor(config.endpoint, {
     headers: (context) => ({ ...config.headers, ...forwardedAuth(context) }),
   });
-  const generated = config.surface !== Surface.Meta;
+  const served = TOOLS_BY_SURFACE[config.surface];
   return {
     schema,
     name: PACKAGE_NAME,
     executor,
-    includeQueries: generated,
-    includeMutations: generated && config.allowMutations,
-    metaTools: config.surface === Surface.Generated ? false : { allowMutations: config.allowMutations },
+    includeQueries: served.generated,
+    includeMutations: served.generated && config.allowMutations,
+    metaTools: served.meta ? { allowMutations: config.allowMutations } : false,
     structuredContent: config.structuredContent,
   };
 }
