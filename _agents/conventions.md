@@ -385,8 +385,9 @@ that touch a change before making it, and keep them true. What always holds is l
   tool description, so each implementation costs description bytes at every
   level it appears; past `TOOL_DEFAULTS.maxImplementations` the interface keeps
   its own fields and the description names it. The schema is optional to
-  `buildSelectionSet` and `buildOperation` (last argument) and to
-  `buildOutputSchema` (its `schema` option), so without one they select as before.
+  `buildSelectionSet` and `buildOutputSchema` (their `schema` option, one shape:
+  `BuildOutputSchemaOptions` extends `BuildSelectionSetOptions`) and to
+  `buildOperation` (last argument), so without one they select as before.
 - **One place formats results: `result.ts`.** Generated tools and the `execute`
   meta tool both hand their `GraphqlResult` to `toCallToolResult`, so success,
   failure, and size read the same everywhere. Three rules live there, all about

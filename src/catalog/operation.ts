@@ -53,7 +53,7 @@ export function buildOperation(
   const argPassings = field.args.map((arg) => `${arg.name}: $${arg.name}`);
   const varBlock = variableDefs.length ? `(${variableDefs.join(', ')})` : '';
   const argBlock = argPassings.length ? `(${argPassings.join(', ')})` : '';
-  const selection = buildSelectionSet(field.type, selectionDepth, schema);
+  const selection = buildSelectionSet(field.type, { maxDepth: selectionDepth, schema });
   const selectionBlock = selection ? ` ${selection}` : '';
   const query = `${kind} ${field.name}${varBlock} {\n  ${field.name}${argBlock}${selectionBlock}\n}`;
   return {

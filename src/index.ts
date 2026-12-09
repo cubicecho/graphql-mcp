@@ -95,6 +95,7 @@ export { detectPagination, PaginationStyle, paginationHint } from './output/pagi
 export type { ExecutorRequest } from './output/result.ts';
 export { clamp, runExecutor, text, toCallToolResult, toStructuredResult } from './output/result.ts';
 export { deepNullable, resultEnvelopeSchema } from './output/result-schema.ts';
+export type { BuildSelectionSetOptions } from './output/selection.ts';
 export { buildSelectionSet } from './output/selection.ts';
 export type { HttpExecutorOptions, LocalExecutorOptions } from './runtime/executor.ts';
 export { createHttpExecutor, createLocalExecutor } from './runtime/executor.ts';

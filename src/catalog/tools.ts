@@ -656,7 +656,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
       field,
       kind,
       selection,
-      gaps: selectionGaps(field.type, selectionDepth, schema),
+      gaps: selectionGaps(field.type, { maxDepth: selectionDepth, schema }),
       nullBranches,
       exampleDepth,
     }),

@@ -33,24 +33,21 @@ import {
   scalarSchema,
   toResolver,
 } from '../input/zod-schema.ts';
-import { implementationFields, implementationsOf, type ReturnedField, returnedFields } from './selection.ts';
+import {
+  type BuildSelectionSetOptions,
+  implementationFields,
+  implementationsOf,
+  type ReturnedField,
+  returnedFields,
+} from './selection.ts';
 
-/** How deep {@link buildOutputSchema} describes a return type, and what it needs to type scalars and interfaces. */
-export interface BuildOutputSchemaOptions {
-  /**
-   * How many object levels deep to describe. `1` is the leaf fields of the return type only; `2` also expands one
-   * level of nested objects. Pass the same value used for the selection set.
-   *
-   * @defaultValue `TOOL_DEFAULTS.selectionDepth`
-   */
-  maxDepth?: number;
+/**
+ * How deep {@link buildOutputSchema} describes a return type, and what it needs to type scalars and interfaces. The
+ * depth and the schema are {@link BuildSelectionSetOptions}: pass the values the selection set was built with.
+ */
+export interface BuildOutputSchemaOptions extends BuildSelectionSetOptions {
   /** The scalar mapping, so custom scalars are typed on the output side the same way they are on the input side. */
   scalars?: ScalarMapping;
-  /**
-   * The schema the type belongs to. Pass the one the selection set was built with, so an interface is described per
-   * implementation exactly when it was selected that way.
-   */
-  schema?: GraphQLSchema;
 }
 
 /**

@@ -1,7 +1,7 @@
 # Migrating to 5.0
 
 5.0 removes the names 4.7 deprecated, types the extra keys of `GraphqlError` as `unknown`, and gives
-`buildOutputSchema` an options object. Peers, tool generation, results and the options that shape them are
+`buildOutputSchema` and `buildSelectionSet` an options object. Peers, tool generation, results and the options that shape them are
 unchanged. Every break is a compile error under TypeScript, so `tsc` lists what to change.
 
 ## Removed
@@ -60,7 +60,19 @@ const isBadInput = error.extensions.code === ErrorCode.BadInput;
   buildOutputSchema(field.type, { maxDepth: 2, schema });
   ```
 
+- **`buildSelectionSet` takes the return type and one options object,** typed by the new `BuildSelectionSetOptions`.
+  Its keys are `maxDepth` and `schema`, the same as `buildOutputSchema`'s, whose options extend it; pass both the same
+  values. Every key is optional, and the defaults are as before.
+
+  ```ts
+  // 4.x
+  buildSelectionSet(field.type, 2, schema);
+
+  // 5.0
+  buildSelectionSet(field.type, { maxDepth: 2, schema });
+  ```
+
 ## Unchanged
 
-`buildSelectionSet`, `buildOperation`, `registerGraphqlTools`, the handlers, the CLI, the tool options and the
+`buildOperation`, `registerGraphqlTools`, the handlers, the CLI, the tool options and the
 result envelope keep their names and signatures. Upgrading from 3.x: read [MIGRATING-4.md](MIGRATING-4.md) first.

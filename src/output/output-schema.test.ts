@@ -329,7 +329,7 @@ describe('buildOutputSchema and buildSelectionSet', () => {
         test(`cover exactly the same fields of ${field} at depth ${depth}, ${label}`, () => {
           const type = rootField(schema, field).type;
 
-          const selection = parse(buildSelectionSet(type, depth, given)).definitions[0];
+          const selection = parse(buildSelectionSet(type, { maxDepth: depth, schema: given })).definitions[0];
           const described = new Set(describedPaths(buildOutputSchema(type, { maxDepth: depth, schema: given })));
 
           assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
