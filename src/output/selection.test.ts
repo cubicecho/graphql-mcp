@@ -23,7 +23,7 @@ describe('buildSelectionSet', () => {
 
     const type = fieldType(sdl, 'a');
 
-    assert.equal(buildSelectionSet(type, 2), '{ id b { x __typename } __typename }');
+    assert.equal(buildSelectionSet(type, { maxDepth: 2 }), '{ id b { x __typename } __typename }');
   });
 
   test('omits nested objects entirely at depth 1', () => {
@@ -31,7 +31,7 @@ describe('buildSelectionSet', () => {
 
     const type = fieldType(sdl, 'a');
 
-    assert.equal(buildSelectionSet(type, 1), '{ id __typename }');
+    assert.equal(buildSelectionSet(type, { maxDepth: 1 }), '{ id __typename }');
   });
 
   test('skips fields that require arguments', () => {
@@ -59,7 +59,7 @@ describe('buildSelectionSet', () => {
 
     // Under todos, `createdBy: User` would re-enter User; the cycle guard prunes
     // that whole field rather than recursing, so it never appears.
-    const result = buildSelectionSet(type, 5);
+    const result = buildSelectionSet(type, { maxDepth: 5 });
 
     assert.equal(result, '{ id todos { id __typename } __typename }');
     assert.ok(!result.includes('createdBy'));
@@ -99,13 +99,13 @@ describe('selectionGaps needArguments', () => {
     `;
 
     test('reaches nested types only as deep as the selection does', () => {
-      const gaps = selectionGaps(fieldType(sdl, 'a'), 2);
+      const gaps = selectionGaps(fieldType(sdl, 'a'), { maxDepth: 2 });
 
       assert.deepEqual(gaps.needArguments, ['B.rate(currency: String!)']);
     });
 
     test('lists nothing from a nested type the selection does not reach', () => {
-      const gaps = selectionGaps(fieldType(sdl, 'a'), 1);
+      const gaps = selectionGaps(fieldType(sdl, 'a'), { maxDepth: 1 });
 
       assert.deepEqual(gaps.needArguments, []);
     });
@@ -119,7 +119,9 @@ describe('selectionGaps needArguments', () => {
       type Query { actors: [Actor!]! }
     `;
 
-    assert.deepEqual(selectionGaps(fieldType(sdl, 'actors'), 3).needArguments, ['User.avatar(size: Int!)']);
+    assert.deepEqual(selectionGaps(fieldType(sdl, 'actors'), { maxDepth: 3 }).needArguments, [
+      'User.avatar(size: Int!)',
+    ]);
   });
 });
 
@@ -155,30 +157,36 @@ describe('interface expansion', () => {
 
   test('adds a fragment of the fields each implementation adds, given a schema', () => {
     assert.equal(
-      buildSelectionSet(node, 2, schema),
+      buildSelectionSet(node, { maxDepth: 2, schema }),
       '{ id __typename ... on User { name } ... on Post { title author { id name __typename } } }',
     );
   });
 
   test('adds no nested object to an implementation past the depth limit', () => {
-    assert.equal(buildSelectionSet(node, 1, schema), '{ id __typename ... on User { name } ... on Post { title } }');
+    assert.equal(
+      buildSelectionSet(node, { maxDepth: 1, schema }),
+      '{ id __typename ... on User { name } ... on Post { title } }',
+    );
   });
 
   test('names an implementation field that needs an argument once, under the implementation', () => {
-    assert.deepEqual(selectionGaps(node, 2, schema), { needArguments: ['User.avatar(size: Int!)'], unexpanded: [] });
+    assert.deepEqual(selectionGaps(node, { maxDepth: 2, schema }), {
+      needArguments: ['User.avatar(size: Int!)'],
+      unexpanded: [],
+    });
   });
 
   describe(`an interface with ${TOOL_DEFAULTS.maxImplementations} implementations, the cap`, () => {
     const atCap = nodeSchema(TOOL_DEFAULTS.maxImplementations);
 
     test('adds a fragment per implementation', () => {
-      const selection = buildSelectionSet(atCap.type, 2, atCap.schema);
+      const selection = buildSelectionSet(atCap.type, { maxDepth: 2, schema: atCap.schema });
 
       assert.match(selection, /\.\.\. on T0 \{ f0 \}/);
     });
 
     test('names no interface as unexpanded', () => {
-      const gaps = selectionGaps(atCap.type, 2, atCap.schema);
+      const gaps = selectionGaps(atCap.type, { maxDepth: 2, schema: atCap.schema });
 
       assert.deepEqual(gaps.unexpanded, []);
     });
@@ -188,13 +196,13 @@ describe('interface expansion', () => {
     const over = nodeSchema(TOOL_DEFAULTS.maxImplementations + 1);
 
     test('selects only the interface fields', () => {
-      const selection = buildSelectionSet(over.type, 2, over.schema);
+      const selection = buildSelectionSet(over.type, { maxDepth: 2, schema: over.schema });
 
       assert.equal(selection, '{ id __typename }');
     });
 
     test('names the wider interface instead', () => {
-      const gaps = selectionGaps(over.type, 2, over.schema);
+      const gaps = selectionGaps(over.type, { maxDepth: 2, schema: over.schema });
 
       assert.deepEqual(gaps.unexpanded, [`Node (${TOOL_DEFAULTS.maxImplementations + 1})`]);
     });

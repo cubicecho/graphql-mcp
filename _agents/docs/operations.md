@@ -67,7 +67,7 @@ export const handler = createHttpHandler({
 
 | Option | On operation tools |
 | --- | --- |
-| `nameCase`, `scalars`, `inputField`, `mutationHints`, `maxChars`, `context`, `executor`, `extend` | Applies |
+| `nameCase`, `scalars`, `inputField`, `mutationHints`, `maxChars`, `contextValue`, `contextFactory`, `executor`, `extend` | Applies |
 | `nullBranches` | As a string, `{ byType }` or `{ byParent }`. A per-field callback is ignored |
 | `exampleDepth` | As a number. A callback is ignored |
 | `include`, `exclude`, `filter`, `includeQueries`, `includeMutations` | Does not apply |

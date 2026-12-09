@@ -76,6 +76,20 @@ export interface CustomTool {
 export type ContextFactory = (extra: unknown) => unknown | Promise<unknown>;
 
 /**
+ * Where each call's GraphQL context comes from: a fixed value or a factory. Give at most one; both is refused when the
+ * server or tools are built, and neither leaves the context `undefined`.
+ */
+export interface ContextSource {
+  /** A fixed GraphQL context, the same for every call. A function here is the context itself and is never called. */
+  contextValue?: unknown;
+  /**
+   * Derives each call's GraphQL context from the SDK's per-request context, which carries `http.authInfo` under HTTP
+   * transport. Use it to derive auth context per call.
+   */
+  contextFactory?: ContextFactory;
+}
+
+/**
  * A hook run on each freshly minted server, after every generated, meta and custom tool is registered and before the
  * server is connected, for what this package does not generate, such as `registerPrompt` and `registerResource`.
  *
@@ -84,7 +98,7 @@ export type ContextFactory = (extra: unknown) => unknown | Promise<unknown>;
 export type ServerDecorator = (server: McpServer) => void;
 
 /** Options for {@link createMcpServer} / {@link createServerFactory}. */
-export interface CreateMcpServerOptions extends BuildToolsOptions {
+export interface CreateMcpServerOptions extends BuildToolsOptions, ContextSource {
   /** The GraphQL schema to expose. */
   schema: GraphQLSchema;
   /**
@@ -105,11 +119,6 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    * @defaultValue {@link createLocalExecutor} against `schema`
    */
   executor?: GraphqlExecutor;
-  /**
-   * Per-call GraphQL context. A static value, or a factory of the SDK's per-request context (which carries
-   * `http.authInfo` under HTTP transport); use the factory to derive auth context per call.
-   */
-  context?: unknown | ContextFactory;
   /** Custom tools to add or override generated (and meta) ones by name. */
   tools?: CustomTool[];
   /**
@@ -214,19 +223,20 @@ export interface ToolSelection {
 }
 
 /**
- * A factory minting fresh `McpServer`s. The first argument overrides the call context, and the second narrows the
- * tools the server offers.
+ * A factory minting fresh `McpServer`s. The scope's `contextValue` or `contextFactory` overrides the options' context,
+ * and its `selection` narrows the tools the server offers.
  */
-export type ServerFactory = (contextOverride?: unknown | ContextFactory, selection?: ToolSelection) => McpServer;
+export type ServerFactory = (scope?: ServerRequestScope) => McpServer;
 
 /**
  * Builds the tool descriptors once and returns a factory that mints a fresh `McpServer` (with those tools registered)
- * on each call. The factory accepts an optional context override and an optional {@link ToolSelection}, so a caller
- * can supply request-derived context and a caller-dependent tool set without rebuilding the descriptors.
+ * on each call. The factory accepts an optional {@link ServerRequestScope}, so a caller can supply request-derived
+ * context and a caller-dependent tool set without rebuilding the descriptors.
  *
  * @param options - Schema, executor, context, and tool options.
- * @returns A {@link ServerFactory}.
+ * @returns A {@link ServerFactory}, which throws when its scope gives both `contextValue` and `contextFactory`.
  * @throws When `extensions` is given: a plain server has no way to install them. Use {@link createMcpServerFactory}.
+ *   Also when both `contextValue` and `contextFactory` are given.
  */
 export function createServerFactory(options: CreateMcpServerOptions): ServerFactory {
   const hasExtensions = (options.extensions?.length ?? 0) > 0;
@@ -237,17 +247,18 @@ export function createServerFactory(options: CreateMcpServerOptions): ServerFact
     );
   }
   const prepared = prepareServer(options);
-  return (contextOverride, selection) => {
+  return (scope) => {
     const server = new McpServer(prepared.info);
-    populate(server, prepared, contextOverride ?? options.context, selection);
+    populate(server, prepared, scope);
     return server;
   };
 }
 
-/** What one server's tools are chosen and run with, for one request or connection. */
-export interface ServerRequestScope {
-  /** Overrides the `context` option for every call this server answers. */
-  context?: unknown | ContextFactory;
+/**
+ * What one server's tools are chosen and run with, for one request or connection. A `contextValue` or
+ * `contextFactory` here overrides the options' own for every call this server answers.
+ */
+export interface ServerRequestScope extends ContextSource {
   /** Narrows the tools the server offers. */
   selection?: ToolSelection;
 }
@@ -275,6 +286,7 @@ export type ScopeForRequest = (
  * @param [scopeFor] - Chooses each server's context and tools; omitted, every server gets the options' context and
  *   every tool.
  * @returns A factory for `serveStdio` or `createMcpHttpHandler`.
+ * @throws When both `contextValue` and `contextFactory` are given; a scope giving both fails that request's server.
  */
 export function createMcpServerFactory(options: CreateMcpServerOptions, scopeFor?: ScopeForRequest): McpServerFactory {
   const prepared = prepareServer(options);
@@ -282,8 +294,7 @@ export function createMcpServerFactory(options: CreateMcpServerOptions, scopeFor
     ...prepared.info,
     extensions: options.extensions,
     register: async (server, request) => {
-      const scope = await scopeFor?.(request);
-      populate(server, prepared, scope?.context ?? options.context, scope?.selection);
+      populate(server, prepared, await scopeFor?.(request));
     },
   });
 }
@@ -298,9 +309,11 @@ interface PreparedServer {
   maxChars: number;
   structuredContent: boolean;
   metaOptions: MetaToolsOptions | null;
-  /** Built once here rather than per server, because building it costs ten times a search. */
+  /** Built once and shared by every server; building it costs ten times a search. */
   searchIndex: SearchIndex | undefined;
   decorateServer: ServerDecorator | undefined;
+  /** Resolves each call's context from the options, unless a server's scope gives its own. */
+  resolveContext: ResolveContext;
 }
 
 /**
@@ -310,6 +323,7 @@ interface PreparedServer {
  * @returns The prepared state.
  */
 function prepareServer(options: CreateMcpServerOptions): PreparedServer {
+  const resolveContext = contextResolverOf(options) ?? NO_CONTEXT;
   const schema = options.extend ? extendSchemaForMcp(options.schema, options.extend) : options.schema;
   // Meta tools default to the surface the generated tools expose, so `execute` cannot reach past it.
   const metaOptions: MetaToolsOptions | null = options.metaTools
@@ -334,6 +348,7 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
     searchIndex:
       metaOptions && (metaOptions.tools ?? ['search']).includes('search') ? buildSearchIndex(schema) : undefined,
     decorateServer: options.decorateServer,
+    resolveContext,
   };
 }
 
@@ -342,22 +357,18 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
  *
  * @param server - The server, not yet connected.
  * @param prepared - What {@link prepareServer} built.
- * @param context - The GraphQL context for this server's calls.
- * @param selection - The tools this server offers.
+ * @param [scope] - This server's context, overriding the options' own, and the tools it offers.
+ * @throws When the scope gives both `contextValue` and `contextFactory`.
  */
-function populate(
-  server: McpServer,
-  prepared: PreparedServer,
-  context: unknown | ContextFactory,
-  selection: ToolSelection | undefined,
-): void {
+function populate(server: McpServer, prepared: PreparedServer, scope?: ServerRequestScope): void {
   const { schema, descriptors, executor, customTools, maxChars, structuredContent, metaOptions, searchIndex } =
     prepared;
-  const offers = offeredBy(selection);
+  const resolveContext = (scope && contextResolverOf(scope)) ?? prepared.resolveContext;
+  const offers = offeredBy(scope?.selection);
   // Built per server: `execute` closes over this server's GraphQL context.
   const metaTools = metaOptions
     ? buildMetaTools(
-        { schema, executor, searchIndex, resolveContext: (extra) => resolveContext(context, extra) },
+        { schema, executor, searchIndex, resolveContext: async (extra) => resolveContext(extra) },
         metaOptions,
       )
     : [];
@@ -367,14 +378,15 @@ function populate(
     byName.set(tool.name, tool);
   }
   for (const descriptor of descriptors) {
-    if (byName.has(descriptor.name) || !offers(descriptor.name)) {
+    const isReplacedOrNotOffered = byName.has(descriptor.name) || !offers(descriptor.name);
+    if (isReplacedOrNotOffered) {
       continue;
     }
     registerGeneratedTool(server, {
       descriptor,
       input: strictInput(descriptor.inputSchema),
       executor,
-      context,
+      resolveContext,
       maxChars,
       structuredContent,
     });
@@ -429,8 +441,8 @@ function withOperations(
   const curated = buildOperationTools(schema, options.operations, {
     nameCase: options.nameCase,
     scalars: options.scalars,
-    // A `{ byType }` or `{ byParent }` object is keyed on input types, so it carries over on purpose.
-    // Only the per-field callback is dropped, because an operation has no root field to hand it.
+    // A `{ byType }` or `{ byParent }` object is keyed on input types, so it carries over. A per-field callback is
+    // dropped: an operation has no root field to hand it.
     nullBranches: typeof options.nullBranches === 'function' ? undefined : options.nullBranches,
     // Carries over whole: it is already a pure function of the input type, so
     // it has nothing to say about the root field an operation lacks.
@@ -463,10 +475,10 @@ function pickMeta<K extends keyof MetaToolsOptions>(
 /**
  * Runs the `decorateServer` hook, reporting the two ways it can be wrong.
  *
- * A hook is run once per minted server, so under the HTTP handler a throwing one fails every request, not one — the
- * wrapped message says so, because the stack alone reads like a transient fault.
+ * A hook is run once per minted server, so under the HTTP handler a throwing one fails every request, not one, and
+ * the wrapped message says so.
  *
- * The thenable check is not paranoia: `(server) => void` structurally accepts an `async` function, and a server is
+ * `(server) => void` structurally accepts an `async` function, and a server is
  * returned (and connected) without waiting for it, so an awaited registration would land after the client had listed
  * what the server offers.
  *
@@ -500,13 +512,11 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
 }
 
 /** What {@link registerGraphqlTools} registers and what the tools run against. */
-export interface RegisterGraphqlToolsOptions {
+export interface RegisterGraphqlToolsOptions extends ContextSource {
   /** The tools to register, from `buildTools` or `buildOperationTools`. */
   descriptors: ReadonlyArray<ToolDescriptor>;
   /** Where the tools' operations run. */
   executor: GraphqlExecutor;
-  /** The GraphQL context for each call: a value, or a factory given the SDK's per-request context. */
-  context?: unknown | ContextFactory;
   /**
    * Characters a result may hold before it is truncated.
    *
@@ -528,23 +538,22 @@ export interface RegisterGraphqlToolsOptions {
  *
  * @param server - The MCP server to register tools on.
  * @param options - The descriptors, the executor they run against, and the optional context and result budget.
+ * @throws When both `contextValue` and `contextFactory` are given.
  */
-export function registerGraphqlTools(
-  server: McpServer,
-  {
+export function registerGraphqlTools(server: McpServer, options: RegisterGraphqlToolsOptions): void {
+  const {
     descriptors,
     executor,
-    context,
     maxChars = RESULT_DEFAULTS.maxChars,
     structuredContent = RESULT_DEFAULTS.structuredContent,
-  }: RegisterGraphqlToolsOptions,
-): void {
+  } = options;
+  const resolveContext = contextResolverOf(options) ?? NO_CONTEXT;
   for (const descriptor of descriptors) {
     registerGeneratedTool(server, {
       descriptor,
       input: strictInput(descriptor.inputSchema),
       executor,
-      context,
+      resolveContext,
       maxChars,
       structuredContent,
     });
@@ -557,7 +566,7 @@ interface GeneratedTool {
   /** The descriptor's input shape, made strict. */
   input: AnyZodType;
   executor: GraphqlExecutor;
-  context: unknown | ContextFactory;
+  resolveContext: ResolveContext;
   maxChars: number;
   /** Whether the tool registers its envelope as an output schema and answers with `structuredContent`. */
   structuredContent: boolean;
@@ -572,7 +581,7 @@ interface GeneratedTool {
  */
 function registerGeneratedTool(
   server: McpServer,
-  { descriptor, input, executor, context, maxChars, structuredContent }: GeneratedTool,
+  { descriptor, input, executor, resolveContext, maxChars, structuredContent }: GeneratedTool,
 ): void {
   const answer = structuredContent ? toStructuredResult : toCallToolResult;
   server.registerTool(
@@ -601,9 +610,9 @@ function registerGeneratedTool(
           operationName: descriptor.operationName,
           signal: extra.mcpReq.signal,
         },
-        () => resolveContext(context, extra),
+        () => resolveContext(extra),
       );
-      return answer(result, maxChars, descriptor.pageHint);
+      return answer(result, { maxChars, hint: descriptor.pageHint });
     },
   );
 }
@@ -639,9 +648,9 @@ async function toVariables(
     }
     const declared = new Set(descriptor.argNames);
     const undeclared = Object.keys(source).filter((key) => !declared.has(key));
-    if (undeclared.length) {
+    const hasUndeclaredKeys = undeclared.length > 0;
+    if (hasUndeclaredKeys) {
       // graphql-js silently drops an undeclared variable, so the call would succeed with the mapped intent discarded.
-      // The message blames the server so that an agent stops instead of retrying its own input.
       const message =
         `Tool '${descriptor.name}' is misconfigured: its argument mapper returned ` +
         `${undeclared.map((key) => `'${key}'`).join(', ')}, which the operation does ` +
@@ -667,7 +676,7 @@ async function toVariables(
  * @returns The error result.
  */
 function failureOf(message: string, code: ErrorCode, maxChars: number): CallToolResult {
-  return toCallToolResult({ errors: [{ message, extensions: { code } }] }, maxChars);
+  return toCallToolResult({ errors: [{ message, extensions: { code } }] }, { maxChars });
 }
 
 /**
@@ -758,7 +767,8 @@ function dataSchemaOf(tool: ToolDescriptor | CustomTool): AnyZodType {
  * @param structuredContent - Whether a tool that declares an output schema registers its envelope.
  */
 function registerCustomTool(server: McpServer, tool: CustomTool, maxChars: number, structuredContent: boolean): void {
-  const outputSchema = structuredContent && tool.outputSchema ? envelopeOf(tool) : undefined;
+  const registersEnvelope = structuredContent && tool.outputSchema !== undefined;
+  const outputSchema = registersEnvelope ? envelopeOf(tool) : undefined;
   const config = {
     title: tool.title,
     description: tool.description,
@@ -780,14 +790,36 @@ function registerCustomTool(server: McpServer, tool: CustomTool, maxChars: numbe
   );
 }
 
+/** Resolves one call's GraphQL context from the SDK's per-request context. */
+type ResolveContext = (extra: unknown) => unknown;
+
+/** The resolver when no context is given: every call's context is `undefined`. */
+const NO_CONTEXT: ResolveContext = () => undefined;
+
 /**
- * Resolves the GraphQL context for one call.
+ * The resolver a context source describes, checked once when the server or tools are built.
  *
- * @param context - A static context value, or a factory that derives one.
- * @param extra - The SDK's per-request context of the call, passed to the factory.
- * @returns What the factory returns, or the static value as given.
+ * @param source - The options or scope that may give `contextValue` or `contextFactory`.
+ * @returns The factory, a resolver returning the fixed value, or `undefined` when the source gives neither.
+ * @throws When the source gives both, or the `context` key 5.0 replaced, which would otherwise be silently ignored.
  */
-async function resolveContext(context: unknown | ContextFactory, extra: unknown): Promise<unknown> {
-  // Cast: `typeof` narrows `unknown` to `Function`, not to the factory's signature.
-  return typeof context === 'function' ? await (context as ContextFactory)(extra) : context;
+function contextResolverOf(source: ContextSource): ResolveContext | undefined {
+  if ('context' in source) {
+    throw packageError(
+      'The context option was replaced in 5.0: pass a fixed value as contextValue, or a function that derives the ' +
+        'context per call as contextFactory.',
+    );
+  }
+  const { contextValue, contextFactory } = source;
+  const givesBoth = contextValue !== undefined && contextFactory !== undefined;
+  if (givesBoth) {
+    throw packageError(
+      'contextValue and contextFactory cannot be combined: give a fixed context as contextValue, or a function ' +
+        'that derives it per call as contextFactory.',
+    );
+  }
+  if (contextFactory !== undefined) {
+    return contextFactory;
+  }
+  return contextValue === undefined ? undefined : () => contextValue;
 }

@@ -84,14 +84,16 @@ export function requestServers<R>(
   requestOf: (context: McpRequestContext) => R,
 ): McpServerFactory {
   const { contextFromRequest, toolsFor, serverFor } = hooks;
-  if (toolsFor && serverFor) {
+  const combinesToolsForAndServerFor = toolsFor !== undefined && serverFor !== undefined;
+  if (combinesToolsForAndServerFor) {
     throw packageError(
       'toolsFor and serverFor cannot be combined: a server from serverFor is built by your code, so narrow its tools ' +
         'there, for example by passing a selection to your own createServerFactory factory.',
     );
   }
   if (serverFor) {
-    if ((serverOptions.extensions?.length ?? 0) > 0) {
+    const hasExtensions = (serverOptions.extensions?.length ?? 0) > 0;
+    if (hasExtensions) {
       throw packageError(
         'extensions cannot be combined with serverFor: the server is built by your code, so build it with ' +
           "@cubicecho/mcp-host's createMcpServer and install them there.",
@@ -107,7 +109,7 @@ export function requestServers<R>(
       const request = requestOf(context);
       const resolved = await contextOf(contextFromRequest, request);
       return {
-        context: contextFromRequest ? () => resolved : undefined,
+        ...(contextFromRequest ? { contextValue: resolved } : {}),
         selection: await toolsFor(request, resolved),
       };
     });
@@ -115,10 +117,10 @@ export function requestServers<R>(
   if (contextFromRequest === undefined) {
     return createMcpServerFactory(serverOptions);
   }
-  // No hook needs the caller up front, so the context stays lazy, derived per call as it always was.
+  // No hook needs the caller up front, so the context stays lazy, derived per call.
   return createMcpServerFactory(serverOptions, (context) => {
     const request = requestOf(context);
-    return { context: () => contextFromRequest(request) };
+    return { contextFactory: () => contextFromRequest(request) };
   });
 }
 

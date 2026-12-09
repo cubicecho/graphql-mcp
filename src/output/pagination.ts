@@ -3,9 +3,8 @@
  * same call again would return the same oversized page.
  *
  * Detection is by argument name, matched case-insensitively against the common conventions, such as Relay
- * `first`/`after`, offset `limit`/`offset`, Prisma `take`/`skip` and page-number `page`/`pageSize`. There is
- * deliberately no check that the field returns a list, because the hint only accompanies a truncation note and such a
- * check would miss Relay connections, which are objects.
+ * `first`/`after`, offset `limit`/`offset`, Prisma `take`/`skip` and page-number `page`/`pageSize`. Whether the field
+ * returns a list is not checked: a Relay connection is an object.
  */
 
 import type { GraphQLArgument } from 'graphql';
@@ -27,8 +26,7 @@ export interface Pagination {
 /**
  * Each recognised pairing, in priority order. A convention with *both* halves
  * present always beats one with only a half, so a schema mixing conventions
- * (`first`/`after` alongside a stray `limit`) resolves to one coherent pair
- * rather than to whichever single argument happened to be listed first.
+ * (`first`/`after` alongside a stray `limit`) resolves to one coherent pair.
  */
 const CONVENTIONS: ReadonlyArray<{ limit?: string; next?: string; style: PaginationStyle }> = [
   { limit: 'first', next: 'after', style: PaginationStyle.Cursor },

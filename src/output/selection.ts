@@ -27,22 +27,36 @@ import { isRequiredArgument } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 
+/** How deep {@link buildSelectionSet} selects, and the schema it needs to expand interfaces. */
+export interface BuildSelectionSetOptions {
+  /**
+   * How many object levels deep to select. `1` is the leaf fields of the return type only; `2` also expands one
+   * level of nested objects. Give the selection set and the output schema the same value, so the schema describes
+   * what is selected.
+   *
+   * @defaultValue `TOOL_DEFAULTS.selectionDepth`
+   */
+  maxDepth?: number;
+  /**
+   * The schema the type belongs to. With it, an interface also selects each implementation's own fields, up to
+   * `TOOL_DEFAULTS.maxImplementations`; without it, only the interface's fields. Give the selection set and the
+   * output schema the same one.
+   */
+  schema?: GraphQLSchema;
+}
+
 /**
  * Builds a selection set string (e.g. `{ id name author { id __typename } }`)
- * for a field's return `type`. Returns `''` when the type is a scalar/enum leaf
+ * for a field's return type. Returns `''` when the type is a scalar/enum leaf
  * (such a field takes no selection set).
  *
  * @param type - The field's return type (wrappers are unwrapped automatically).
- * @param maxDepth - How many object levels deep to select. `1` = leaf fields of
- *   the return type only; `2` (default) also expands one level of nested objects.
- * @param [schema] - The schema `type` belongs to. With it, an interface also selects each implementation's own
- *   fields, up to `TOOL_DEFAULTS.maxImplementations`; without it, only the interface's fields.
+ * @param [options] - The depth and the schema.
  * @returns The selection set string, or `''` for a leaf return type.
  */
 export function buildSelectionSet(
   type: GraphQLOutputType,
-  maxDepth = TOOL_DEFAULTS.selectionDepth,
-  schema?: GraphQLSchema,
+  { maxDepth = TOOL_DEFAULTS.selectionDepth, schema }: BuildSelectionSetOptions = {},
 ): string {
   return selectionFor(getNamedType(type), maxDepth, new Set(), schema);
 }
@@ -62,7 +76,8 @@ function selectionFor(
   path: ReadonlySet<string>,
   schema: GraphQLSchema | undefined,
 ): string {
-  if (isScalarType(named) || isEnumType(named)) {
+  const isLeaf = isScalarType(named) || isEnumType(named);
+  if (isLeaf) {
     return '';
   }
   if (isUnionType(named)) {
@@ -76,7 +91,8 @@ function selectionFor(
     const parts = [joinFields(returnedFields(named, depth, path), schema)];
     for (const implementation of implementationsOf(named, schema)) {
       const own = implementationFields(implementation, named, depth, path);
-      if (own.length > 0) {
+      const hasOwnFields = own.length > 0;
+      if (hasOwnFields) {
         parts.push(`... on ${implementation.name} { ${joinFields(own, schema, false)} }`);
       }
     }
@@ -101,7 +117,8 @@ export function implementationsOf(
   schema: GraphQLSchema | undefined,
 ): ReadonlyArray<GraphQLObjectType> {
   const implementations = schema?.getPossibleTypes(type) ?? [];
-  return implementations.length > TOOL_DEFAULTS.maxImplementations ? [] : implementations;
+  const hasTooManyToExpand = implementations.length > TOOL_DEFAULTS.maxImplementations;
+  return hasTooManyToExpand ? [] : implementations;
 }
 
 /**
@@ -162,17 +179,20 @@ export function returnedFields(
   const nextPath = new Set(path).add(type.name);
   for (const [name, field] of Object.entries(type.getFields())) {
     // Can't auto-select a field that requires arguments we don't have.
-    if (requiredArguments(field).length > 0) {
+    const needsArguments = requiredArguments(field).length > 0;
+    if (needsArguments) {
       continue;
     }
     const named = getNamedType(field.type);
     const shared = { name, type: field.type, description: field.description, named };
-    if (isScalarType(named) || isEnumType(named)) {
+    const isLeaf = isScalarType(named) || isEnumType(named);
+    if (isLeaf) {
       returned.push({ ...shared, isLeaf: true, depth, path });
       continue;
     }
     // A composite field: only descend if we have depth left and aren't cycling.
-    if (depth <= 1 || path.has(named.name)) {
+    const shouldStopDescending = depth <= 1 || path.has(named.name);
+    if (shouldStopDescending) {
       continue;
     }
     returned.push({ ...shared, isLeaf: false, depth: depth - 1, path: nextPath });
@@ -230,21 +250,20 @@ export interface SelectionGaps {
  * listed only where the selection reached it, and once however often its type recurs.
  *
  * @param type - The field's return type (wrappers are unwrapped automatically).
- * @param maxDepth - The depth the selection was built at.
- * @param [schema] - The schema the selection was built with.
+ * @param [options] - The depth and the schema the selection was built with.
  * @returns The gaps in walk order; both lists are empty when nothing was left out.
  */
 export function selectionGaps(
   type: GraphQLOutputType,
-  maxDepth = TOOL_DEFAULTS.selectionDepth,
-  schema?: GraphQLSchema,
+  { maxDepth = TOOL_DEFAULTS.selectionDepth, schema }: BuildSelectionSetOptions = {},
 ): SelectionGaps {
   const needArguments = new Set<string>();
   const unexpanded = new Set<string>();
   const note = (owner: GraphQLObjectType | GraphQLInterfaceType, skip: (name: string) => boolean): void => {
     for (const field of Object.values(owner.getFields())) {
       const required = requiredArguments(field);
-      if (required.length > 0 && !skip(field.name)) {
+      const isLeftOutForArguments = required.length > 0 && !skip(field.name);
+      if (isLeftOutForArguments) {
         const args = required.map((arg) => `${arg.name}: ${arg.type.toString()}`).join(', ');
         needArguments.add(`${owner.name}.${field.name}(${args})`);
       }
@@ -266,7 +285,8 @@ export function selectionGaps(
       return;
     }
     const all = schema?.getPossibleTypes(named) ?? [];
-    if (all.length > TOOL_DEFAULTS.maxImplementations) {
+    const hasTooManyToExpand = all.length > TOOL_DEFAULTS.maxImplementations;
+    if (hasTooManyToExpand) {
       unexpanded.add(`${named.name} (${all.length})`);
     }
     const declared = named.getFields();
@@ -290,7 +310,8 @@ function declaringTypes(named: GraphQLNamedType): ReadonlyArray<GraphQLObjectTyp
   if (isUnionType(named)) {
     return named.getTypes();
   }
-  if (isObjectType(named) || isInterfaceType(named)) {
+  const declaresFields = isObjectType(named) || isInterfaceType(named);
+  if (declaresFields) {
     return [named];
   }
   return [];

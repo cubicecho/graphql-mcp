@@ -21,10 +21,6 @@ export type AnyGraphQLField = GraphQLField<any, any>;
 export const OperationKind = {
   Query: 'query',
   Mutation: 'mutation',
-  /** @deprecated Use `OperationKind.Query`; removed in the next major. */
-  query: 'query',
-  /** @deprecated Use `OperationKind.Mutation`; removed in the next major. */
-  mutation: 'mutation',
 } as const;
 export type OperationKind = (typeof OperationKind)[keyof typeof OperationKind];
 
@@ -34,8 +30,8 @@ export interface GraphqlError {
   message: string;
   /** The response path of the field that failed, when one did. */
   path?: ReadonlyArray<string | number>;
-  // biome-ignore lint/suspicious/noExplicitAny: GraphQL errors carry arbitrary extensions
-  [key: string]: any;
+  /** Anything else the error carries, such as `extensions` or `locations`; narrow before reading. */
+  [key: string]: unknown;
 }
 
 /** A GraphQL execution result, mirroring the spec's `{ data, errors }` envelope. */
@@ -62,7 +58,8 @@ export interface GraphqlRequest {
   /**
    * Per-call context, opaque to the tool layer. Forwarded as the GraphQL
    * `contextValue` (local executor) or used to derive request headers (HTTP
-   * executor). Typically derived from the MCP request via the `context` option.
+   * executor). Typically derived from the MCP request via the `contextFactory` or
+   * `contextFromRequest` option.
    */
   context?: unknown;
   /** Aborts the call, for instance when the agent cancels the tool call. An executor that can stop should. */
@@ -113,9 +110,5 @@ export interface ToolAnnotations {
 export const NullBranches = {
   Always: 'always',
   Never: 'never',
-  /** @deprecated Use `NullBranches.Always`; removed in the next major. */
-  always: 'always',
-  /** @deprecated Use `NullBranches.Never`; removed in the next major. */
-  never: 'never',
 } as const;
 export type NullBranches = (typeof NullBranches)[keyof typeof NullBranches];

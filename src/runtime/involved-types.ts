@@ -43,7 +43,11 @@ export function involvedTypes(
   const byNode = typesAtErrorNodes(schema, document, errors);
   const found = new Map<string, GraphQLNamedType>();
   const add = (type: GraphQLNamedType | undefined | null) => {
-    if (type && !found.has(type.name) && isApiType(type)) {
+    if (!type) {
+      return;
+    }
+    const isNewApiType = !found.has(type.name) && isApiType(type);
+    if (isNewApiType) {
       found.set(type.name, type);
     }
   };

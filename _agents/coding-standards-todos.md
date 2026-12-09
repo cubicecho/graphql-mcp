@@ -45,7 +45,7 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | T2 | Test [reuse] | Moves test helpers that exist in two or three test files (`connect`, `fieldType`, `unwrap`, result-body readers) into the shared fixtures file. | One place to change when the SDK client API moves | — | done |
 | T3 | Test [reliability] | Replaces the wall-clock comparison in the listing-cache test with a count of renders; it fails about one run in three on zod 3. | The peer-version CI leg stops failing at random | — | done |
 | A1 | API change | `registerGraphqlTools` takes an options object instead of five positional arguments; breaks every caller. | Same reason as R6 | decision | done |
-| A2 | API change | `GraphqlError`'s extra keys become `unknown` instead of `any`; consumers reading extra keys need a narrowing. | P18 | decision | open |
+| A2 | API change | `GraphqlError`'s extra keys become `unknown` instead of `any`; consumers reading extra keys need a narrowing. | P18 | decision | done in 5.0: the result formatter narrows `extensions` with `isRecord` and drops one that is not an object |
 | B2 | Bug · low value | Three `messageOf` copies differ: only one turns an empty message or a thrown plain object into readable text. Is that intended? | Consistent error text | — | done |
 | B3 | Bug · low value | `createHttpExecutor` trusts the response body's shape; a JSON body that is not an object gives a confusing error (unverified). | Clearer failure message | — | done |
 | B4 | Bug · low value | The stateless HTTP path closes transport and server in a `close` listener without handling a rejection (unverified). | No stray rejection | — | done |
@@ -73,10 +73,10 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | R22 | Refactor [reuse] | One `AnyGraphQLField` alias instead of 15 `any` suppressions. | linting.md | — | done |
 | R23 | Refactor [reuse] | Shares field lookup, the hidden-type check (×3), member ids, the JSON POST, `isRecord` (×4), the JSON walks (×3), root-kind derivation and the near-copy Node and fetch handlers. | P6 | — | done |
 | R24 | Refactor [sweep] | Moves about 20 tunables into `defaults.ts` with a named type per group, including two different `OMITTED_NOTE_ROOM` constants, `DEFAULT_PORT`/`DEFAULT_HOST` and `STOP_TIMEOUT_SECONDS`. | P22 | — | done |
-| R25 | Refactor [sweep] | Names closed sets and protocol words: `'__typename'` ×7, `'subscription'`, error codes, the package name ×3. | P16, P38 | — | done (an `ErrorCode` set waits for A8) |
-| R26 | Refactor [sweep] | Names about 100 conditions before testing them. | P1, P20 | decision | open |
+| R25 | Refactor [sweep] | Names closed sets and protocol words: `'__typename'` ×7, `'subscription'`, error codes, the package name ×3. | P16, P38 | — | done (the `ErrorCode` set shipped with A8) |
+| R26 | Refactor [sweep] | Names about 100 conditions before testing them. | P1, P20 | decision | done: about 100 in 21 source files; test helpers and `instanceof`/kind dispatch left as they read |
 | R27 | Refactor [pattern] | Removes about 10 avoidable type assertions (field extensions typed once, `ZodIssue`, http settings, `load-schema`'s `as unknown as`). | P17 | — | done |
-| R28 | Refactor · low value | `capArrays` and one more function change their arguments; two `if` chains become lookup tables. | P8, P24 | — | open |
+| R28 | Refactor · low value | `capArrays` and one more function change their arguments; two `if` chains become lookup tables. | P8, P24 | — | done: `capArrays` and `uniqueName` return new values; the root type per operation kind and the tools per CLI surface are tables |
 | T4 | Test [consistency] | The fetch-hook and stdio tests run on both protocol eras. | AGENTS.md | — | done |
 | T5 | Test [reliability] | Each HTTP and CLI test hosts its own servers; the temp dir is removed; 13 clients are closed. | Order-independent tests | — | done |
 | T6 | Test [reuse] | Moves result readers, root-field lookup, input rendering, the HTTP test servers and a typed fake `fetch` into `fixtures.test.ts`; removes about 60 casts. | tests.md | — | done |
@@ -86,12 +86,16 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | T10 | Test [sweep] · low value | Rewords 231 titles verb-first and fixes 11 `notEqual(…, true)`. | tests.md, P20 | decision | done: 332 titles; the notEqual fixes landed with T9 |
 | D3 | Doc | Removes the zod 3 wording and branches, and the dead `HAS_META` checks. | zod is ^4.2 only | — | done |
 | D4 | Doc | conventions.md no longer says `runWithContext` is exported. | Docs match the code | — | done |
-| D5 | Doc [sweep] | Trims about 60 comments that argue or tell history, and 2 section dividers. | P39, P19, P5 | decision | open |
+| D5 | Doc [sweep] | Trims about 60 comments that argue or tell history, and 2 section dividers. | P39, P19, P5 | decision | done: 58 comments (32 in source, 26 in tests) and both dividers; arguments in public JSDoc left |
 | D6 | Doc [sweep] | About 35 doc-tag fixes: defaults in prose instead of `@defaultValue`, optional params without brackets, undocumented `CustomTool` members. | P4 | — | done |
-| A5 | API change | `SearchHitKind` and `PaginationStyle` become named-member sets; additive. | P16, P18 | — | approved, in A8 |
+| A5 | API change | `SearchHitKind` and `PaginationStyle` become named-member sets; additive. | P16, P18 | — | done, in 4.7 with A8's first step |
 | A6 | API change | `GraphqlRequest.signal` and `UPSTREAM_DEFAULTS`; additive. | B7 | — | done |
-| A7 | API change | `buildOutputSchema` takes an options object; breaks callers. | Same as A1 | decision | open |
-| A8 | API change | Closed-set members become PascalCase (`NameCase.Snake`, `NullBranches.Never`, `OperationKind.Query`), with A5's two new sets and an `ErrorCode` set; the old members are deprecated for one minor first. Breaks callers in the next major. | P12, P38 | — | approved |
+| A7 | API change | `buildOutputSchema` takes an options object; breaks callers. | Same as A1 | decision | done in 5.0: `buildOutputSchema(type, { maxDepth, scalars, schema })`, typed by `BuildOutputSchemaOptions` |
+| A8 | API change | Closed-set members become PascalCase (`NameCase.Snake`, `NullBranches.Never`, `OperationKind.Query`), with A5's two new sets and an `ErrorCode` set; the old members are deprecated for one minor first. Breaks callers in the next major. | P12, P38 | — | done: PascalCase members and the deprecations in 4.7, the lowercase members and `BAD_INPUT`/`BAD_TOOL_CONFIG` removed in 5.0 (`MIGRATING-5.md`) |
+| A9 | API change | `buildSelectionSet` takes an options object, the same depth and schema as `buildOutputSchema`; breaks callers. | Same as A7 | decision | done in 5.0: `buildSelectionSet(type, { maxDepth, schema })`, typed by `BuildSelectionSetOptions`, which `BuildOutputSchemaOptions` extends |
+| A10 | API change | `buildOperation`'s optional trailing arguments become an options object; breaks callers. | Same as A7 | decision | done in 5.0: `buildOperation(kind, field, { selectionDepth, schema })`, typed by `BuildOperationOptions` |
+| A11 | API change | `toCallToolResult` and `toStructuredResult` take `{ maxChars, hint }` instead of two optional positional arguments, so a hint no longer needs a budget before it; breaks callers. | Same as A7 | decision | done in 5.0: typed by `ToolResultOptions` |
+| A12 | API change | The `context` option (`unknown \| ContextFactory`, which collapses to `unknown`) becomes `contextValue` and `contextFactory`, so a function can be the context; breaks callers. | A type that says what it takes | decision | done in 5.0: `ContextSource`, extended by `CreateMcpServerOptions`, `RegisterGraphqlToolsOptions` and `ServerRequestScope`; `ServerFactory` takes one `ServerRequestScope`; both options, or a leftover `context`, throw at construction |
 
 Status is `open`, `approved`, `declined` or `done`.
 

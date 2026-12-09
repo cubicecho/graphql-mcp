@@ -105,7 +105,8 @@ export function unwrappedRootKey(
 function soleRoot(fields: Collected): [string, CollectedField] | undefined {
   const [only, ...others] = fields.entries();
   // A conditional root field may be missing from `data`, so only an unconditional one can stand for it.
-  if (only && !others.length && !only[1].conditional) {
+  const isSoleUnconditionalRoot = only !== undefined && others.length === 0 && !only[1].conditional;
+  if (isSoleUnconditionalRoot) {
     return only;
   }
   return undefined;
@@ -197,7 +198,9 @@ function collectInto(walk: Walk, type: FieldedType, selectionSet: SelectionSetNo
     } else {
       const name = selection.name.value;
       const fragment = walk.fragments.get(name);
-      if (fragment && !at.spread.has(name) && applies(walk.schema, type, fragment.typeCondition.name.value)) {
+      const shouldSpread =
+        fragment !== undefined && !at.spread.has(name) && applies(walk.schema, type, fragment.typeCondition.name.value);
+      if (shouldSpread) {
         collectInto(walk, type, fragment.selectionSet, { ...at, conditional, spread: new Set(at.spread).add(name) });
       }
     }
@@ -232,7 +235,8 @@ function addField(into: Collected, node: FieldNode, conditional: boolean): void 
 function isConditional(directives: readonly DirectiveNode[] | undefined): boolean {
   return (directives ?? []).some((directive) => {
     const name = directive.name.value;
-    if (name !== 'include' && name !== 'skip') {
+    const isIncludeOrSkip = name === 'include' || name === 'skip';
+    if (!isIncludeOrSkip) {
       return false;
     }
     const value = directive.arguments?.find((argument) => argument.name.value === 'if')?.value;
@@ -302,7 +306,8 @@ function concreteTypes(schema: GraphQLSchema, named: GraphQLCompositeType): read
     return [named];
   }
   const possible = schema.getPossibleTypes(named);
-  if (!possible.length && isInterfaceType(named)) {
+  const isUnimplementedInterface = possible.length === 0 && isInterfaceType(named);
+  if (isUnimplementedInterface) {
     return [named];
   }
   return possible;
@@ -389,10 +394,12 @@ function fieldSchema(walk: Walk, types: readonly FieldedType[], field: Collected
 function typenameOf(types: readonly FieldedType[]): AnyZodType {
   const names = types.filter(isObjectType).map((type) => type.name);
   const [first, ...rest] = names;
-  if (!first || names.length !== types.length) {
+  const includesAnInterface = !first || names.length !== types.length;
+  if (includesAnInterface) {
     return z.string();
   }
-  return rest.length ? z.enum([first, ...rest]) : z.literal(first);
+  const hasSeveralTypes = rest.length > 0;
+  return hasSeveralTypes ? z.enum([first, ...rest]) : z.literal(first);
 }
 
 /**

@@ -66,7 +66,7 @@ export const server = createMcpServer({
 });
 ```
 
-`runExecutor` turns a thrown error into an `{ errors }` result, and `toCallToolResult` makes the [envelope](results.md), truncated to 50,000 characters unless given another budget. `text` makes a plain text result.
+`runExecutor` turns a thrown error into an `{ errors }` result, and `toCallToolResult` makes the [envelope](results.md), truncated to 50,000 characters. Its second argument, `{ maxChars, hint }`, sets another budget and the advice the `truncated` record gives, such as `{ hint: 'Pass a smaller first.' }`; both are optional. `text` makes a plain text result.
 
 ## Structured content
 

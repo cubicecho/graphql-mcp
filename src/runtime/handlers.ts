@@ -24,26 +24,6 @@ export const ErrorCode = {
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 /**
- * `extensions.code` on an error raised by argument validation.
- *
- * @deprecated Use `ErrorCode.BadInput`; removed in the next major.
- */
-export const BAD_INPUT = ErrorCode.BadInput;
-
-/**
- * `extensions.code` on an error the *caller* cannot fix: the server's own
- * configuration produced a call that cannot be sent.
- *
- * Distinct from {@link ErrorCode.BadInput} because the two ask for opposite responses. An
- * agent that reads `BAD_INPUT` should adjust its arguments and retry; an agent
- * that reads this should stop, because retrying its own arguments cannot
- * possibly help.
- *
- * @deprecated Use `ErrorCode.BadToolConfig`; removed in the next major.
- */
-export const BAD_TOOL_CONFIG = ErrorCode.BadToolConfig;
-
-/**
  * Parses a call's arguments against the tool's schema.
  *
  * Async to honour a schema with an async refinement.
@@ -63,7 +43,7 @@ export async function checkArguments(
     // Cast: every tool schema here is a Zod object schema, so a successful parse is an object.
     return { args: parsed.data as Record<string, unknown> };
   }
-  return { failure: toCallToolResult({ errors: inputErrors(parsed.error) }, maxChars) };
+  return { failure: toCallToolResult({ errors: inputErrors(parsed.error) }, { maxChars }) };
 }
 
 /** The parts of a Zod issue an error is made from. */
@@ -94,7 +74,8 @@ function isZodIssue(value: unknown): value is ZodIssue {
  */
 function inputErrors(error: unknown): GraphqlError[] {
   const issues = isRecord(error) && Array.isArray(error.issues) ? error.issues.filter(isZodIssue) : [];
-  if (!issues.length) {
+  const hasNoIssues = issues.length === 0;
+  if (hasNoIssues) {
     return [
       {
         message: messageOf(error, 'The arguments were rejected.'),

@@ -37,10 +37,12 @@ export function deepNullable(schema: z.core.$ZodType): AnyZodType {
  */
 function rebuilt(schema: AnyZodType): AnyZodType {
   const inner = rebuiltContainer(schema);
-  if (inner === schema || schema.description === undefined) {
+  const { description } = schema;
+  const hasNoDescriptionToCarry = inner === schema || description === undefined;
+  if (hasNoDescriptionToCarry) {
     return inner;
   }
-  return inner.describe(schema.description);
+  return inner.describe(description);
 }
 
 /**

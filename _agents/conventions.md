@@ -384,9 +384,10 @@ that touch a change before making it, and keep them true. What always holds is l
   `__typename` literal, as a union's does. The selection is printed in the
   tool description, so each implementation costs description bytes at every
   level it appears; past `TOOL_DEFAULTS.maxImplementations` the interface keeps
-  its own fields and the description names it. The schema is an optional last
-  argument of `buildSelectionSet`, `buildOutputSchema` and `buildOperation`, so
-  without one they select as before.
+  its own fields and the description names it. The schema is an optional
+  `schema` option of `buildSelectionSet`, `buildOutputSchema` (one shape:
+  `BuildOutputSchemaOptions` extends `BuildSelectionSetOptions`) and
+  `buildOperation`, so without one they select as before.
 - **One place formats results: `result.ts`.** Generated tools and the `execute`
   meta tool both hand their `GraphqlResult` to `toCallToolResult`, so success,
   failure, and size read the same everywhere. Three rules live there, all about
@@ -444,6 +445,14 @@ that touch a change before making it, and keep them true. What always holds is l
   hatch for a server that differs in more than tools (per-caller prompts), and
   is refused beside `toolsFor`, which would have nothing of ours to narrow, and
   beside `extensions`, which would not be installed on it.
+- **A fixed context and a context factory are two options** (`ContextSource`:
+  `contextValue`, `contextFactory`). One `context?: unknown | ContextFactory`
+  collapsed to `unknown`, and a function meant as the context was called. 5.0
+  renamed rather than kept `context` for the value, so a 4.x factory under
+  `context` fails to compile instead of silently becoming the context; a leftover
+  `context` key, and both options together, throw when the server is built.
+  Interfaces extend `ContextSource`, so callers can still extend them; a union
+  type that refused both at compile time would have stopped that.
 - **The Node request reaches the hooks through `currentNodeRequest()`** (`http.ts`).
   The SDK hands the server factory a web `Request` rebuilt from headers, without
   the socket or what a framework attached (`req.ip`), and hosts read both.

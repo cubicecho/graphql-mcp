@@ -47,18 +47,19 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
   // An empty object, however many lists wrap it, teaches nothing: an all-optional object
   // whose budget ran out before its first field.
   const json = JSON.stringify(value);
-  if (json === undefined || isEmptyShape(value)) {
+  const teachesNothing = json === undefined || isEmptyShape(value);
+  if (teachesNothing) {
     return undefined;
   }
-  return json.length > TOOL_DEFAULTS.maxExampleChars ? undefined : json;
+  const isTooLong = json.length > TOOL_DEFAULTS.maxExampleChars;
+  return isTooLong ? undefined : json;
 }
 
 /**
  * The example for one argument, or `undefined` when it would not help.
  *
  * An argument carrying its own object or list default is skipped: the
- * description already prints that default as the GraphQL literal a caller would
- * write, and two literals in two syntaxes on adjacent lines read as one.
+ * description already prints that default as a GraphQL literal.
  *
  * @param arg - The argument to show an example for.
  * @param [depth] - How many levels of optional fields to expand. Below 1 there is no example.
@@ -66,7 +67,8 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
  */
 export function buildArgExample(arg: GraphQLArgument, depth: number = TOOL_DEFAULTS.exampleDepth): string | undefined {
   const fallback = defaultJsonOf(arg);
-  if (fallback !== null && typeof fallback === 'object') {
+  const hasObjectOrListDefault = fallback !== null && typeof fallback === 'object';
+  if (hasObjectOrListDefault) {
     return undefined;
   }
   return exampleForType(arg.type, depth);
@@ -93,8 +95,7 @@ function renderType(
   if (isNonNullType(type)) {
     return renderType(type.ofType, depth, path, top);
   }
-  // One element is the whole lesson: a second would only repeat it at double
-  // the width, and the budget is spent on nesting instead.
+  // A list shows one element.
   if (isListType(type)) {
     const element = renderType(type.ofType, depth, path, top);
     return element === ABANDON ? ABANDON : [element];
@@ -137,8 +138,7 @@ function renderNamed(
     }
     required += 1;
     const value = renderField(field, depth, nextPath);
-    // A required field we cannot render means the example would be rejected on
-    // arrival. Better to print nothing than to teach a call that fails.
+    // Without a required field the server would reject the example, so there is none.
     if (value === ABANDON) {
       return ABANDON;
     }
@@ -148,12 +148,14 @@ function renderNamed(
   // An all-optional object would render `{}`, so show its first field to make the nesting visible. This is the only
   // expansion `depth` bounds.
   const [first] = fields;
-  if (required === 0 && first && depth >= 1) {
+  const shouldShowFirstField = required === 0 && first !== undefined && depth >= 1;
+  if (shouldShowFirstField) {
     const value = renderField(first, depth - 1, nextPath);
     // Drop a fallback that rendered empty, so the example is suppressed instead of shipped half-built. A scalar is
     // dropped only at the top level, where it names one arbitrary key, and deeper down it is the nesting being shown.
     const worthShowing = !top || isRecord(value);
-    if (value !== ABANDON && worthShowing && !isEmptyShape(value)) {
+    const shouldKeepFirstField = value !== ABANDON && worthShowing && !isEmptyShape(value);
+    if (shouldKeepFirstField) {
       shape[first.name] = value;
     }
   }
@@ -170,7 +172,8 @@ function isEmptyShape(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.length === 1 && isEmptyShape(value[0]);
   }
-  if (typeof value !== 'object' || value === null) {
+  const isObject = typeof value === 'object' && value !== null;
+  if (!isObject) {
     return false;
   }
   return Object.keys(value).length === 0;
@@ -195,9 +198,8 @@ function renderField(field: GraphQLInputField, depth: number, path: ReadonlySet<
 /**
  * A placeholder for a scalar or enum position.
  *
- * The enum case is the one that pays for itself: an agent shown `"desc"` where
- * the schema means `DESC` writes the string it saw. The first member is not
- * chosen for meaning — it is there so the *spelling* is unambiguous.
+ * An enum shows its first member, for its exact spelling rather than its meaning:
+ * an agent shown `"desc"` where the schema means `DESC` writes the string it saw.
  *
  * @param type - A scalar or enum type.
  * @returns The first enum value's name, the built-in scalar's placeholder, or `<TypeName>` for a custom scalar.

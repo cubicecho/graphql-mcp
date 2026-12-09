@@ -741,10 +741,9 @@ describe('meta tool context and truncation', () => {
     const result = await call(makeTools({ maxChars: 30 }), 'graphql_execute', {
       query: '{ todos { id description } }',
     });
-    // An execute body is JSON, so it is clamped structurally rather than sliced:
-    // a 30-char budget leaves no room for rows, and saying so costs more than
-    // the budget. Validity wins over the budget — a body a client cannot parse
-    // is worth nothing, however small.
+    // An execute body is JSON, so it is clamped structurally: a 30-char budget
+    // leaves no room for rows, and saying so costs more than the budget, which
+    // the body then misses so that it still parses.
     const payload = payloadOf(result) as {
       data?: unknown;
       truncated?: { advice: string };

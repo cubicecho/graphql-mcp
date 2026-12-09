@@ -33,27 +33,34 @@ import {
   scalarSchema,
   toResolver,
 } from '../input/zod-schema.ts';
-import { implementationFields, implementationsOf, type ReturnedField, returnedFields } from './selection.ts';
+import {
+  type BuildSelectionSetOptions,
+  implementationFields,
+  implementationsOf,
+  type ReturnedField,
+  returnedFields,
+} from './selection.ts';
 
 /**
- * Builds the Zod schema for a field's return `type`, mirroring the selection set
- * `buildSelectionSet` generates for that same type and depth.
+ * How deep {@link buildOutputSchema} describes a return type, and what it needs to type scalars and interfaces. The
+ * depth and the schema are {@link BuildSelectionSetOptions}: pass the values the selection set was built with.
+ */
+export interface BuildOutputSchemaOptions extends BuildSelectionSetOptions {
+  /** The scalar mapping, so custom scalars are typed on the output side the same way they are on the input side. */
+  scalars?: ScalarMapping;
+}
+
+/**
+ * Builds the Zod schema for a field's return type, mirroring the selection set `buildSelectionSet` generates for
+ * that same type and depth.
  *
  * @param type - The field's return type (wrappers are handled, not stripped).
- * @param maxDepth - How many object levels deep to describe. `1` = leaf fields of
- *   the return type only; `2` (default) also expands one level of nested objects.
- *   Pass the same value used for the selection set.
- * @param [scalars] - Optional scalar mapping, so custom scalars are typed on the
- *   output side the same way they are on the input side.
- * @param [schema] - The schema `type` belongs to; pass the one the selection set was built with, so an interface is
- *   described per implementation exactly when it was selected that way.
+ * @param [options] - The depth, the scalar mapping and the schema.
  * @returns A Zod schema for the return type; `z.string()`, `z.array(...)` etc.
  */
 export function buildOutputSchema(
   type: GraphQLOutputType,
-  maxDepth = TOOL_DEFAULTS.selectionDepth,
-  scalars?: ScalarMapping,
-  schema?: GraphQLSchema,
+  { maxDepth = TOOL_DEFAULTS.selectionDepth, scalars, schema }: BuildOutputSchemaOptions = {},
 ): AnyZodType {
   const inner = schemaFor(getNamedType(type), maxDepth, new Set(), { scalar: toResolver(scalars), schema });
   return wrapField(type, inner ?? z.unknown());

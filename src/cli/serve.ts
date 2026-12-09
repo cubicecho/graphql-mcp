@@ -30,7 +30,6 @@ export interface CliIo {
   log(text: string): void;
 }
 
-/** A running server, for shutdown. */
 /** The HTTP statuses the command answers with itself. */
 const HttpStatus = { NotFound: 404, InternalError: 500 } as const;
 
@@ -70,12 +69,20 @@ export async function stopWithin(
   }
 }
 
+/** A running server, for shutdown. */
 export interface RunningServer {
   /** Stops serving. */
   close(): Promise<void>;
   /** The URL MCP is served at, over HTTP. */
   url?: URL;
 }
+
+/** Which tool sets each surface serves: one tool per root field, the schema-exploration tools, or both. */
+const TOOLS_BY_SURFACE = {
+  [Surface.Meta]: { generated: false, meta: true },
+  [Surface.Generated]: { generated: true, meta: false },
+  [Surface.Both]: { generated: true, meta: true },
+} satisfies Record<Surface, { generated: boolean; meta: boolean }>;
 
 /**
  * Builds the server options for a config and its schema.
@@ -88,14 +95,14 @@ export function serverOptions(config: CliConfig, schema: GraphQLSchema): HttpHan
   const executor = createHttpExecutor(config.endpoint, {
     headers: (context) => ({ ...config.headers, ...forwardedAuth(context) }),
   });
-  const generated = config.surface !== Surface.Meta;
+  const served = TOOLS_BY_SURFACE[config.surface];
   return {
     schema,
     name: PACKAGE_NAME,
     executor,
-    includeQueries: generated,
-    includeMutations: generated && config.allowMutations,
-    metaTools: config.surface === Surface.Generated ? false : { allowMutations: config.allowMutations },
+    includeQueries: served.generated,
+    includeMutations: served.generated && config.allowMutations,
+    metaTools: served.meta ? { allowMutations: config.allowMutations } : false,
     structuredContent: config.structuredContent,
   };
 }
@@ -120,7 +127,8 @@ export async function runCli(
     return undefined;
   }
   const { config } = command;
-  if (config.structuredContent && config.surface === Surface.Meta) {
+  const structuredContentDoesNothing = config.structuredContent && config.surface === Surface.Meta;
+  if (structuredContentDoesNothing) {
     // Only generated tools have a typed result; the meta tools answer in prose, so the flag would change nothing.
     io.log(
       `${ERROR_PREFIX}--structured-content has no effect on the meta surface; pass --surface generated or both to use it.`,
@@ -152,7 +160,8 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
     contextFromRequest: (req: McpHttpRequest): ForwardedAuth => ({ authorization: req.headers.authorization }),
   });
   const server = http.createServer((req, res) => {
-    if (new URL(req.url ?? '/', 'http://localhost').pathname !== MCP_PATH) {
+    const isMcpPath = new URL(req.url ?? '/', 'http://localhost').pathname === MCP_PATH;
+    if (!isMcpPath) {
       res.writeHead(HttpStatus.NotFound, { 'content-type': 'text/plain' }).end(`MCP is served at ${MCP_PATH}\n`);
       return;
     }
@@ -173,8 +182,10 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
   });
   server.on('error', (error) => console.error(`${ERROR_PREFIX}${messageOf(error, 'the HTTP server failed')}`));
   const address = server.address();
-  const bound = typeof address === 'object' && address !== null ? address.port : port;
-  const url = new URL(`http://${host.includes(':') ? `[${host}]` : host}:${bound}${MCP_PATH}`);
+  const isNetworkAddress = typeof address === 'object' && address !== null;
+  const bound = isNetworkAddress ? address.port : port;
+  const isIpv6Host = host.includes(':');
+  const url = new URL(`http://${isIpv6Host ? `[${host}]` : host}:${bound}${MCP_PATH}`);
   return {
     url,
     close: async () => {
@@ -194,5 +205,6 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
  */
 function forwardedAuth(context: unknown): Record<string, string> {
   const authorization = isRecord(context) ? context.authorization : undefined;
-  return typeof authorization === 'string' && authorization ? { authorization } : {};
+  const hasAuthorization = typeof authorization === 'string' && authorization !== '';
+  return hasAuthorization ? { authorization } : {};
 }

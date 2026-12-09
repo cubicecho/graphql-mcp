@@ -22,7 +22,7 @@ A generated or operation tool returns one text block of compact JSON, with no in
 
 - `isError` is set only when there are errors and no root field came back non-null. Otherwise the result is partial, and carries a `note`.
 - Errors keep `message`, `path` and a non-empty `extensions`. `locations` are dropped, because they point into a query the agent never wrote.
-- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`. So is a `context` factory that throws or rejects, or a `contextFromRequest` that does without `toolsFor` or `serverFor`; the executor is then not called.
+- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`. So is a `contextFactory` that throws or rejects, or a `contextFromRequest` that does without `toolsFor` or `serverFor`; the executor is then not called.
 
 Read it in a client:
 
@@ -40,8 +40,8 @@ export async function callTool(client: Client, name: string, args: Record<string
 
 | `extensions.code` | Exported as | Means | The agent should |
 | --- | --- | --- | --- |
-| `BAD_INPUT` | `ErrorCode.BadInput` (`BAD_INPUT` is deprecated) | The arguments failed the input schema, or a `mapArgs` mapper threw | Fix the arguments and retry |
-| `BAD_TOOL_CONFIG` | `ErrorCode.BadToolConfig` (`BAD_TOOL_CONFIG` is deprecated) | A `mapArgs` mapper returned a variable the operation does not declare | Stop. Retrying cannot help |
+| `BAD_INPUT` | `ErrorCode.BadInput` | The arguments failed the input schema, or a `mapArgs` mapper threw | Fix the arguments and retry |
+| `BAD_TOOL_CONFIG` | `ErrorCode.BadToolConfig` | A `mapArgs` mapper returned a variable the operation does not declare | Stop. Retrying cannot help |
 
 Each rejected argument is its own error, naming its path:
 

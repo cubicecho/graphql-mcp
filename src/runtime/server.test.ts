@@ -25,7 +25,7 @@ import {
 } from '../core/fixtures.test.ts';
 import { NullBranches, runExecutor, toCallToolResult } from '../index.ts';
 import { createLocalExecutor } from './executor.ts';
-import { BAD_INPUT, BAD_TOOL_CONFIG } from './handlers.ts';
+import { ErrorCode } from './handlers.ts';
 import {
   type CreateMcpServerOptions,
   createMcpServer,
@@ -314,10 +314,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const body = bodyOf(result);
-        // Parseable first, small second: the budget is a target the clamp works
-        // down to by dropping whole rows, and the floor is the record explaining
-        // what went missing — a body no client can parse is worth nothing, however
-        // small it is.
+        // The clamp works down to the budget by dropping whole rows, and the floor is
+        // the record explaining what went missing, so the body always parses.
         const payload = JSON.parse(body) as { truncated?: { totalItems: number } };
 
         assert.ok(payload.truncated, 'expected the body to report that it was cut');
@@ -385,7 +383,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
               const server = createMcpServer({
                 schema,
                 metaTools: true,
-                context,
+                contextFactory: context,
                 executor: async () => {
                   ran = true;
                   return { data: { todos: [] } };
@@ -405,8 +403,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       });
 
       test('lets a custom tool reuse the exported result helpers', async () => {
-        // Without these on the public API a custom tool has to hand-roll `isError`,
-        // and would reintroduce the partial-result bug the generated tools fixed.
+        // Without these on the public API a custom tool has to hand-roll `isError` for a partial result.
         const { schema, root } = makeTodoSchema();
         const executor = createLocalExecutor(schema, { rootValue: root });
         const server = createMcpServer({
@@ -418,7 +415,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
               description: 'The first todo, via the exported helpers.',
               handler: async () => {
                 const result = await runExecutor(executor, { query: '{ todos { id } }' });
-                return toCallToolResult(result, RESULT_DEFAULTS.maxChars);
+                return toCallToolResult(result, { maxChars: RESULT_DEFAULTS.maxChars });
               },
             },
           ],
@@ -487,7 +484,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return { client, calls };
       }
 
-      // SDK 1 called a tool without an input schema as (extra), so args held the request context (#38).
+      // A tool without an input schema still gets its arguments, not the request context.
       const INPUT_SCHEMA_ROWS = [
         { name: 'none', inputSchema: 'no inputSchema' },
         { name: 'empty', inputSchema: 'an empty inputSchema' },
@@ -877,7 +874,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         let seenContext: unknown;
         const server = createMcpServer({
           schema,
-          context: { userId: 'ctx-user' },
+          contextValue: { userId: 'ctx-user' },
           executor: async ({ context }) => {
             seenContext = context;
             return { data: { todos: [] } };
@@ -889,6 +886,86 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.deepEqual(seenContext, { userId: 'ctx-user' });
         await client.close();
+      });
+
+      test('hands the executor a function given as contextValue, without calling it', async (t) => {
+        const { schema } = makeTodoSchema();
+        const lookup = () => 'called';
+        let seenContext: unknown;
+        const server = createMcpServer({
+          schema,
+          contextValue: lookup,
+          executor: async ({ context }) => {
+            seenContext = context;
+            return { data: { todos: [] } };
+          },
+        });
+        const client = await connect(server);
+        t.after(() => client.close());
+
+        await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(seenContext, lookup);
+      });
+
+      test('hands the executor what contextFactory derives for the call', async (t) => {
+        const { schema } = makeTodoSchema();
+        let seenContext: unknown;
+        const server = createMcpServer({
+          schema,
+          contextFactory: () => ({ userId: 'derived' }),
+          executor: async ({ context }) => {
+            seenContext = context;
+            return { data: { todos: [] } };
+          },
+        });
+        const client = await connect(server);
+        t.after(() => client.close());
+
+        await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.deepEqual(seenContext, { userId: 'derived' });
+      });
+
+      describe('both contextValue and contextFactory', () => {
+        const both = { contextValue: { userId: 'fixed' }, contextFactory: () => ({ userId: 'derived' }) };
+        const executor = async () => ({ data: {} });
+        const BOTH_ROWS = [
+          { label: 'createMcpServer', build: () => createMcpServer({ schema: makeTodoSchema().schema, ...both }) },
+          {
+            label: 'createServerFactory',
+            build: () => createServerFactory({ schema: makeTodoSchema().schema, ...both }),
+          },
+          {
+            label: 'createMcpServerFactory',
+            build: () => createMcpServerFactory({ schema: makeTodoSchema().schema, ...both }),
+          },
+          {
+            label: 'registerGraphqlTools',
+            build: () =>
+              registerGraphqlTools(createMcpServer({ schema: makeTodoSchema().schema }), {
+                descriptors: [],
+                executor,
+                ...both,
+              }),
+          },
+          {
+            label: 'a server factory scope',
+            build: () => createServerFactory({ schema: makeTodoSchema().schema })(both),
+          },
+        ];
+
+        for (const row of BOTH_ROWS) {
+          test(`are refused by ${row.label}`, () => {
+            assert.throws(row.build, /contextValue and contextFactory cannot be combined/);
+          });
+        }
+      });
+
+      test('refuses the context option 5.0 replaced rather than ignoring it', () => {
+        const options = { schema: makeTodoSchema().schema, context: { userId: 'u' } };
+
+        assert.throws(() => createMcpServer(options), /context option was replaced in 5\.0/);
       });
     });
 
@@ -995,8 +1072,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.deepEqual(tools.map((tool) => tool.name).sort(), ['schedule', 'tasks']);
       });
 
-      // `prompts/get` had the same shape of bug under SDK 1: a prompt registered
-      // with an empty argument schema was uncallable by a client that sent nothing.
+      // A prompt with an empty argument schema is callable by a client that sends nothing.
       test('gets a prompt with an empty argument schema with no arguments at all', async (t) => {
         const mcp = server();
         mcp.registerPrompt('triage', { title: 'Triage', description: 'How to triage a task.', argsSchema: {} }, () => ({
@@ -1150,7 +1226,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_INPUT);
+        assert.equal(error.extensions.code, ErrorCode.BadInput);
         assert.match(error.message, /not a slug/);
         await client.close();
       });
@@ -1190,7 +1266,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_TOOL_CONFIG);
+        assert.equal(error.extensions.code, ErrorCode.BadToolConfig);
         assert.match(error.message, /'tasks'/);
         assert.match(error.message, /'filter'/);
         // It has to say retrying won't help, or an agent loops on its own arguments.
@@ -1206,7 +1282,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_INPUT);
+        assert.equal(error.extensions.code, ErrorCode.BadInput);
         await client.close();
       });
 
@@ -1297,10 +1373,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         );
 
-      // The whole reason the hook runs where it does. The SDK refuses to register a
-      // capability once a transport is attached, so a prompt added after `connect`
-      // answers `prompts/get` while the capabilities told the client there were none —
-      // and a client that reads capabilities never asks.
+      // The SDK refuses to register a capability once a transport is attached, so a
+      // prompt added after `connect` is missing from the capabilities, and a client
+      // that reads them never asks.
       test('advertises a prompt registered in the hook in the capabilities', async (t) => {
         const client = await connect(factory(addPrompt)());
 
@@ -1409,9 +1484,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
     describe('tool definitions stay small for a schema that filters through relations', () => {
       // The shape a generated CRUD API has: each table filters by its relations, and
-      // those filter back. Written out at every route rather than shared, one such
-      // `where` rendered at 2.8 MB and a seventeen-tool listing at 18 MB — past what
-      // any model will read, and it arrives before a single call can be made.
+      // those filter back. Written out at every route, one such `where` runs to megabytes.
       const schema = buildSchema(/* GraphQL */ `
     input StringFilter {
       eq: String
@@ -1549,11 +1622,8 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      // Sharing the type was the first half; not stating optionality twice is the
-      // second. On a filter-per-column schema the null branches are most of what
-      // is left, and one of them — `anyOf: [{$ref}, {type: null}]` — has no legal
-      // draft-07 rendering at all, so a downstream consumer can neither keep it
-      // nor collapse it.
+      // On a filter-per-column schema the null branches are most of the listing, and
+      // `anyOf: [{$ref}, {type: null}]` has no legal draft-07 rendering at all.
       const listing = async (options: Partial<Parameters<typeof createMcpServer>[0]>) => {
         const client = await connect(
           createMcpServer({
@@ -1707,7 +1777,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           const { schema } = makeTodoSchema();
           const factory = createServerFactory({ schema });
 
-          const listed = await names(factory(undefined, row.selection));
+          const listed = await names(factory({ selection: row.selection }));
 
           assert.deepEqual(listed, row.expected);
         });
@@ -1716,7 +1786,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       test('offers no tools at all for an empty include', async () => {
         const { schema } = makeTodoSchema();
 
-        const client = await connect(createServerFactory({ schema })(undefined, { include: [] }));
+        const client = await connect(createServerFactory({ schema })({ selection: { include: [] } }));
 
         // The SDK declares the tools capability on the first registered tool, so a server with none says it has none.
         assert.equal(client.getServerCapabilities()?.tools, undefined);
@@ -1751,7 +1821,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       });
 
       test('excludes custom, meta and operation tools by name, which field rules cannot', async () => {
-        const listed = await names(mixedFactory()(undefined, { exclude: ['ping', 'graphql_search', 'list_todos'] }));
+        const listed = await names(
+          mixedFactory()({ selection: { exclude: ['ping', 'graphql_search', 'list_todos'] } }),
+        );
 
         assert.deepEqual(listed, ['add_todo', 'create_todo', 'one_todo', 'set_completed', 'todo', 'todos']);
       });
@@ -1760,7 +1832,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const { schema, root } = makeTodoSchema();
         const factory = createServerFactory({ schema, executor: createLocalExecutor(schema, { rootValue: root }) });
 
-        const client = await connect(factory(undefined, { exclude: ['todos'] }));
+        const client = await connect(factory({ selection: { exclude: ['todos'] } }));
 
         await assert.rejects(client.callTool({ name: 'todos', arguments: {} }), /not found/);
         await client.close();
@@ -1772,9 +1844,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const factory = createServerFactory({ schema });
 
         // Narrowed first, so a listing shared across the factory would leak it into the full one.
-        assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
+        assert.deepEqual(await names(factory({ selection: { include: ['todos'] } })), ['todos']);
         assert.deepEqual(await names(factory()), TODO_TOOL_NAMES);
-        assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
+        assert.deepEqual(await names(factory({ selection: { include: ['todos'] } })), ['todos']);
       });
     });
 
@@ -1827,7 +1899,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           assert.equal(isError, true);
           assert.deepEqual(
             errors.map((error) => error.extensions?.code),
-            [BAD_INPUT],
+            [ErrorCode.BadInput],
           );
           assert.deepEqual(
             errors.map((error) => typeof error.message),
@@ -1912,7 +1984,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         });
 
         assert.equal(isErrorOf(bad), true);
-        assert.equal((JSON.parse(bodyOf(bad)).errors as InputError[])[0].extensions?.code, BAD_INPUT);
+        assert.equal((JSON.parse(bodyOf(bad)).errors as InputError[])[0].extensions?.code, ErrorCode.BadInput);
       });
 
       test('still runs a custom tool that takes no arguments', async (t) => {
@@ -1964,8 +2036,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       });
 
       test('leaves only the curated surface with include: []', async () => {
-        // The headline shape of #21's zero-failure arm: nothing generated, only
-        // documents someone wrote on purpose.
+        // Nothing generated, only the documents someone wrote.
         const client = await connect(curated({ include: [], includeMutations: false }));
 
         const { tools } = await client.listTools();
@@ -2020,13 +2091,12 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
-        assert.equal(error.extensions.code, BAD_INPUT);
+        assert.equal(error.extensions.code, ErrorCode.BadInput);
         await client.close();
       });
 
       test('returns both fields of a two-root-field operation under data, unwrapped by nothing', async () => {
-        // The counter-result from #21: a bulk read is a natural multi-root-field
-        // operation. One result shape everywhere means the agent pays one hop.
+        // A bulk read is a natural multi-root-field operation.
         const client = await connect(
           curated({
             operations: [`query board { open: todos(status: OPEN) { id } all: todos { id } }`],
@@ -2170,7 +2240,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             },
           },
           (request) => ({
-            context: { user: request.requestInfo?.headers.get('x-user') },
+            contextValue: { user: request.requestInfo?.headers.get('x-user') },
             selection: { include: ['todos'] },
           }),
         );

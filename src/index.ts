@@ -26,7 +26,7 @@
 
 export type { SchemaExtension } from './catalog/extend.ts';
 export { extendSchemaForMcp, stripRootTypes } from './catalog/extend.ts';
-export type { BuiltOperation } from './catalog/operation.ts';
+export type { BuildOperationOptions, BuiltOperation } from './catalog/operation.ts';
 export { buildOperation } from './catalog/operation.ts';
 export type {
   BuildOperationToolsOptions,
@@ -88,24 +88,18 @@ export type {
   ZodShapeOptions,
 } from './input/zod-schema.ts';
 export { argsToZodShape } from './input/zod-schema.ts';
+export type { BuildOutputSchemaOptions } from './output/output-schema.ts';
 export { buildOutputSchema } from './output/output-schema.ts';
 export type { Pagination } from './output/pagination.ts';
 export { detectPagination, PaginationStyle, paginationHint } from './output/pagination.ts';
-export type { ExecutorRequest } from './output/result.ts';
+export type { ExecutorRequest, ToolResultOptions } from './output/result.ts';
 export { clamp, runExecutor, text, toCallToolResult, toStructuredResult } from './output/result.ts';
 export { deepNullable, resultEnvelopeSchema } from './output/result-schema.ts';
+export type { BuildSelectionSetOptions } from './output/selection.ts';
 export { buildSelectionSet } from './output/selection.ts';
 export type { HttpExecutorOptions, LocalExecutorOptions } from './runtime/executor.ts';
 export { createHttpExecutor, createLocalExecutor } from './runtime/executor.ts';
 export {
-  /**
-   * `extensions.code` on an argument-validation error. Exported so a custom tool
-   * can answer a bad call with the same code the generated ones do — a client
-   * that branches on it should not have to know which kind of tool it called.
-   */
-  BAD_INPUT,
-  /** `extensions.code` on a failure caused by the server's own configuration. */
-  BAD_TOOL_CONFIG,
   /** The `extensions.code` values on the errors this package raises, for a custom tool to answer with. */
   ErrorCode,
 } from './runtime/handlers.ts';
@@ -115,6 +109,7 @@ export type { MetaToolDeps, MetaToolName, MetaToolsOptions } from './runtime/met
 export { buildMetaTools } from './runtime/meta.ts';
 export type {
   ContextFactory,
+  ContextSource,
   CreateMcpServerOptions,
   CustomTool,
   RegisterGraphqlToolsOptions,

@@ -53,5 +53,5 @@ What it deliberately does not do, and what does it instead.
 ## Stage
 
 In use and published on npm, with semantic-release driving versions from commit messages. Several cubicecho
-services depend on it, so a breaking change needs a major version and a migration note (`MIGRATING-4.md` is the
+services depend on it, so a breaking change needs a major version and a migration note (`MIGRATING-5.md` is the
 model), and every change keeps both graphql majors (16 and 17) and both protocol eras passing.

@@ -128,7 +128,8 @@ export interface MetaToolDeps {
  * @returns One {@link CustomTool} per requested meta tool.
  */
 export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {}): CustomTool[] {
-  if (deps.searchIndex && deps.searchIndex.schema !== deps.schema) {
+  const indexIsForAnotherSchema = deps.searchIndex !== undefined && deps.searchIndex.schema !== deps.schema;
+  if (indexIsForAnotherSchema) {
     throw packageError(
       'searchIndex was built from a different schema than deps.schema. Build it with buildSearchIndex(deps.schema), or leave it out.',
     );
@@ -188,8 +189,6 @@ const META_TOOL_BUILDERS: Record<MetaToolName, MetaToolBuilder> = {
   execute: executeTool,
 };
 
-/* ------------------------------------------------------------------ tools -- */
-
 /**
  * Builds the `introspect` tool, which prints a schema overview or the SDL of one named type.
  *
@@ -225,14 +224,17 @@ function introspectTool({ prefix, deps, shows, maxChars }: MetaToolContext): Cus
         return text(overview(schema, shows), maxChars);
       }
       const type = schema.getType(typeName);
-      if (!type || isIntrospectionType(type)) {
+      const isUnknownType = !type || isIntrospectionType(type);
+      if (isUnknownType) {
         return errorText(
           `Unknown type '${typeName}'.${suggest(typeName, typeNames(schema))} ` +
             'Call with no arguments to list every type.',
         );
       }
       const depth = typeof args.depth === 'number' ? args.depth : 1;
-      return text(depth > 1 ? withReferencedTypes(schema, type, depth, maxChars) : withShapeExample(type), maxChars);
+      const showsReferencedTypes = depth > 1;
+      const body = showsReferencedTypes ? withReferencedTypes(schema, type, depth, maxChars) : withShapeExample(type);
+      return text(body, maxChars);
     },
   };
 }
@@ -256,13 +258,15 @@ function withReferencedTypes(schema: GraphQLSchema, type: GraphQLNamedType, dept
     const next: GraphQLNamedType[] = [];
     for (const name of level.flatMap(referencedTypeNames)) {
       const found = schema.getType(name);
-      if (seen.has(name) || !found || isSpecifiedScalarType(found) || isHiddenType(found)) {
+      const isSkipped = seen.has(name) || !found || isSpecifiedScalarType(found) || isHiddenType(found);
+      if (isSkipped) {
         continue;
       }
       seen.add(name);
       const block = withShapeExample(found);
       // Leaves room for the note, so a clamp never cuts a block in half.
-      if (omitted.length || used + block.length + 2 > maxChars - META_DEFAULTS.omittedNoteRoom) {
+      const isLeftOut = omitted.length > 0 || used + block.length + 2 > maxChars - META_DEFAULTS.omittedNoteRoom;
+      if (isLeftOut) {
         omitted.push(name);
         continue;
       }
@@ -272,7 +276,8 @@ function withReferencedTypes(schema: GraphQLSchema, type: GraphQLNamedType, dept
     }
     level = next;
   }
-  if (omitted.length) {
+  const hasOmittedTypes = omitted.length > 0;
+  if (hasOmittedTypes) {
     const named = omitted.slice(0, META_DEFAULTS.omittedNamesShown).join(', ');
     const more =
       omitted.length > META_DEFAULTS.omittedNamesShown
@@ -296,7 +301,8 @@ function referencedTypeNames(type: GraphQLNamedType): string[] {
   if (isInputObjectType(type)) {
     return Object.values(type.getFields()).map((field) => getNamedType(field.type).name);
   }
-  if (isObjectType(type) || isInterfaceType(type)) {
+  const declaresFields = isObjectType(type) || isInterfaceType(type);
+  if (declaresFields) {
     return [
       ...type.getInterfaces().map((iface) => iface.name),
       ...Object.values(type.getFields()).flatMap((field) => [
@@ -312,12 +318,9 @@ function referencedTypeNames(type: GraphQLNamedType): string[] {
  * The printed SDL for one type, plus a JSON shape example when it is an input
  * object.
  *
- * The overview deliberately gets no examples — it is a whole-schema listing on
- * schemas large enough to need meta tools, and one example per argument per
- * field would spend the `maxChars` budget on what this call answers better.
- * Here it is bounded and asked for: reading `orderBy: TaskOrderBy` in the
- * overview is precisely what sends an agent to introspect `TaskOrderBy`, and the
- * SDL alone leaves it to assemble the literal itself.
+ * The overview has no examples: it lists the whole schema within one `maxChars`
+ * budget. Here one type was asked for, and its SDL alone leaves an agent to
+ * assemble the literal itself.
  *
  * @param type - The type to print.
  * @returns The SDL, followed by a commented JSON example when the type is an input object that has one.
@@ -368,13 +371,15 @@ function searchTool({ prefix, deps, shows, maxChars }: MetaToolContext): CustomT
     handler: (args) => {
       const query = stringOf(args.query);
       const texts = [...(Array.isArray(args.terms) ? args.terms.map(String) : []), ...(query ? [query] : [])];
-      if (!texts.length) {
+      const hasNoSearchText = texts.length === 0;
+      if (hasNoSearchText) {
         return errorText('Pass `terms`, `query` or both.');
       }
       const limit = typeof args.limit === 'number' ? args.limit : SEARCH_DEFAULTS.limit;
       index ??= buildSearchIndex(schema);
       const hits = search(schema, index, texts, limit, shows);
-      if (!hits.length) {
+      const foundNothing = hits.length === 0;
+      if (foundNothing) {
         return text(`No type or field matches ${texts.map((t) => `'${t}'`).join(', ')}.`, maxChars);
       }
       return text(hits.join('\n'), maxChars);
@@ -408,7 +413,8 @@ function validateTool(context: MetaToolContext): CustomTool {
         return errorText(parsed.error);
       }
       const errors = validate(schema, parsed.document);
-      if (errors.length) {
+      const isInvalid = errors.length > 0;
+      if (isInvalid) {
         return invalidDocument(parsed.document, errors, context);
       }
       return text('Valid.');
@@ -455,7 +461,8 @@ function executeTool(context: MetaToolContext): CustomTool {
       }
 
       const errors = validate(deps.schema, parsed.document);
-      if (errors.length) {
+      const isInvalid = errors.length > 0;
+      if (isInvalid) {
         return invalidDocument(parsed.document, errors, context);
       }
 
@@ -470,7 +477,8 @@ function executeTool(context: MetaToolContext): CustomTool {
         return errorText('Subscriptions are not supported over MCP.');
       }
       const kind = kindOf(operation);
-      if (kind === OperationKind.Mutation && !allowMutations) {
+      const isDisallowedMutation = kind === OperationKind.Mutation && !allowMutations;
+      if (isDisallowedMutation) {
         return errorText('This server does not allow mutations through the execute tool.');
       }
 
@@ -478,7 +486,8 @@ function executeTool(context: MetaToolContext): CustomTool {
       // past the surface the generated tools expose.
       const roots = rootFieldNames(parsed.document, operation);
       const denied = roots.filter((name) => name !== TYPENAME_FIELD && !allows(name, kind));
-      if (denied.length) {
+      const hasDeniedRoots = denied.length > 0;
+      if (hasDeniedRoots) {
         return errorText(
           `Not permitted: ${denied.map((n) => `\`${n}\``).join(', ')}. ` +
             `This server exposes only part of its schema — use \`${prefix}introspect\` to see ` +
@@ -496,12 +505,10 @@ function executeTool(context: MetaToolContext): CustomTool {
         },
         () => deps.resolveContext?.(extra),
       );
-      return toCallToolResult(result, maxChars);
+      return toCallToolResult(result, { maxChars });
     },
   };
 }
-
-/* ---------------------------------------------------------------- helpers -- */
 
 /**
  * Root-field names of `operation`, expanding fragment spreads and inline fragments.
@@ -559,14 +566,16 @@ function pickOperation(
   const operations = document.definitions.filter(
     (def): def is OperationDefinitionNode => def.kind === Kind.OPERATION_DEFINITION,
   );
-  if (!operations.length) {
+  const definesNoOperation = operations.length === 0;
+  if (definesNoOperation) {
     return { error: 'The document defines no operation.' };
   }
   if (operationName) {
     const found = operations.find((op) => op.name?.value === operationName);
     return found ? { operation: found } : { error: `No operation named '${operationName}'.` };
   }
-  if (operations.length > 1) {
+  const isAmbiguous = operations.length > 1;
+  if (isAmbiguous) {
     const names = operations.map((op) => op.name?.value ?? '<anonymous>').join(', ');
     return { error: `The document defines multiple operations (${names}) — pass operationName.` };
   }
@@ -645,7 +654,8 @@ function search(
   const lines: string[] = [];
   const mentioned = new Set<string>();
   for (const [rank, group] of groupHits(schema, index.search(texts), allowed).slice(0, limit).entries()) {
-    const example = rank < SEARCH_DEFAULTS.examplesPerAnswer ? exampleFor(schema, group) : undefined;
+    const getsExample = rank < SEARCH_DEFAULTS.examplesPerAnswer;
+    const example = getsExample ? exampleFor(schema, group) : undefined;
     lines.push(example ? `${groupLine(schema, group)}\n${exampleLine(example)}` : groupLine(schema, group));
     for (const id of [...group.path.map((use) => `${use.type}.${use.field}`), ...group.evidence, group.owner]) {
       mentioned.add(id);
@@ -654,11 +664,14 @@ function search(
   // A substring the words miss, such as `Id` inside `taskId`, still turns up after the ranked answers.
   for (const needle of texts.map((t) => t.toLowerCase())) {
     for (const member of substringMatches(schema, needle)) {
-      if (lines.length >= limit) {
+      const isFull = lines.length >= limit;
+      if (isFull) {
         return lines;
       }
       const key = member.field === undefined ? member.type : `${member.type}.${member.field}`;
-      if (mentioned.has(key) || (member.field !== undefined && !allowed(member.type, member.field))) {
+      const isMentionedOrHidden =
+        mentioned.has(key) || (member.field !== undefined && !allowed(member.type, member.field));
+      if (isMentionedOrHidden) {
         continue;
       }
       mentioned.add(key);

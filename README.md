@@ -20,7 +20,7 @@ npm install @cubicecho/graphql-mcp @cubicecho/mcp-host graphql zod
 
 Node 22 or later, ESM only. All but the first are peer dependencies: `@cubicecho/mcp-host` 1, which brings the MCP SDK,
 `graphql` 16 or 17, and `zod` 4.2 or later. It serves 2026-07-28
-clients and 2025-era clients from the same handler. Upgrading from 3.x: see [MIGRATING-4.md](https://github.com/cubicecho/graphql-mcp/blob/main/MIGRATING-4.md).
+clients and 2025-era clients from the same handler. Upgrading from 4.x: see [MIGRATING-5.md](https://github.com/cubicecho/graphql-mcp/blob/main/MIGRATING-5.md); from 3.x, [MIGRATING-4.md](https://github.com/cubicecho/graphql-mcp/blob/main/MIGRATING-4.md) first.
 
 ## Quick start
 

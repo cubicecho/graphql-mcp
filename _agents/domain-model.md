@@ -108,7 +108,8 @@ The reasons behind each are in [conventions.md](conventions.md).
 - **Executor:** where GraphQL runs: in process against the schema, or over HTTP to an endpoint. Owner:
   `GraphqlExecutor` (`core/types.ts`), `createLocalExecutor`, `createHttpExecutor` (`runtime/executor.ts`).
 - **Context:** per-request values handed to the executor, such as the caller's auth. Owner:
-  `contextFromRequest` option.
+  `contextFromRequest` option over HTTP; `ContextSource` (`contextValue` or `contextFactory`, `runtime/server.ts`)
+  elsewhere.
 - **Selection set:** the fields a generated tool asks for, chosen automatically to a depth. Owner:
   `buildSelectionSet` (`output/selection.ts`).
 - **Input schema:** the JSON Schema of a tool's arguments, built from the GraphQL argument types. Owner:

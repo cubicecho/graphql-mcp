@@ -59,8 +59,9 @@ describe('buildOutputSchema leaf types', () => {
   });
 
   test('retypes custom scalars on the output side through the scalars option', () => {
-    const schema = buildOutputSchema(fieldType('scalar DateTime type Query { at: DateTime! }', 'at'), 2, {
-      DateTime: z.string(),
+    const schema = buildOutputSchema(fieldType('scalar DateTime type Query { at: DateTime! }', 'at'), {
+      maxDepth: 2,
+      scalars: { DateTime: z.string() },
     });
 
     assert.equal(schema.parse('2026-08-30'), '2026-08-30');
@@ -127,7 +128,7 @@ describe('buildOutputSchema object types', () => {
   test('omits nested objects entirely at depth 1, matching the selection set', () => {
     const sdl = 'type B { x: String! } type A { id: String! b: B! } type Query { a: A! }';
 
-    const shape = unwrap(buildOutputSchema(fieldType(sdl, 'a'), 1)).shape;
+    const shape = unwrap(buildOutputSchema(fieldType(sdl, 'a'), { maxDepth: 1 })).shape;
 
     assert.ok(shape.id);
     assert.ok(shape.__typename);
@@ -146,7 +147,7 @@ describe('buildOutputSchema object types', () => {
   test('stops cyclic types at the repeated type', () => {
     const sdl = 'type User { id: String! friends: [User!]! } type Query { user: User! }';
 
-    const shape = unwrap(buildOutputSchema(fieldType(sdl, 'user'), 10)).shape;
+    const shape = unwrap(buildOutputSchema(fieldType(sdl, 'user'), { maxDepth: 10 })).shape;
 
     // `friends` expands once, and the User inside it drops its own `friends`.
     const friend = unwrap(shape.friends).shape;
@@ -328,8 +329,8 @@ describe('buildOutputSchema and buildSelectionSet', () => {
         test(`cover exactly the same fields of ${field} at depth ${depth}, ${label}`, () => {
           const type = rootField(schema, field).type;
 
-          const selection = parse(buildSelectionSet(type, depth, given)).definitions[0];
-          const described = new Set(describedPaths(buildOutputSchema(type, depth, undefined, given)));
+          const selection = parse(buildSelectionSet(type, { maxDepth: depth, schema: given })).definitions[0];
+          const described = new Set(describedPaths(buildOutputSchema(type, { maxDepth: depth, schema: given })));
 
           assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
           const selected = new Set(selectedPaths(selection.selectionSet));
@@ -341,7 +342,7 @@ describe('buildOutputSchema and buildSelectionSet', () => {
   }
 
   describe('an expanded interface', () => {
-    const output = buildOutputSchema(rootField(schema, 'node').type, 2, undefined, schema);
+    const output = buildOutputSchema(rootField(schema, 'node').type, { maxDepth: 2, schema });
 
     test('is one object per implementation', () => {
       const post = { id: '1', status: null, author: { id: '2', name: null, __typename: 'User' }, __typename: 'Post' };

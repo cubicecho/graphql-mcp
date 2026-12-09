@@ -99,7 +99,7 @@ app.all('/mcp', createHttpHandler({ schema, extensions: [audit] }));
 
 ## Minting servers yourself
 
-`createServerFactory` projects the schema once and mints a plain `McpServer` per call. Its arguments are a context override and a [tool selection](per-request-tools.md). Connect one with the SDK's `server.connect(transport)`, which in SDK 2 accepts a `tools/call` with no `arguments`:
+`createServerFactory` projects the schema once and mints a plain `McpServer` per call. Its one argument overrides the context with `contextValue` or `contextFactory` and narrows the tools with a [`selection`](per-request-tools.md). Connect one with the SDK's `server.connect(transport)`, which in SDK 2 accepts a `tools/call` with no `arguments`:
 
 ```ts
 import { createServerFactory } from '@cubicecho/graphql-mcp';
@@ -109,7 +109,7 @@ import { schema } from './schema.js';
 const mint = createServerFactory({ schema, name: 'todo-api', version: '1.0.0' });
 
 export async function accept(transport: Transport, user: string): Promise<void> {
-  await mint({ user }, { exclude: ['create_todo'] }).connect(transport);
+  await mint({ contextValue: { user }, selection: { exclude: ['create_todo'] } }).connect(transport);
 }
 ```
 

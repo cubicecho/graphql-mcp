@@ -50,7 +50,7 @@ export const RESULT_DEFAULTS: Readonly<ResultSettings> = Object.freeze({
 
 /** How the `search` meta tool ranks and writes its answers. */
 export interface SearchSettings {
-  /** Answer lines returned when the caller gives no limit: on the benchmark, 15 or 20 found no more than 10. */
+  /** Answer lines returned when the caller gives no limit. */
   limit: number;
   /** How much a match in each part of a member counts. */
   fieldBoosts: Readonly<{ name: number; out: number; parent: number; args: number; desc: number }>;

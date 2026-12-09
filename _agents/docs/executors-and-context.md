@@ -42,7 +42,7 @@ export const handler = createHttpHandler({
 });
 ```
 
-- `headers` is a record, or a function of the call's context. That context is `undefined` unless `context` or `contextFromRequest` is set.
+- `headers` is a record, or a function of the call's context. That context is `undefined` unless `contextValue`, `contextFactory` or `contextFromRequest` is set.
 - A non-2xx response becomes `GraphQL endpoint responded 400 Bad Request`, and its body is not read. An endpoint that answers GraphQL errors with a 400 hides them.
 - A body that is not JSON, or has neither `data` nor `errors`, is reported as an error too.
 - `fetch` replaces the global `fetch`.
@@ -110,7 +110,7 @@ export const handler = createHttpHandler({
 });
 ```
 
-Anywhere else, pass `context`, as a value or as a factory of the SDK's per-call context (`ServerContext`):
+Anywhere else, pass a fixed `contextValue`, or a `contextFactory` of the SDK's per-call context (`ServerContext`):
 
 ```ts
 import { createMcpServer } from '@cubicecho/graphql-mcp';
@@ -118,12 +118,13 @@ import { schema } from './schema.js';
 
 export const server = createMcpServer({
   schema,
-  context: (extra: unknown) => ({ auth: (extra as { http?: { authInfo?: unknown } }).http?.authInfo }),
+  contextFactory: (extra: unknown) => ({ auth: (extra as { http?: { authInfo?: unknown } }).http?.authInfo }),
 });
 ```
 
-- `contextFromRequest` wins over `context`.
-- A function is always called as a factory. To pass a function as the context, return it from one.
-- Both run once per tool call, not per request. With [`toolsFor` or `serverFor`](per-request-tools.md), `contextFromRequest` runs once per request instead, before the choice.
+- `contextFromRequest` wins over both.
+- Give `contextValue` or `contextFactory`, not both: both throws when the server is built. A function given as
+  `contextValue` is the context itself and is never called.
+- A factory runs once per tool call, not per request. With [`toolsFor` or `serverFor`](per-request-tools.md), `contextFromRequest` runs once per request instead, before the choice.
 - A [custom tool](custom-tools.md) receives the SDK's per-call context, not this one.
 - SDK 2's per-call context carries `http.authInfo` but not the request's headers. Read headers in `contextFromRequest`.

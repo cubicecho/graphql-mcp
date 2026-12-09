@@ -127,6 +127,8 @@ function introspectionIn(body: unknown, where: string): IntrospectionQuery {
     return data;
   }
   const errors = Array.isArray(record.errors) ? record.errors : [];
-  const first = isRecord(errors[0]) && typeof errors[0].message === 'string' ? `: ${errors[0].message}` : '.';
+  const [firstError] = errors;
+  const hasMessage = isRecord(firstError) && typeof firstError.message === 'string';
+  const first = hasMessage ? `: ${firstError.message}` : '.';
   throw packageError(`${where} gave no introspection result (no \`__schema\`)${first}`);
 }

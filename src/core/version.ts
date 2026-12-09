@@ -1,12 +1,9 @@
 /**
  * The package's own version, read from `package.json` at load time.
  *
- * The MCP server advertises a version during `initialize`, and hardcoding it
- * meant semantic-release could bump `package.json` while every published server
- * kept announcing the version it shipped with. `createRequire` resolves
- * `../../package.json` correctly both unbuilt (from `src/core/`) and built (from
- * `dist/core/`), and needs no `resolveJsonModule` — which `rootDir: ./src` would
- * reject anyway.
+ * The MCP server advertises it during `initialize`. `createRequire` resolves
+ * `../../package.json` both unbuilt (from `src/core/`) and built (from
+ * `dist/core/`), and needs no `resolveJsonModule`, which `rootDir: ./src` rejects.
  */
 
 import { createRequire } from 'node:module';
@@ -30,8 +27,7 @@ function readVersion(): string {
     const pkg = requireJson('../../package.json') as { version?: string };
     return pkg.version ?? UNKNOWN_VERSION;
   } catch {
-    // A bundler that inlined this module without the manifest alongside it.
-    // A wrong-looking version is better than failing to start a server.
+    // A bundler that inlined this module without the manifest alongside it. The server still starts.
     return UNKNOWN_VERSION;
   }
 }

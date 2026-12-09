@@ -131,9 +131,10 @@ export function searchWords(text: string | null | undefined): string[] {
     .toLowerCase()
     .split(SEPARATOR_RE)
     .filter((word) => word.length > 1 && !NOISE_WORDS.has(word))
-    .map((word) =>
-      word.length >= SHORTEST_PLURAL && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word,
-    );
+    .map((word) => {
+      const isPlural = word.length >= SHORTEST_PLURAL && word.endsWith('s') && !word.endsWith('ss');
+      return isPlural ? word.slice(0, -1) : word;
+    });
 }
 
 /**
@@ -232,7 +233,8 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
     schema,
     search(texts) {
       const words = [...new Set(texts.flatMap(searchWords))];
-      if (!words.length) {
+      const hasNoWords = words.length === 0;
+      if (hasNoWords) {
         return [];
       }
       return engine
@@ -275,18 +277,21 @@ function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
       return;
     }
     const known = takers.get(type.name) ?? [];
-    if (known.some((taker) => taker.type === use.type && taker.field === use.field)) {
+    const isKnownTaker = known.some((taker) => taker.type === use.type && taker.field === use.field);
+    if (isKnownTaker) {
       return;
     }
     takers.set(type.name, [...known, use]);
-    if (isInputObjectType(type) && depth < SEARCH_DEFAULTS.nestedInputDepth) {
+    const shouldWalkInputFields = isInputObjectType(type) && depth < SEARCH_DEFAULTS.nestedInputDepth;
+    if (shouldWalkInputFields) {
       for (const field of Object.values(type.getFields())) {
         reach(getNamedType(field.type), use, depth + 1);
       }
     }
   };
   for (const type of Object.values(schema.getTypeMap())) {
-    if (isHiddenType(type) || !hasOutputFields(type)) {
+    const isSkipped = isHiddenType(type) || !hasOutputFields(type);
+    if (isSkipped) {
       continue;
     }
     for (const field of Object.values<AnyGraphQLField>(type.getFields())) {

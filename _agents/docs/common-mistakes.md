@@ -199,7 +199,7 @@ export const handler = createHttpHandler({
 
 ## Reading a context that was never set
 
-`headers` in `createHttpExecutor` gets `undefined` unless `context` or `contextFromRequest` is set, and reading a property of it fails every call. Fields added with `extend` also fail there, since the remote schema lacks them.
+`headers` in `createHttpExecutor` gets `undefined` unless `contextValue`, `contextFactory` or `contextFromRequest` is set, and reading a property of it fails every call. Fields added with `extend` also fail there, since the remote schema lacks them.
 
 ```ts
 import { createHttpExecutor, createHttpHandler } from '@cubicecho/graphql-mcp';

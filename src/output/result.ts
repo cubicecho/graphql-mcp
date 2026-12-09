@@ -12,6 +12,7 @@ import type { CallToolResult } from '@cubicecho/mcp-host';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 
 /**
  * Truncates `value` to `maxChars`, appending a note that says how much was cut
@@ -28,7 +29,8 @@ import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } fro
  * @returns `value` unchanged when it fits, otherwise its first `maxChars` characters followed by the note.
  */
 export function clamp(value: string, maxChars: number, hint?: string): string {
-  if (value.length <= maxChars) {
+  const fits = value.length <= maxChars;
+  if (fits) {
     return value;
   }
   const advice = adviceFor(hint);
@@ -93,7 +95,8 @@ export function invalidDocumentResult(
   let used = 0;
   for (const type of involved) {
     const cost = type.sdl.length + 2;
-    if (used + cost > budget) {
+    const wouldOverflow = used + cost > budget;
+    if (wouldOverflow) {
       omitted.push(type.name);
       continue;
     }
@@ -101,10 +104,12 @@ export function invalidDocumentResult(
     used += cost;
   }
   const parts = [listing];
-  if (shown.length) {
+  const hasShownTypes = shown.length > 0;
+  if (hasShownTypes) {
     parts.push(`${INVOLVED_TYPES_HEADING}\n${shown.join('\n\n')}`);
   }
-  if (omitted.length) {
+  const hasOmittedTypes = omitted.length > 0;
+  if (hasOmittedTypes) {
     parts.push(`Also involved, left out for size: ${omitted.join(', ')}. ${advice}`);
   }
   return { content: [{ type: 'text', text: clamp(parts.join('\n\n'), maxChars) }], isError: true };
@@ -129,6 +134,21 @@ export interface TruncationRecord {
 
 const PARTIAL_NOTE = 'Partial result: some fields failed and are null in `data`; the rest is valid. See `errors`.';
 
+/** How {@link toCallToolResult} and {@link toStructuredResult} fit a result into its budget. */
+export interface ToolResultOptions {
+  /**
+   * Character budget for the serialized envelope; past it, array elements are dropped from `data`.
+   *
+   * @defaultValue `RESULT_DEFAULTS.maxChars`
+   */
+  maxChars?: number;
+  /**
+   * Advice added to the `truncated` record when the result is cut. {@link paginationHint} supplies one naming the
+   * field's paging argument.
+   */
+  hint?: string;
+}
+
 /**
  * Wraps a GraphQL result as an MCP tool result. `isError` is set only when no usable data came back, so a partial
  * result stays usable and carries a `note` saying that some fields failed. Errors are condensed to `message`, `path`
@@ -136,19 +156,18 @@ const PARTIAL_NOTE = 'Partial result: some fields failed and are null in `data`;
  * `truncated` member records what went, so the body stays parseable.
  *
  * @param result - The executor's GraphQL result.
- * @param maxChars - Character budget before truncation.
- * @param [hint] - Optional advice added to the `truncated` record — {@link paginationHint}
- *   supplies one naming the field's paging argument.
+ * @param [options] - The character budget and the truncation hint.
  * @returns A tool result whose one text block is the JSON envelope, with `isError` set as described above.
  */
 export function toCallToolResult(
   result: GraphqlResult,
-  maxChars = RESULT_DEFAULTS.maxChars,
-  hint?: string,
+  { maxChars = RESULT_DEFAULTS.maxChars, hint }: ToolResultOptions = {},
 ): CallToolResult {
   const errors = result.errors ?? [];
   const hasData = hasUsableData(result.data);
-  const failed = errors.length > 0 && !hasData;
+  const hasErrors = errors.length > 0;
+  const failed = hasErrors && !hasData;
+  const isPartial = hasErrors && hasData;
 
   /** The envelope around whatever `data` survived, serialized. */
   const envelope = (data: unknown, truncated?: TruncationRecord): string => {
@@ -156,10 +175,10 @@ export function toCallToolResult(
     if (data !== undefined) {
       payload.data = data;
     }
-    if (errors.length) {
+    if (hasErrors) {
       payload.errors = errors.map(condense);
     }
-    if (errors.length && hasData) {
+    if (isPartial) {
       payload.note = PARTIAL_NOTE;
     }
     if (truncated) {
@@ -170,7 +189,8 @@ export function toCallToolResult(
   };
 
   const whole = envelope(result.data);
-  const body = whole.length <= maxChars ? whole : shrink(envelope, result.data, maxChars, hint);
+  const wholeFits = whole.length <= maxChars;
+  const body = wholeFits ? whole : shrink(envelope, result.data, maxChars, hint);
   return { content: [{ type: 'text', text: body }], isError: failed };
 }
 
@@ -182,18 +202,14 @@ export function toCallToolResult(
  * value JSON would rewrite (a `Date`, a class instance) arrives as the JSON the text carries.
  *
  * @param result - The executor's GraphQL result.
- * @param maxChars - Character budget before truncation.
- * @param [hint] - Optional advice added to the `truncated` record, as for {@link toCallToolResult}.
+ * @param [options] - The character budget and the truncation hint, as for {@link toCallToolResult}.
  * @returns The tool result, with `structuredContent` unless `isError` is set.
  */
-export function toStructuredResult(
-  result: GraphqlResult,
-  maxChars = RESULT_DEFAULTS.maxChars,
-  hint?: string,
-): CallToolResult {
-  const plain = toCallToolResult(result, maxChars, hint);
+export function toStructuredResult(result: GraphqlResult, options: ToolResultOptions = {}): CallToolResult {
+  const plain = toCallToolResult(result, options);
   const [block] = plain.content;
-  if (plain.isError || block?.type !== 'text') {
+  const getsNoStructuredContent = plain.isError || block?.type !== 'text';
+  if (getsNoStructuredContent) {
     return plain;
   }
   return { ...plain, structuredContent: JSON.parse(block.text) };
@@ -203,7 +219,7 @@ export function toStructuredResult(
  * Fits the envelope into `maxChars` by dropping array elements from `data`. Every array is capped at the same length,
  * found by bisection, so the result keeps the shape that was asked for instead of showing one full collection and one
  * empty one. If even an empty `data` does not fit, `data` is left out and the errors stay attached. If the diagnostics
- * alone exceed the budget, the budget is missed, because a body that cannot be parsed is worse than a long one.
+ * alone exceed the budget, the body stays whole and parseable and misses the budget.
  *
  * @param envelope - Serializes a `data` value and an optional truncation record into the body.
  * @param data - The result's `data` before any cut.
@@ -225,13 +241,12 @@ function shrink(
   let best: string | undefined;
   while (low <= high) {
     const keep = Math.floor((low + high) / 2);
-    const counter = { dropped: 0 };
-    const capped = capArrays(data, keep, counter);
+    const { capped, dropped } = capArrays(data, keep);
     // A cap that drops nothing yields the oversized body we already rejected.
-    const candidate = counter.dropped
-      ? envelope(capped, { droppedItems: counter.dropped, totalItems, advice })
-      : envelope(capped);
-    if (candidate.length <= maxChars && counter.dropped) {
+    const droppedSome = dropped > 0;
+    const candidate = droppedSome ? envelope(capped, { droppedItems: dropped, totalItems, advice }) : envelope(capped);
+    const fitsAfterDropping = candidate.length <= maxChars && droppedSome;
+    if (fitsAfterDropping) {
       best = candidate;
       low = keep + 1;
     } else {
@@ -241,23 +256,38 @@ function shrink(
   return best ?? envelope(undefined, { dataOmitted: true, totalItems, advice });
 }
 
+/** A JSON value with its arrays capped, and how many elements the cap dropped. */
+interface Capped {
+  /** The capped copy. */
+  capped: unknown;
+  /** How many array elements were dropped, anywhere under the value. */
+  dropped: number;
+}
+
 /**
  * `value` with every array under it cut to `keep` elements, counting what went.
  *
  * @param value - The JSON value to cap.
  * @param keep - The most elements any array may keep.
- * @param counter - Running total of dropped elements, which this call adds to.
- * @returns A capped copy. A value that is neither an array nor a plain object is returned as it is.
+ * @returns A capped copy and the number of elements dropped. A value that is neither an array nor a plain object is
+ *   returned as it is, with nothing dropped.
  */
-function capArrays(value: unknown, keep: number, counter: { dropped: number }): unknown {
+function capArrays(value: unknown, keep: number): Capped {
   if (Array.isArray(value)) {
-    counter.dropped += Math.max(0, value.length - keep);
-    return value.slice(0, keep).map((item) => capArrays(item, keep, counter));
+    const items = value.slice(0, keep).map((item) => capArrays(item, keep));
+    return {
+      capped: items.map((item) => item.capped),
+      dropped: items.reduce((total, item) => total + item.dropped, Math.max(0, value.length - keep)),
+    };
   }
   if (isPlainObject(value)) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, capArrays(item, keep, counter)]));
+    const entries = Object.entries(value).map(([key, item]) => [key, capArrays(item, keep)] as const);
+    return {
+      capped: Object.fromEntries(entries.map(([key, item]) => [key, item.capped])),
+      dropped: entries.reduce((total, [, item]) => total + item.dropped, 0),
+    };
   }
-  return value;
+  return { capped: value, dropped: 0 };
 }
 
 /**
@@ -293,8 +323,7 @@ function longestArray(value: unknown): number {
 }
 
 /**
- * Whether `value` is a JSON object rather than an array or a scalar. A GraphQL
- * result is plain JSON, so a prototype check would be ceremony — but a custom
+ * Whether `value` is a JSON object rather than an array or a scalar. A custom
  * executor can return anything, and walking a `Date` or a class instance field
  * by field would rewrite it into something the caller never returned.
  *
@@ -380,7 +409,8 @@ export async function runWithContext(
  * @returns `false` when `data` is `null`, absent, or holds only `null` root fields.
  */
 function hasUsableData(data: Record<string, unknown> | null | undefined): boolean {
-  if (data === null || data === undefined) {
+  const isAbsent = data === null || data === undefined;
+  if (isAbsent) {
     return false;
   }
   return Object.values(data).some((value) => value !== null);
@@ -390,20 +420,21 @@ function hasUsableData(data: Record<string, unknown> | null | undefined): boolea
  * Keeps the parts of a GraphQL error an agent can act on.
  *
  * Empty containers are dropped, not just absent ones: graphql-js initialises
- * `extensions` to `{}` on every `GraphQLError`, so a truthiness check alone puts
- * a useless `"extensions": {}` on every local-executor failure — the exact kind
- * of noise this function exists to remove.
+ * `extensions` to `{}` on every `GraphQLError`.
  *
  * @param error - The error as the executor reported it.
  * @returns A new error with `message`, plus `path` and `extensions` when they are not empty.
  */
 function condense(error: GraphqlError): GraphqlError {
   const condensed: GraphqlError = { message: error.message };
-  if (error.path?.length) {
+  const hasPath = (error.path?.length ?? 0) > 0;
+  if (hasPath) {
     condensed.path = error.path;
   }
-  if (error.extensions && Object.keys(error.extensions).length) {
-    condensed.extensions = error.extensions;
+  const { extensions } = error;
+  const hasExtensions = isRecord(extensions) && Object.keys(extensions).length > 0;
+  if (hasExtensions) {
+    condensed.extensions = extensions;
   }
   return condensed;
 }

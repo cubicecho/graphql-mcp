@@ -29,6 +29,12 @@ export function rootKindsOf(schema: GraphQLSchema): Map<string, OperationKind> {
   return new Map(operationRoots(schema).map(([root, kind]) => [root.name, kind]));
 }
 
+/** Reads the root type each operation kind starts from. */
+const ROOT_TYPE_BY_KIND = {
+  [OperationKind.Query]: (schema) => schema.getQueryType(),
+  [OperationKind.Mutation]: (schema) => schema.getMutationType(),
+} satisfies Record<OperationKind, (schema: GraphQLSchema) => GraphQLObjectType | null | undefined>;
+
 /**
  * Finds a root field by its operation kind and name.
  *
@@ -38,6 +44,6 @@ export function rootKindsOf(schema: GraphQLSchema): Map<string, OperationKind> {
  * @returns The field, or `undefined` when the root type or the field is missing.
  */
 export function rootFieldOf(schema: GraphQLSchema, kind: OperationKind, name: string): AnyGraphQLField | undefined {
-  const root = kind === OperationKind.Mutation ? schema.getMutationType() : schema.getQueryType();
+  const root = ROOT_TYPE_BY_KIND[kind](schema);
   return root?.getFields()[name];
 }

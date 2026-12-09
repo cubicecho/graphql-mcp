@@ -204,10 +204,6 @@ export type ExampleDepth = number | ((field: AnyGraphQLField, kind: OperationKin
 export const NameCase = {
   Snake: 'snake',
   Preserve: 'preserve',
-  /** @deprecated Use `NameCase.Snake`; removed in the next major. */
-  snake: 'snake',
-  /** @deprecated Use `NameCase.Preserve`; removed in the next major. */
-  preserve: 'preserve',
 } as const;
 export type NameCase = (typeof NameCase)[keyof typeof NameCase];
 
@@ -222,10 +218,6 @@ export type NameCase = (typeof NameCase)[keyof typeof NameCase];
 export const MutationHints = {
   Uniform: 'uniform',
   ByName: 'byName',
-  /** @deprecated Use `MutationHints.Uniform`; removed in the next major. */
-  uniform: 'uniform',
-  /** @deprecated Use `MutationHints.ByName`; removed in the next major. */
-  byName: 'byName',
 } as const;
 export type MutationHints = (typeof MutationHints)[keyof typeof MutationHints];
 
@@ -443,10 +435,12 @@ export function exposureOf(options: ExposureOptions): (field: AnyGraphQLField, k
     if (excluded?.(field.name, kind)) {
       return false;
     }
-    if (included && !included(field.name, kind)) {
+    const isNotIncluded = included !== undefined && !included(field.name, kind);
+    if (isNotIncluded) {
       return false;
     }
-    if (options.filter !== undefined && !options.filter(field, kind)) {
+    const isFilteredOut = options.filter !== undefined && !options.filter(field, kind);
+    if (isFilteredOut) {
       return false;
     }
     return !mcpExtensionsOf(field)?.hidden;
@@ -560,7 +554,9 @@ function decorated(descriptor: ToolDescriptor, decoration: Decoration): ToolDesc
 function applyPatch(descriptor: ToolDescriptor, patch: ToolDescriptor | Partial<ToolDescriptor>): ToolDescriptor {
   // A replaced `inputSchema` under the generated `description` would describe arguments the tool now rejects, so
   // that pairing is refused at boot. A mapper that keeps the same keys sets no `inputSchema` and never trips it.
-  if (patch.mapArgs && patch.inputSchema && patch.description === undefined) {
+  const remapsUnderGeneratedDescription =
+    patch.mapArgs !== undefined && patch.inputSchema !== undefined && patch.description === undefined;
+  if (remapsUnderGeneratedDescription) {
     throw packageError(
       `tool '${descriptor.name}' sets \`mapArgs\` and \`inputSchema\` without a ` +
         "`description`. The generated description still lists the field's own arguments, " +
@@ -572,7 +568,8 @@ function applyPatch(descriptor: ToolDescriptor, patch: ToolDescriptor | Partial<
   if (patch.annotations) {
     merged.annotations = { ...descriptor.annotations, ...patch.annotations };
   }
-  if (patch.title !== undefined && patch.annotations?.title === undefined) {
+  const titleNeedsMirroring = patch.title !== undefined && patch.annotations?.title === undefined;
+  if (titleNeedsMirroring) {
     merged.annotations = { ...merged.annotations, title: patch.title };
   }
   return merged;
@@ -606,13 +603,10 @@ function applyExtensions(descriptor: ToolDescriptor, extensions: McpFieldExtensi
 /**
  * Everything {@link toDescriptor} needs about one field beyond the field itself.
  *
- * One object rather than a positional list because `buildTools` calls
- * `toDescriptor` *twice* — once to build, and again to rebuild when a `decorate`
- * patch changes what the operation selects. A per-field input added as a
- * parameter is easy to forward at the first call site and forget at the second,
- * and the result is silently wrong for exactly the tools a patch touched. With
- * an object the rebuild spreads what it was built with and overrides the one key
- * that changed.
+ * `buildTools` calls `toDescriptor` twice: once to build, and again to rebuild
+ * when a `decorate` patch changes what the operation selects. The rebuild spreads
+ * these options and overrides the one key that changed, so every field reaches
+ * both calls.
  */
 interface DescriptorOptions {
   /** The schema the field belongs to, so an interface return type can be expanded. */
@@ -649,7 +643,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
     mutationHints = MutationHints.Uniform,
     exampleDepth = TOOL_DEFAULTS.exampleDepth,
   } = options;
-  const { query, operationName, argNames, selection } = buildOperation(kind, field, selectionDepth, schema);
+  const { query, operationName, argNames, selection } = buildOperation(kind, field, { selectionDepth, schema });
   const pageHint = paginationHint(field.args);
   // Resolved once and passed to all three: the argument prose warns about an explicit `null` only where one can
   // still be sent, so the schema and the description must be built at the same mode.
@@ -662,14 +656,14 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
       field,
       kind,
       selection,
-      gaps: selectionGaps(field.type, selectionDepth, schema),
+      gaps: selectionGaps(field.type, { maxDepth: selectionDepth, schema }),
       nullBranches,
       exampleDepth,
     }),
     inputSchema: argsToZodShape(field.args, { ...shape, nullBranches }),
     // `nullBranches` is an input concern, the ability to send an explicit null. An output schema describes what
     // comes back, which the caller does not choose, so it keeps its null branches.
-    outputSchema: buildOutputSchema(field.type, selectionDepth, shape.scalars, schema),
+    outputSchema: buildOutputSchema(field.type, { maxDepth: selectionDepth, scalars: shape.scalars, schema }),
     dataKey: field.name,
     annotations: annotationsFor(kind, field.name, humanize(field.name), mutationHints),
     query,
@@ -759,12 +753,14 @@ function buildDescription({
     lines.push('Returns this fixed selection (chosen automatically — not requestable):');
     lines.push(selection);
   }
-  // Without these lines a left-out field is absent with no trace (issues #11 and #12).
-  if (gaps.needArguments.length > 0) {
+  // Without these lines a left-out field is absent with no trace.
+  const hasFieldsNeedingArguments = gaps.needArguments.length > 0;
+  if (hasFieldsNeedingArguments) {
     lines.push('');
     lines.push(`Not selected, because they require arguments: ${gaps.needArguments.join(', ')}`);
   }
-  if (gaps.unexpanded.length > 0) {
+  const hasUnexpandedTypes = gaps.unexpanded.length > 0;
+  if (hasUnexpandedTypes) {
     lines.push('');
     lines.push(
       `Only the interface's own fields are selected, because it has more than ${TOOL_DEFAULTS.maxImplementations} implementations: ${gaps.unexpanded.join(', ')}`,
@@ -797,8 +793,7 @@ export function describeArguments(
   const header = examples.some(Boolean)
     ? 'Arguments (`shape:` shows a minimal JSON example — required fields only):'
     : 'Arguments:';
-  // An example takes its own line, never appended to the argument line: the
-  // default there is a GraphQL literal, and two syntaxes together read as one.
+  // An example takes its own line: the default on the argument line is a GraphQL literal.
   const listed = args.flatMap((arg, index) => {
     const line = `- ${describeArgument(arg, nullBranches)}`;
     const example = examples[index];
@@ -811,8 +806,7 @@ export function describeArguments(
  * One argument's description line: name, type, its default, and any deprecation.
  *
  * The default is shown because an agent told only the type cannot tell whether omitting the argument returns
- * everything or a server-chosen page. Exported for sibling modules so there is one renderer, and deliberately not
- * re-exported from `index.ts` because it is not public API.
+ * everything or a server-chosen page. Exported for sibling modules, and not re-exported from `index.ts`.
  *
  * @param arg - The argument to describe.
  * @param [nullBranches] - The setting the input schema was built at; decides whether the line warns about `null`.

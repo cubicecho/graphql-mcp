@@ -37,7 +37,8 @@ export interface McpHttpHandler {
 export interface HttpHandlerOptions extends CreateMcpServerOptions {
   /**
    * Derive per-request GraphQL context from the HTTP request (e.g. read an auth header or `req.ip`). Takes precedence
-   * over the `context` option and lets you key context off the real request rather than the SDK's per-request context.
+   * over `contextValue` and `contextFactory` and lets you key context off the real request rather than the SDK's
+   * per-request context.
    */
   contextFromRequest?: (req: McpHttpRequest) => unknown | Promise<unknown>;
   /**

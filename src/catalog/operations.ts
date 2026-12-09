@@ -252,7 +252,7 @@ function toDocument(source: OperationSource): DocumentNode {
 /**
  * Validates the merged document, minus `NoUnusedFragmentsRule`.
  *
- * That one rule is dropped deliberately: a shared `fragments.graphql` passed
+ * That one rule is dropped: a shared `fragments.graphql` passed
  * alongside a glob of operation files legitimately defines fragments that not
  * every run uses. Everything else is kept, which is where duplicate operation
  * names, unknown fields (with graphql-js's "Did you mean"), and mistyped
@@ -334,8 +334,7 @@ function toDescriptor(
     inputSchema: toInputSchema(args, variables, options, nullBranches),
     outputSchema: buildSelectionOutputSchema(schema, definition, document, options.scalars),
     dataKey: unwrappedRootKey(schema, definition, document),
-    // `byName` reads the *operation* name here, which is a better signal than a
-    // generated field name: the author chose it.
+    // `byName` reads the *operation* name here, which its author chose.
     annotations: annotationsFor(kind, operationName, title, options.mutationHints),
     query,
     operationName,
@@ -374,7 +373,8 @@ function toInputSchema(
     inputField: options.inputField,
   });
   variables.forEach((variable, index) => {
-    if (!variable.defaultValue || variable.type.kind !== Kind.NON_NULL_TYPE) {
+    const isNonNullWithDefault = variable.defaultValue !== undefined && variable.type.kind === Kind.NON_NULL_TYPE;
+    if (!isNonNullWithDefault) {
       return;
     }
     const name = args[index].name;
@@ -390,9 +390,7 @@ function toInputSchema(
  * The synthetic `astNode` is what makes both default readers correct with no
  * branch of their own: `defaultJsonOf` runs `valueFromASTUntyped` over it and
  * gets an enum's *name* (which is what crosses the wire), and `defaultOf`
- * prints the GraphQL literal a caller would actually write. Keeping the
- * construction in one place is also the mitigation for graphql v17, which
- * reworks `defaultValue`.
+ * prints the GraphQL literal a caller would actually write.
  *
  * @param schema - The schema that resolves the variable's type.
  * @param variable - The variable definition to convert.
@@ -403,7 +401,8 @@ function toArgument(schema: GraphQLSchema, variable: VariableDefinitionNode): Gr
   const type = typeFromAST(schema, variable.type);
   // Unreachable in practice, because `validate` rejects a variable whose type is not an input type, but the cast
   // below needs a check to justify it.
-  if (!type || !isInputType(type)) {
+  const isKnownInputType = type !== undefined && isInputType(type);
+  if (!isKnownInputType) {
     throw packageError(`variable \`$${name}\` is not a GraphQL input type.`);
   }
   return {
@@ -493,10 +492,12 @@ function leadingComments(node: { loc?: OperationDefinitionNode['loc'] }): string
   let next = node.loc?.startToken;
   let token = next?.prev;
   while (next && token && token.kind === TokenKind.COMMENT) {
-    if (next.line - token.line > 1) {
+    const isSeparatedByBlankLine = next.line - token.line > 1;
+    if (isSeparatedByBlankLine) {
       break;
     }
-    if (token.prev && token.prev.line === token.line) {
+    const followsCodeOnItsLine = token.prev?.line === token.line;
+    if (followsCodeOnItsLine) {
       break;
     }
     const value = token.value?.trim();
