@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { introspectionFromSchema, printSchema } from 'graphql';
 import { makeTodoSchema, TODO_SDL } from '../core/fixtures.test.ts';
 import { loadSchema } from './load-schema.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'graphql-mcp-load-'));
+let dir = '';
+
+before(() => {
+  dir = mkdtempSync(join(tmpdir(), 'graphql-mcp-load-'));
+});
+
+after(() => rmSync(dir, { recursive: true, force: true }));
 
 /**
  * Writes a file into the suite's temporary folder.

@@ -797,40 +797,45 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // `params.arguments` is optional in the MCP schema, and a field taking no
       // arguments gives a client nothing to put there — so this is the natural call,
       // not a malformed one. SDK 1 rejected it; SDK 2 hands the schema `{}`.
-      test('a no-argument tool is callable with no arguments at all', async () => {
+      test('a no-argument tool is callable with no arguments at all', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const result = parseResult(await client.callTool({ name: 'schedule' }));
         assert.notEqual(result.isError, true, JSON.stringify(result));
         assert.deepEqual(result.data, { schedule: null });
       });
 
-      test('so is a tool whose arguments are all optional', async () => {
+      test('so is a tool whose arguments are all optional', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const result = parseResult(await client.callTool({ name: 'tasks' }));
         assert.notEqual(result.isError, true, JSON.stringify(result));
         assert.deepEqual(result.data, { tasks: null });
       });
 
-      test('arguments that are sent still reach the operation', async () => {
+      test('arguments that are sent still reach the operation', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const result = parseResult(await client.callTool({ name: 'tasks', arguments: { limit: 3 } }));
         assert.notEqual(result.isError, true, JSON.stringify(result));
       });
 
-      test('a request that is not a tool call passes through untouched', async () => {
+      test('a request that is not a tool call passes through untouched', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((tool) => tool.name).sort(), ['schedule', 'tasks']);
       });
 
       // `prompts/get` had the same shape of bug under SDK 1: a prompt registered
       // with an empty argument schema was uncallable by a client that sent nothing.
-      test('a prompt with an empty argument schema is gettable with no arguments at all', async () => {
+      test('a prompt with an empty argument schema is gettable with no arguments at all', async (t) => {
         const mcp = server();
         mcp.registerPrompt('triage', { title: 'Triage', description: 'How to triage a task.', argsSchema: {} }, () => ({
           messages: [{ role: 'user', content: { type: 'text', text: 'Triage it.' } }],
         }));
         const client = await connect(mcp);
+        t.after(() => client.close());
         const result = await client.getPrompt({ name: 'triage' });
         assert.equal(result.messages.length, 1);
       });
@@ -1062,13 +1067,15 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // capability once a transport is attached, so a prompt added after `connect`
       // answers `prompts/get` while the capabilities told the client there were none —
       // and a client that reads capabilities never asks.
-      test('a prompt registered in the hook is advertised in the capabilities', async () => {
+      test('a prompt registered in the hook is advertised in the capabilities', async (t) => {
         const client = await connect(factory(addPrompt)());
+        t.after(() => client.close());
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
       });
 
-      test('and the client can fetch it', async () => {
+      test('and the client can fetch it', async (t) => {
         const client = await connect(factory(addPrompt)());
+        t.after(() => client.close());
         const { prompts } = await client.listPrompts();
         assert.deepEqual(
           prompts.map((prompt) => prompt.name),
@@ -1076,14 +1083,16 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
       });
 
-      test('the hook runs once per server the factory mints', async () => {
+      test('the hook runs once per server the factory mints', async (t) => {
         let calls = 0;
         const build = factory((server) => {
           calls += 1;
           addPrompt(server);
         });
         const first = await connect(build());
+        t.after(() => first.close());
         const second = await connect(build());
+        t.after(() => second.close());
         assert.equal(calls, 2);
         assert.equal((await first.listPrompts()).prompts.length, 1);
         assert.equal((await second.listPrompts()).prompts.length, 1);
@@ -1096,8 +1105,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       const names = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
 
-      test('a tool registered in the hook is listed alongside the generated ones', async () => {
+      test('a tool registered in the hook is listed alongside the generated ones', async (t) => {
         const client = await connect(factory((server) => registerTool(server, 'ping'))());
+        t.after(() => client.close());
         assert.deepEqual(await names(client), ['ping', 'tasks']);
       });
 
@@ -1184,10 +1194,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
     }
   `);
 
-      test('the whole listing is something a client can actually read', async () => {
+      test('the whole listing is something a client can actually read', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         const size = JSON.stringify(tools).length;
         // The bound is the order of magnitude, not the byte: four tables render at
@@ -1196,10 +1207,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(size < 20_000, `tools/list rendered ${size} bytes`);
       });
 
-      test('and the relation filters are still there to be used', async () => {
+      test('and the relation filters are still there to be used', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         // The whole document, not just `properties`: a shared type is hoisted into `definitions`.
         const advertised = JSON.stringify(tools.find((tool) => tool.name === 'tasks')?.inputSchema);
@@ -1207,10 +1219,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(advertised.includes('triggers'));
       });
 
-      test('a shared filter is named after its GraphQL type, not by position', async () => {
+      test('a shared filter is named after its GraphQL type, not by position', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         const advertised = tools.find((tool) => tool.name === 'tasks')?.inputSchema as Record<string, unknown>;
         assert.doesNotMatch(JSON.stringify(advertised), /__schema\d/);

@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, type TestContext, test } from 'node:test';
 import type { McpExtension } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { Client } from '@modelcontextprotocol/client';
@@ -86,15 +86,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
     }
 
     describe('createHttpHandler', () => {
-      let server: { url: URL; close: () => void };
-      const seenContexts: unknown[] = [];
-
-      before(async () => {
+      /**
+       * Hosts a todo handler for one test, recording the context of each call.
+       *
+       * @param t - The test, which closes the server when it ends.
+       * @returns Where it is hosted and the contexts its executor saw.
+       */
+      async function hostRecording(t: TestContext): Promise<{ url: URL; seenContexts: unknown[] }> {
+        const seenContexts: unknown[] = [];
         const { schema, root } = makeTodoSchema();
         const localExecutor = createLocalExecutor(schema, { rootValue: root });
         const handler = createHttpHandler({
           schema,
-          // Capture the per-request context so we can assert contextFromRequest works.
           executor: async (request) => {
             seenContexts.push(request.context);
             return localExecutor(request);
@@ -104,20 +107,22 @@ for (const [era, connectEra] of BOTH_ERAS) {
             address: req.socket.remoteAddress,
           }),
         });
-        server = await host(handler);
-      });
+        const server = await host(handler);
+        t.after(() => server.close());
+        return { url: server.url, seenContexts };
+      }
 
-      after(() => server.close());
-
-      test('lists the schema tools over HTTP', async () => {
-        const client = await connect(server.url);
+      test('lists the schema tools over HTTP', async (t) => {
+        const { url } = await hostRecording(t);
+        const client = await connect(url);
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
         await client.close();
       });
 
-      test('calls a mutation then reads it back over HTTP', async () => {
-        const client = await connect(server.url);
+      test('calls a mutation then reads it back over HTTP', async (t) => {
+        const { url } = await hostRecording(t);
+        const client = await connect(url);
         const created = await client.callTool({
           name: 'create_todo',
           arguments: { input: { userId: 'u9', description: 'via http' } },
@@ -132,17 +137,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       // Every argument of `todos` is optional, so a client has nothing to put in
       // `params.arguments` and the MCP schema lets it leave the key out entirely.
-      test('a call that omits its arguments is answered, not rejected', async () => {
-        const client = await connect(server.url);
+      test('a call that omits its arguments is answered, not rejected', async (t) => {
+        const { url } = await hostRecording(t);
+        const client = await connect(url);
         const result = await client.callTool({ name: 'todos' });
         assert.equal((result as TextResult).isError, false);
         assert.ok(JSON.parse((result as TextResult).content[0].text).data.todos.length > 0);
         await client.close();
       });
 
-      test('contextFromRequest is handed the Node request itself, socket and all', async () => {
-        seenContexts.length = 0;
-        const client = await connect(server.url);
+      test('contextFromRequest is handed the Node request itself, socket and all', async (t) => {
+        const { url, seenContexts } = await hostRecording(t);
+        const client = await connect(url);
         await client.callTool({ name: 'todos', arguments: {} });
         // The SDK rebuilds a web Request without the socket; the handler carries the Node one through.
         assert.ok(
@@ -152,9 +158,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('derives per-request context from the HTTP request', async () => {
-        seenContexts.length = 0;
-        const client = await connect(server.url);
+      test('derives per-request context from the HTTP request', async (t) => {
+        const { url, seenContexts } = await hostRecording(t);
+        const client = await connect(url);
         await client.callTool({ name: 'todos', arguments: {} });
         // The executor saw a context built from contextFromRequest (auth header absent ⇒ null).
         assert.ok(seenContexts.some((ctx) => ctx !== undefined && (ctx as { auth: unknown }).auth === null));
@@ -274,14 +280,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
     describe('createHttpHandler with toolsFor', () => {
       // The case two hosts wrote their own handler for: the tools offered depend on
       // who is calling, and who is calling is only known from the request.
-      let hosted: { url: URL; close: () => void };
-      const resolved: unknown[] = [];
-      const seenByCalls: unknown[] = [];
-
-      before(async () => {
+      /**
+       * Hosts a handler whose tools depend on the caller's `x-role`, for one test.
+       *
+       * @param t - The test, which closes the server when it ends.
+       * @returns Where it is hosted, the contexts resolved for each POST, and the contexts calls ran with.
+       */
+      async function hostByRole(t: TestContext): Promise<{ url: URL; resolved: unknown[]; seenByCalls: unknown[] }> {
+        const resolved: unknown[] = [];
+        const seenByCalls: unknown[] = [];
         const { schema, root } = makeTodoSchema();
         const localExecutor = createLocalExecutor(schema, { rootValue: root });
-        hosted = await host(
+        const hosted = await host(
           createHttpHandler({
             schema,
             executor: async (request) => {
@@ -301,13 +311,14 @@ for (const [era, connectEra] of BOTH_ERAS) {
                 : { exclude: ['create_todo', 'set_completed'] },
           }),
         );
-      });
+        t.after(() => hosted.close());
+        return { url: hosted.url, resolved, seenByCalls };
+      }
 
-      after(() => hosted.close());
-
-      test('each caller is listed the tools chosen for it, whoever asked first', async () => {
-        const reader = await connectAs(hosted.url, 'reader');
-        const writer = await connectAs(hosted.url, 'writer');
+      test('each caller is listed the tools chosen for it, whoever asked first', async (t) => {
+        const { url } = await hostByRole(t);
+        const reader = await connectAs(url, 'reader');
+        const writer = await connectAs(url, 'writer');
         assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
         assert.deepEqual((await writer.listTools()).tools.map((t) => t.name).sort(), [
           'create_todo',
@@ -320,8 +331,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await writer.close();
       });
 
-      test('a tool left out for a caller is not there to call', async () => {
-        const reader = await connectAs(hosted.url, 'reader');
+      test('a tool left out for a caller is not there to call', async (t) => {
+        const { url } = await hostByRole(t);
+        const reader = await connectAs(url, 'reader');
         await assert.rejects(
           reader.callTool({ name: 'create_todo', arguments: { input: { description: 'x' } } }),
           /not found/,
@@ -329,10 +341,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await reader.close();
       });
 
-      test('the context is resolved once per request and is the one the call runs with', async () => {
-        const writer = await connectAs(hosted.url, 'writer');
+      test('the context is resolved once per request and is the one the call runs with', async (t) => {
+        const { url, resolved, seenByCalls } = await hostByRole(t);
+        const writer = await connectAs(url, 'writer');
         resolved.length = 0;
-        seenByCalls.length = 0;
         await writer.callTool({ name: 'todos', arguments: {} });
         assert.equal(resolved.length, 1);
         assert.deepEqual(seenByCalls, resolved);
@@ -466,32 +478,37 @@ for (const [era, connectEra] of BOTH_ERAS) {
     });
 
     describe('createHttpHandler with extensions', () => {
-      let hosted: { url: URL; close: () => void };
-      const calls: string[] = [];
-
-      before(async () => {
+      /**
+       * Hosts a todo handler with the audit extension, for one test.
+       *
+       * @param t - The test, which closes the server when it ends.
+       * @returns Where it is hosted and the tools the extension saw called.
+       */
+      async function hostAudited(t: TestContext): Promise<{ url: URL; calls: string[] }> {
+        const calls: string[] = [];
         const { schema, root } = makeTodoSchema();
-        hosted = await host(
+        const hosted = await host(
           createHttpHandler({
             schema,
             executor: createLocalExecutor(schema, { rootValue: root }),
             extensions: [audit(calls)],
           }),
         );
-      });
+        t.after(() => hosted.close());
+        return { url: hosted.url, calls };
+      }
 
-      after(() => hosted.close());
-
-      test('an extension is advertised under its id', async () => {
-        const client = await connect(hosted.url);
+      test('an extension is advertised under its id', async (t) => {
+        const { url } = await hostAudited(t);
+        const client = await connect(url);
         const extensions = (client.getServerCapabilities() as { extensions?: Record<string, unknown> }).extensions;
         assert.deepEqual(extensions?.['com.example/audit'], { kept: 'forever' });
         await client.close();
       });
 
-      test('its tool middleware runs around a generated tool', async () => {
-        calls.length = 0;
-        const client = await connect(hosted.url);
+      test('its tool middleware runs around a generated tool', async (t) => {
+        const { url, calls } = await hostAudited(t);
+        const client = await connect(url);
         const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
         assert.equal(result.isError, false);
         assert.deepEqual(calls, ['todos']);
