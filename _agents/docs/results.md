@@ -84,4 +84,4 @@ Paging arguments are recognised by name, in any casing: `first`/`after`, `last`/
 - Tools added with `registerGraphqlTools` or in `decorateServer` have no argument guard, so bad arguments are the SDK's `-32602` text.
 - A call to a tool that is not registered is the SDK's `Tool … not found`.
 
-`descriptor.outputSchema` describes `data` for code that reads descriptors. It is not registered with the SDK, because a partial result would not match it.
+`descriptor.outputSchema` describes what comes back in `data`, for code that reads descriptors: the root field's value for a generated tool or a one-root [operation](operations.md), and `data` itself for an operation with several root fields. It is not registered with the SDK, because a partial result would not match it.
