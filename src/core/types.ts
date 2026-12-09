@@ -30,8 +30,8 @@ export interface GraphqlError {
   message: string;
   /** The response path of the field that failed, when one did. */
   path?: ReadonlyArray<string | number>;
-  // biome-ignore lint/suspicious/noExplicitAny: GraphQL errors carry arbitrary extensions
-  [key: string]: any;
+  /** Anything else the error carries, such as `extensions` or `locations`; narrow before reading. */
+  [key: string]: unknown;
 }
 
 /** A GraphQL execution result, mirroring the spec's `{ data, errors }` envelope. */

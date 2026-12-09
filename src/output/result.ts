@@ -12,6 +12,7 @@ import type { CallToolResult } from '@cubicecho/mcp-host';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 
 /**
  * Truncates `value` to `maxChars`, appending a note that says how much was cut
@@ -423,9 +424,10 @@ function condense(error: GraphqlError): GraphqlError {
   if (hasPath) {
     condensed.path = error.path;
   }
-  const hasExtensions = Object.keys(error.extensions ?? {}).length > 0;
+  const { extensions } = error;
+  const hasExtensions = isRecord(extensions) && Object.keys(extensions).length > 0;
   if (hasExtensions) {
-    condensed.extensions = error.extensions;
+    condensed.extensions = extensions;
   }
   return condensed;
 }
