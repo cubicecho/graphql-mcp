@@ -518,21 +518,24 @@ describe('createHttpHandler options', () => {
     await handler.close();
   });
 
-  test('reached through fetch, a hook that needs the Node request says which handler to use', async () => {
-    const { schema } = makeTodoSchema();
-    const errors: Error[] = [];
-    const handler = createHttpHandler({
-      schema,
-      contextFromRequest: () => ({}),
-      onerror: (error) => errors.push(error),
+  for (const [era, connectEra] of BOTH_ERAS) {
+    test(`reached through fetch, a hook that needs the Node request says which handler to use (${era})`, async () => {
+      const { schema } = makeTodoSchema();
+      const errors: Error[] = [];
+      const handler = createHttpHandler({
+        schema,
+        contextFromRequest: () => ({}),
+        onerror: (error) => errors.push(error),
+      });
+
+      await assert.rejects(async () => {
+        const client = await connectEra(handler);
+        await client.listTools();
+      });
+
+      assert.ok(errors.some((error) => /use createFetchHandler/.test(error.message)));
     });
-    const { connectModern } = await import('@cubicecho/mcp-host/testing');
-    await assert.rejects(async () => {
-      const client = await connectModern(handler);
-      await client.listTools();
-    });
-    assert.ok(errors.some((error) => /use createFetchHandler/.test(error.message)));
-  });
+  }
 });
 
 /**
