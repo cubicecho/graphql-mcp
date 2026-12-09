@@ -29,6 +29,7 @@ Every operation is sent to the endpoint with [`createHttpExecutor`](executors-an
 | `--schema <file>` | Reads the schema from SDL, or from introspection JSON when the name ends `.json`, instead of introspecting the endpoint. For an endpoint that refuses introspection |
 | `--header <name=value>` | A header on every request, introspection included. Repeat it; `name: value` works too |
 | `--allow-mutations` | Lets tools run mutations. Without it `graphql_execute` refuses them and no mutation tool is listed |
+| `--structured-content` | Generated tools list a typed output schema and answer with `structuredContent` ([results](results.md#structured-content)). Off by default. The meta tools list none, so on `--surface meta` it only prints a warning |
 | `--surface <surface>` | `meta`, the default: the four [schema-exploration tools](meta-tools.md), which suit a schema of any size. `generated`: [one tool per root field](tools-from-fields.md). `both` |
 | `--transport <name>` | `stdio`, the default, or `http` |
 | `--port`, `--host` | Where `http` listens: port 3000 on 127.0.0.1 unless given |

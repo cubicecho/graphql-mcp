@@ -7,7 +7,16 @@ import assert from 'node:assert/strict';
 import type http from 'node:http';
 import { describe, type TestContext, test } from 'node:test';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
-import { bodyOf, graphqlUpstream, isErrorOf, listenOn, makeTodoSchema, overHttp } from '../core/fixtures.test.ts';
+import {
+  bodyOf,
+  graphqlUpstream,
+  isErrorOf,
+  listenOn,
+  makeTodoSchema,
+  named,
+  overHttp,
+  payloadOf,
+} from '../core/fixtures.test.ts';
 import { HEADERS_ENV, parseCliArgs } from './args.ts';
 import { ExitCode, type RunningServer, runCli, serverOptions, stopWithin } from './serve.ts';
 
@@ -114,6 +123,36 @@ for (const [era, connect] of BOTH_ERAS) {
       });
     });
 
+    describe('graphql-mcp over http with --structured-content', () => {
+      const structured = ['--surface', 'generated', '--structured-content'];
+
+      test("lists the result envelope as a generated tool's output schema", async (t) => {
+        const { mcpUrl } = await startFor(t, structured);
+        const client = await connect(overHttp(mcpUrl));
+        t.after(() => client.close());
+
+        const { tools } = await client.listTools();
+
+        assert.deepEqual(Object.keys(named(tools, 'todos').outputSchema?.properties ?? {}), [
+          'data',
+          'errors',
+          'note',
+          'truncated',
+        ]);
+      });
+
+      test('answers a generated tool with structuredContent equal to the text body', async (t) => {
+        const { mcpUrl } = await startFor(t, structured);
+        const client = await connect(overHttp(mcpUrl));
+        t.after(() => client.close());
+
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(isErrorOf(result), false);
+        assert.deepEqual(result.structuredContent, payloadOf(result));
+      });
+    });
+
     describe('graphql-mcp over http, both surfaces with mutations allowed', () => {
       const bothWithMutations = ['--surface', 'both', '--allow-mutations'];
 
@@ -139,6 +178,16 @@ for (const [era, connect] of BOTH_ERAS) {
         });
 
         assert.match(bodyOf(result), /todo-1/);
+      });
+
+      test('attaches no structuredContent without --structured-content', async (t) => {
+        const { mcpUrl } = await startFor(t, bothWithMutations);
+        const client = await connect(overHttp(mcpUrl));
+        t.after(() => client.close());
+
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(result.structuredContent, undefined);
       });
 
       test('answers 404 off the MCP path', async (t) => {
@@ -173,6 +222,39 @@ describe('runCli', () => {
 
     await assert.rejects(runCli(['--endpoint', `${failing.origin}/graphql`], {}, quiet), /responded 500/);
   });
+});
+
+describe('runCli with --structured-content', () => {
+  const SURFACE_ROWS = [
+    { surface: 'meta', warns: true },
+    { surface: 'generated', warns: false },
+    { surface: 'both', warns: false },
+  ];
+
+  for (const row of SURFACE_ROWS) {
+    test(`${row.warns ? 'warns' : 'does not warn'} that it has no effect on the ${row.surface} surface`, async (t) => {
+      const upstream = await graphqlUpstream();
+      const logs: string[] = [];
+      const argv = ['--endpoint', upstream.url, '--transport', 'http', '--port', '0'];
+
+      const running = await runCli(
+        [...argv, '--surface', row.surface, '--structured-content'],
+        {},
+        {
+          log: (text) => logs.push(text),
+        },
+      );
+      t.after(async () => {
+        await running?.close();
+        upstream.close();
+      });
+
+      assert.equal(
+        logs.some((text) => text.includes('--structured-content has no effect')),
+        row.warns,
+      );
+    });
+  }
 });
 
 describe('serverOptions', () => {

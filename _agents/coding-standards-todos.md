@@ -66,8 +66,8 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | B12 | Bug | The mismatched search index error has the `graphql-mcp: ` prefix and says how to fix it. | House error rule | — | done |
 | B13 | Bug · low value | A rule like `constructor.x` is accepted and matches nothing (`PREFIX_KINDS` is a plain object). | An exclude rule can't fail open | — | done |
 | B14 | Bug · low value | `META_TOOL_BUILDERS` has the same prototype lookup for untyped callers. | — | — | done |
-| B15 | Bug · low value | A `[[Filter]]` argument can still show `[[{}]]` (unverified). | Near copies | — | open |
-| B16 | Bug · low value | `server.ts` builds one error message by hand instead of with `messageOf`. | Reuse | — | open |
+| B15 | Bug · low value | A `[[Filter]]` argument can still show `[[{}]]` (confirmed). | Near copies | — | done |
+| B16 | Bug · low value | `server.ts` builds one error message by hand instead of with `messageOf`. | Reuse | — | done |
 | R20 | Refactor [consistency] | Adopts the shared Biome config and `negation.grit`, fixing their hits. | Lint enforces the rules | — | done |
 | R21 | Refactor [reuse] | One "may this root field be shown" check for the overview, search and error SDL. | B5, B6 at the root | — | done (root kinds are still derived elsewhere: see R23) |
 | R22 | Refactor [reuse] | One `AnyGraphQLField` alias instead of 15 `any` suppressions. | linting.md | — | done |

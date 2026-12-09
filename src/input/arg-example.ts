@@ -44,10 +44,10 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
   if (value === ABANDON) {
     return undefined;
   }
-  const json = JSON.stringify(value);
-  // `{}` and `[{}]` are the shapes that teach nothing — an all-optional object
+  // An empty object, however many lists wrap it, teaches nothing: an all-optional object
   // whose budget ran out before its first field.
-  if (json === undefined || json === '{}' || json === '[{}]') {
+  const json = JSON.stringify(value);
+  if (json === undefined || isEmptyShape(value)) {
     return undefined;
   }
   return json.length > TOOL_DEFAULTS.maxExampleChars ? undefined : json;
@@ -161,7 +161,7 @@ function renderNamed(
 }
 
 /**
- * `{}` or `[{}]` — structurally present, informationally absent.
+ * `{}`, `[{}]`, `[[{}]]` and so on: structurally present, informationally absent.
  *
  * @param value - A rendered example value.
  * @returns `true` for an object with no keys, or a one-element array holding an empty shape.

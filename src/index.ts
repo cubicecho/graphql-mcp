@@ -79,6 +79,7 @@ export { VERSION } from './core/version.ts';
 export type { AnyZodType, ZodShape } from './core/zod-compat.ts';
 export type {
   InputFieldFilter,
+  NullBranchesByParent,
   NullBranchesByType,
   NullBranchesSetting,
   ScalarMap,
@@ -91,7 +92,8 @@ export { buildOutputSchema } from './output/output-schema.ts';
 export type { Pagination } from './output/pagination.ts';
 export { detectPagination, PaginationStyle, paginationHint } from './output/pagination.ts';
 export type { ExecutorRequest } from './output/result.ts';
-export { clamp, runExecutor, text, toCallToolResult } from './output/result.ts';
+export { clamp, runExecutor, text, toCallToolResult, toStructuredResult } from './output/result.ts';
+export { deepNullable, resultEnvelopeSchema } from './output/result-schema.ts';
 export { buildSelectionSet } from './output/selection.ts';
 export type { HttpExecutorOptions, LocalExecutorOptions } from './runtime/executor.ts';
 export { createHttpExecutor, createLocalExecutor } from './runtime/executor.ts';

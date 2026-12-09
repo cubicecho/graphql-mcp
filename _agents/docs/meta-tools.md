@@ -93,4 +93,4 @@ Use `exclude` or `filter` for a field no agent may call, and permissions on the 
 
 `graphql_execute` is one tool, so with mutations allowed it is annotated destructive for reads too.
 
-A document that runs is answered with the [usual envelope](results.md). The other three tools, and a refused document, answer in prose.
+A document that runs is answered with the [usual envelope](results.md). The other three tools, and a refused document, answer in prose. None of them lists an output schema, even under [`structuredContent`](results.md#structured-content).

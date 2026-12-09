@@ -2,6 +2,12 @@
 
 The JSON envelope every generated tool answers with, how errors and truncation read in it, and which results are plain text instead.
 
+- [The envelope](#the-envelope)
+- [Error codes](#error-codes)
+- [Truncation](#truncation)
+- [Results that are not the envelope](#results-that-are-not-the-envelope)
+- [Structured content](#structured-content)
+
 ## The envelope
 
 A generated or operation tool returns one text block of compact JSON, with no indentation or line breaks. The examples on this page are spaced out to be readable:
@@ -84,4 +90,23 @@ Paging arguments are recognised by name, in any casing: `first`/`after`, `last`/
 - Tools added with `registerGraphqlTools` or in `decorateServer` have no argument guard, so bad arguments are the SDK's `-32602` text.
 - A call to a tool that is not registered is the SDK's `Tool … not found`.
 
-`descriptor.outputSchema` describes `data` for code that reads descriptors. It is not registered with the SDK, because a partial result would not match it.
+## Structured content
+
+`structuredContent: true` lists each tool's envelope as its output schema, and adds the envelope to every result as `structuredContent`, so a client can read it without parsing the text. It is off by default, because it changes what every client receives.
+
+```ts
+import { createMcpServer } from '@cubicecho/graphql-mcp';
+import { schema } from './schema.js';
+
+export const server = createMcpServer({ schema, structuredContent: true });
+```
+
+- `structuredContent` is the text body parsed, so the two always agree, a truncated result included.
+- In the listed schema every field, list element and union member of `data` may be `null`, because a partial result is not an error and a server may null any field it failed to resolve. `data` may be absent when truncation left it out, and `errors`, `note` and `truncated` are described too.
+- A result with `isError` has no `structuredContent`, as the SDK does not check it.
+- Generated and operation tools take part. A [custom tool](custom-tools.md#structured-content) takes part only when it declares an `outputSchema`. The [meta tools](meta-tools.md) list none.
+- `registerGraphqlTools` takes the same option.
+- A `scalars` mapping written with `.transform()` is listed as the wire value it reads, the transform's input side, since `structuredContent` holds the parsed JSON and a transform has no JSON Schema.
+- The CLI turns it on with [`--structured-content`](cli.md).
+
+`descriptor.outputSchema` describes the tool's value: the root field under `descriptor.dataKey` for a generated tool or a one-root [operation](operations.md), and all of `data` when there is no `dataKey` (an operation with several root fields). `deepNullable` and `resultEnvelopeSchema` build what is registered, for a tool you register yourself.

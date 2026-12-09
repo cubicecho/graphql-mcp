@@ -58,11 +58,17 @@ export interface ToolDescriptor {
   /** Zod raw shape for the field's arguments (the tool `inputSchema`). */
   inputSchema: ZodShape;
   /**
-   * Zod schema describing the field's return type, mirroring the selection set
-   * this tool sends. A structural hint for introspection — the server does not
-   * validate results against it (see issue #15).
+   * Zod schema describing what the tool returns, mirroring the selection set it sends: the root field's value when
+   * {@link ToolDescriptor.dataKey} is set (a generated tool, or an operation tool with one unconditional root field),
+   * otherwise the whole of `data` (an operation with several root fields). Registered with the SDK, deep-nullable and
+   * inside the result envelope, only under the `structuredContent` server option.
    */
   outputSchema: AnyZodType;
+  /**
+   * The key under the result's `data` that {@link ToolDescriptor.outputSchema} describes: the root field, for a
+   * generated tool. Absent when the schema describes `data` itself, as an operation tool's does.
+   */
+  dataKey?: string;
   /** MCP behaviour hints, defaulted from the operation kind. */
   annotations: ToolAnnotations;
   /** The pre-built operation document this tool runs. */
@@ -161,18 +167,19 @@ export interface McpFieldExtensions {
 export type SelectionDepth = number | ((field: AnyGraphQLField, kind: OperationKind) => number);
 
 /**
- * Null-branch handling for a schema's tools, as one mode for every field, a callback deciding per field, or
- * `{ byType }` deciding per named input type.
+ * Null-branch handling for a schema's tools, as one mode for every field, a callback deciding per field,
+ * `{ byType }` deciding per named input type, or `{ byParent }` deciding per input object for the fields in it.
  *
  * A callback fits a generated CRUD surface, where reads never legitimately take an explicit null and writes use one
  * to clear a column. A per-kind callback can render one input type two ways across the tool listing, so see
- * `_agents/docs/input-size.md` before flattening every tool's `$defs` into a single downstream namespace. `{ byType }` gives one named
- * type one rendered body, so it stays safe under a flattened `$defs` and carries into `operations`, where the field
- * callback cannot.
+ * `_agents/docs/input-size.md` before flattening every tool's `$defs` into a single downstream namespace. `{ byType }`
+ * and `{ byParent }` give one named type one rendered body, so they stay safe under a flattened `$defs` and carry into
+ * `operations`, where the field callback cannot. A filter's null branches sit on its scalar leaves, whose own type is
+ * `String` or `Int`, so a rule naming the filter type belongs in `byParent`; root arguments then keep the default.
  *
  * ```ts
  * nullBranches: (_field, kind) => (kind === OperationKind.Query ? 'never' : 'always')
- * nullBranches: { byType: (type) => (type.name.endsWith('Filter') ? 'never' : 'always') }
+ * nullBranches: { byParent: (inputType) => (inputType.name.endsWith('Filter') ? 'never' : 'always') }
  * ```
  */
 export type NullBranchesOption =
@@ -282,8 +289,8 @@ export interface BuildToolsOptions {
    *
    * `'never'` drops the branch, which roughly halves the node count of a filter-heavy input schema, but an explicit
    * `null` becomes a validation error, so a mutation that uses `null` to clear a field can no longer express that.
-   * A callback sets it per field and `{ byType }` sets it per named input type, as {@link NullBranchesOption}
-   * describes.
+   * A callback sets it per field, `{ byType }` per named input type and `{ byParent }` per enclosing input object, as
+   * {@link NullBranchesOption} describes.
    *
    * @defaultValue `TOOL_DEFAULTS.nullBranches`
    */
@@ -663,6 +670,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
     // `nullBranches` is an input concern, the ability to send an explicit null. An output schema describes what
     // comes back, which the caller does not choose, so it keeps its null branches.
     outputSchema: buildOutputSchema(field.type, selectionDepth, shape.scalars, schema),
+    dataKey: field.name,
     annotations: annotationsFor(kind, field.name, humanize(field.name), mutationHints),
     query,
     operationName,
@@ -691,7 +699,7 @@ function depthFor(
 
 /**
  * The null-branch setting for one field: a callback is asked, anything else
- * taken as-is. A `{ byType }` object is *not* a callback — it is resolved later,
+ * taken as-is. A `{ byType }` or `{ byParent }` object is *not* a callback — it is resolved later,
  * per input position, by {@link branchesAt}.
  *
  * @param nullBranches - A fixed setting, a per-field callback, or `undefined` when the option is unset.

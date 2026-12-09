@@ -29,7 +29,6 @@ import {
   type VariableDefinitionNode,
   validate,
 } from 'graphql';
-import { z } from 'zod';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
 import type { OperationKind } from '../core/types.ts';
@@ -42,6 +41,7 @@ import {
   type ZodShapeOptions,
 } from '../input/zod-schema.ts';
 import { paginationHint } from '../output/pagination.ts';
+import { buildSelectionOutputSchema, unwrappedRootKey } from '../output/selection-output-schema.ts';
 import { kindOf } from './operation.ts';
 import {
   annotationsFor,
@@ -302,7 +302,7 @@ function assertUsable(definition: OperationDefinitionNode): asserts definition i
  * @param definition - The named operation the tool runs.
  * @param document - The self-contained document for this operation, with the fragments it uses.
  * @param options - Naming, scalar, null-branch, pruning, hint and example settings.
- * @returns The descriptor, whose `outputSchema` is always `z.unknown()`.
+ * @returns The descriptor, whose `outputSchema` is derived from the operation's selection set.
  */
 function toDescriptor(
   schema: GraphQLSchema,
@@ -332,9 +332,8 @@ function toDescriptor(
       query,
     }),
     inputSchema: toInputSchema(args, variables, options, nullBranches),
-    // Deferred deliberately: deriving a schema from the document's selection set needs its own walker, and nothing
-    // observes this today because it is not registered with the SDK (see issue #15).
-    outputSchema: z.unknown(),
+    outputSchema: buildSelectionOutputSchema(schema, definition, document, options.scalars),
+    dataKey: unwrappedRootKey(schema, definition, document),
     // `byName` reads the *operation* name here, which is a better signal than a
     // generated field name: the author chose it.
     annotations: annotationsFor(kind, operationName, title, options.mutationHints),

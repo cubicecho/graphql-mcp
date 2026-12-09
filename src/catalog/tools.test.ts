@@ -13,7 +13,7 @@ import {
 import { z } from 'zod';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { makeTodoSchema, named, renderedInput, setMcpExtensions, TODO_TOOL_NAMES } from '../core/fixtures.test.ts';
-import type { NullBranchesByType } from '../input/zod-schema.ts';
+import type { NullBranchesByParent, NullBranchesByType } from '../input/zod-schema.ts';
 import { applyNameCase, buildTools } from './tools.ts';
 
 /** A schema with one interface small enough to expand and one with too many implementations. */
@@ -1452,5 +1452,65 @@ describe('buildTools per-type null branches', () => {
     const updateTask = named(decoratedTypeTools(), 'update_task');
 
     assert.match(renderedInput(updateTask.inputSchema), /"where":\{"anyOf"/);
+  });
+});
+
+describe('buildTools per-parent null branches', () => {
+  // The filter's branches sit on its leaves, `TaskFilters.name: String`, which
+  // only a rule keyed on the enclosing type reaches.
+  const sdl = `
+    input TaskFilters { name: String status: String }
+    input TaskInput { name: String notes: String }
+    type Task { id: ID! name: String! }
+    type Query { tasks(where: TaskFilters, limit: Int = 10): [Task!]! }
+    type Mutation { updateTask(where: TaskFilters, set: TaskInput): Task }
+  `;
+  const schema = buildSchema(sdl);
+  const insideFilters: NullBranchesByParent = {
+    byParent: (inputType) => (inputType.name === 'TaskFilters' ? 'never' : 'always'),
+  };
+  /** One `$defs` entry of a tool's rendered input schema, back as JSON. */
+  const defOf = (tool: { inputSchema: Parameters<typeof renderedInput>[0] }, type: string) =>
+    JSON.stringify(JSON.parse(renderedInput(tool.inputSchema)).$defs[type]);
+
+  test('drops the null branches inside the filter', () => {
+    const update = named(buildTools(schema, { nullBranches: insideFilters }), 'update_task');
+
+    assert.match(defOf(update, 'TaskFilters'), /"name":\{"type":"string"\}/);
+  });
+
+  test('keeps the null branches inside the patch', () => {
+    const update = named(buildTools(schema, { nullBranches: insideFilters }), 'update_task');
+
+    assert.match(defOf(update, 'TaskInput'), /"name":\{"type":\["string","null"\]\}/);
+  });
+
+  test('renders the filter type the same in every tool it appears in', () => {
+    const tools = buildTools(schema, { nullBranches: insideFilters });
+
+    assert.equal(defOf(named(tools, 'tasks'), 'TaskFilters'), defOf(named(tools, 'update_task'), 'TaskFilters'));
+  });
+
+  test('leaves a root argument at the default mode', () => {
+    const [tasks] = buildTools(schema, { include: ['tasks'], nullBranches: insideFilters });
+
+    assert.match(renderedInput(tasks.inputSchema), /"where":\{"anyOf"/);
+  });
+
+  test('keeps the explicit-null prose of a root argument at the default mode', () => {
+    // The prose resolves root arguments the way the schema does.
+    const [tasks] = buildTools(schema, { include: ['tasks'], nullBranches: insideFilters });
+
+    assert.match(tasks.description, /explicit `null`/);
+  });
+
+  test('decides root arguments by what the per-field callback returns', () => {
+    // A query's answer carries a `byType` for its root arguments, a mutation's does not.
+    const tools = buildTools(schema, {
+      nullBranches: (_field, kind) => (kind === 'query' ? { ...insideFilters, byType: () => 'never' } : insideFilters),
+    });
+
+    assert.doesNotMatch(renderedInput(named(tools, 'tasks').inputSchema), /"where":\{"anyOf"/);
+    assert.match(renderedInput(named(tools, 'update_task').inputSchema), /"where":\{"anyOf"/);
   });
 });

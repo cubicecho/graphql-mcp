@@ -119,9 +119,10 @@ that touch a change before making it, and keep them true. What always holds is l
   level as a `CustomTool` handler); a non-null variable **with a default** is
   advertised as optional (`$limit: Int! = 20` means "you may omit it", and
   `argsToZodShape`'s NonNull ⇒ required is still right for a field argument,
-  which never carries a variable default); and `outputSchema` is `z.unknown()`
-  until a selection-set-driven walker exists, which nothing observes today
-  because it is not registered with the SDK (issue #15). Descriptions come from
+  which never carries a variable default); and `outputSchema` comes from the
+  document's own selection set (`selection-output-schema.ts`, #24) rather than
+  from `selectionDepth`, with `dataKey` set to the root's response key when the
+  schema is unwrapped to one root field. Descriptions come from
   `#` comments via `loc.startToken.prev` — a lexer detail, not documented
   graphql-js surface, so a `noLocation` document degrades to a generic summary
   rather than crashing. Input types are **not** deduplicated across operations;
@@ -278,6 +279,18 @@ that touch a change before making it, and keep them true. What always holds is l
   only the *function* form and leaves the object for `branchesAt`, and
   `withOperations`' `typeof === 'function'` test drops the field callback while
   passing the object through on purpose.
+- **`{ byParent }` keys on the input object a field sits in (`branchesAt`, issue
+  #29).** `{ byType }` cannot reach a filter's leaves: `StringFilter.eq` is a
+  `String` position, and a rule on `String` hits every input type alike. Keying
+  by the parent is the "pure function of the containing input type" named
+  above, so it is memo- and id-safe: `baseToZod` passes the type it is building
+  as `parent`, the leaf wrapper is part of that type's one memoized body, and
+  nothing else varies it. Root arguments have no parent, so they fall to a
+  `byType` given beside `byParent` (it decides *only* root arguments there,
+  never input fields), then to the default; a per-field callback returning
+  different objects is how they vary by field or kind. The two forms are
+  combined rather than exclusive because that `byType` is the only per-type
+  answer a root argument can have; `'byParent' in setting` is the switch.
 - **`inputField` prunes during the walk, not after it (`zod-schema.ts`).** The
   cost `nullBranches` compresses is sometimes a field that should not be
   advertised at all: a generated CRUD schema emits a relation filter per foreign
@@ -346,6 +359,25 @@ that touch a change before making it, and keep them true. What always holds is l
   `implementationsOf` and `implementationFields` (`selection.ts`), which both
   modules walk; a test in `output-schema.test.ts` compares the two path by path,
   with and without interface expansion.
+- **A registered output schema is the deep-nullable envelope, and only on request.**
+  Registering a schema makes the SDK demand `structuredContent` on every result
+  without `isError`, and refuse the call when it does not match. So it is opt-in
+  (`structuredContent`), always attached once on, an object envelope (a list
+  field's value is an array), and deep-nullable (a partial result is validated and
+  a server may null any field it failed on). `structuredContent` is parsed back
+  from the text body, so truncation cannot make the two disagree.
+  `dataSchemaOf` (`runtime/server.ts`) is the one place that turns a descriptor's
+  `outputSchema` into the schema of `data`: under `dataKey` when set. The meta
+  tools register none: three answer in prose, and `execute`'s `data` depends on
+  the document, so its schema would say nothing.
+- **`selection-output-schema.ts` walks a document, not a type (#24).** An
+  operation tool's `outputSchema` collects fields per concrete type the way
+  graphql-js executes them, and types with the same collected fields share one
+  branch, so a union or interface yields one object per distinct shape. It
+  shares `wrapField`, `oneOf` and the scalar mapping with `output-schema.ts`. A
+  single unconditional root field is unwrapped, as a generated tool's schema
+  describes its one root field's value; several roots, or one under
+  `@include`/`@skip`, stay an object keyed by response name.
 - **An interface expands per implementation, up to a cap (#11).** Given the
   schema, its selection adds `... on Impl { … }` for the fields each
   implementation adds, and its output schema becomes a union keyed by the

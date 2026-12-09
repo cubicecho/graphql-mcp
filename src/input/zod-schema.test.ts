@@ -815,3 +815,158 @@ describe('nullBranches byType', () => {
     });
   });
 });
+
+describe('nullBranches byParent', () => {
+  // A filter's null branches sit on its scalar leaves, whose own types are
+  // `String` and `Status`, so only a rule keyed on the enclosing filter reaches them.
+  const schema = buildSchema(/* GraphQL */ `
+    enum Status {
+      OPEN
+      DONE
+    }
+    input StringFilter {
+      eq: String
+      contains: String
+      in: [String]
+    }
+    input StatusFilter {
+      eq: Status
+    }
+    input TaskFilter {
+      name: StringFilter
+      notes: StringFilter
+      status: StatusFilter
+    }
+    input TaskInput {
+      name: String
+      status: Status
+      tags: [String]
+    }
+    type Task {
+      id: ID!
+    }
+    type Mutation {
+      updateTask(where: TaskFilter, set: TaskInput, dryRun: Boolean): Task
+    }
+  `);
+  const args = rootField(schema, 'updateTask', 'Mutation').args;
+  const render = (options?: ZodShapeOptions) => renderedInput(argsToZodShape(args, options));
+  /** One property of one `$defs` entry, rendered back to JSON. */
+  const propertyOf = (rendered: string, type: string, field: string) =>
+    JSON.stringify(JSON.parse(rendered).$defs[type].properties[field]);
+  const filtersNever: ZodShapeOptions = {
+    nullBranches: { byParent: (inputType) => (inputType.name.endsWith('Filter') ? 'never' : 'always') },
+  };
+
+  const filterLeaves = [
+    ['StringFilter', 'eq', 'a scalar'],
+    ['StringFilter', 'in', 'a list'],
+    ['StatusFilter', 'eq', 'an enum'],
+    ['TaskFilter', 'name', 'an input object'],
+  ] as const;
+  for (const [type, field, kind] of filterLeaves) {
+    test(`drops the null branch of ${kind} field in a filter (${type}.${field})`, () => {
+      const rendered = render(filtersNever);
+
+      assert.doesNotMatch(propertyOf(rendered, type, field), /^\{"anyOf"|"type":\["[a-z]+","null"\]\}$/);
+    });
+  }
+
+  const inputLeaves = [
+    ['name', 'a scalar', /"type":\["string","null"\]/],
+    ['status', 'an enum', /^\{"anyOf":\[\{"type":"string","enum".*\{"type":"null"\}\]\}$/],
+    ['tags', 'a list', /^\{"anyOf":\[\{"type":"array".*\{"type":"null"\}\]\}$/],
+  ] as const;
+  for (const [field, kind, pattern] of inputLeaves) {
+    test(`keeps the null branch of ${kind} field in an input type (TaskInput.${field})`, () => {
+      const rendered = render(filtersNever);
+
+      assert.match(propertyOf(rendered, 'TaskInput', field), pattern);
+    });
+  }
+
+  test('keeps the null branch of a nullable element of a filter list', () => {
+    // An element can be null but never absent, so its branch is the type itself.
+    const rendered = render(filtersNever);
+
+    assert.equal(propertyOf(rendered, 'StringFilter', 'in'), '{"type":"array","items":{"type":["string","null"]}}');
+  });
+
+  test('leaves a root argument the default mode when no byType is given', () => {
+    const rendered = render(filtersNever);
+
+    assert.match(rendered, /"where":\{"anyOf"/);
+    assert.match(rendered, /"dryRun":\{"type":\["boolean","null"\]\}/);
+  });
+
+  test('decides a root argument by a byType given beside it', () => {
+    const rendered = render({ nullBranches: { byParent: () => 'always', byType: () => 'never' } });
+
+    assert.doesNotMatch(rendered, /"where":\{"anyOf"/);
+    assert.match(rendered, /"dryRun":\{"type":"boolean"\}/);
+  });
+
+  test('does not ask that byType about input fields', () => {
+    const rendered = render({ nullBranches: { byParent: () => 'always', byType: () => 'never' } });
+
+    assert.equal(propertyOf(rendered, 'StringFilter', 'eq'), '{"type":["string","null"]}');
+  });
+
+  test("matches the plain string form exactly with 'never' everywhere", () => {
+    const byParent = render({ nullBranches: { byParent: () => 'never', byType: () => 'never' } });
+
+    assert.equal(byParent, render({ nullBranches: 'never' }));
+  });
+
+  test("matches the default with 'always' everywhere", () => {
+    const byParent = render({ nullBranches: { byParent: () => 'always' } });
+
+    assert.equal(byParent, render());
+  });
+
+  test('renders a type reused across columns as one body', () => {
+    // `StringFilter` is reached through both `name` and `notes`; `contains` belongs to it alone.
+    const rendered = render(filtersNever);
+
+    assert.equal(rendered.split('"contains"').length - 1, 1);
+  });
+
+  describe('on a filter-per-column schema', () => {
+    // The issue's measure: a rule naming the filter types, written each way.
+    const columns = ['title', 'notes', 'owner', 'project', 'label', 'priority'];
+    const wide = buildSchema(/* GraphQL */ `
+      input StringFilter { eq: String ne: String contains: String startsWith: String in: [String!] }
+      input IntFilter { eq: Int lt: Int gt: Int in: [Int!] }
+      input TaskFilter {
+        ${columns.map((column) => `${column}: StringFilter`).join('\n')}
+        size: IntFilter
+        and: [TaskFilter!]
+      }
+      input TaskInput { ${columns.map((column) => `${column}: String`).join('\n')} }
+      type Task { id: ID! }
+      type Mutation { updateTasks(where: TaskFilter, set: TaskInput): [Task!]! }
+    `);
+    const wideArgs = rootField(wide, 'updateTasks', 'Mutation').args;
+    const size = (options?: ZodShapeOptions) => renderedInput(argsToZodShape(wideArgs, options)).length;
+    const isFilter = (name: string) => name.endsWith('Filter');
+
+    const byType = () => size({ nullBranches: { byType: (type) => (isFilter(type.name) ? 'never' : 'always') } });
+    const byParent = () => size({ nullBranches: { byParent: (type) => (isFilter(type.name) ? 'never' : 'always') } });
+
+    test('cuts the rendering by more than 15%', () => {
+      const all = size();
+
+      const cut = byParent();
+
+      assert.ok(cut < all * 0.85, `expected a real cut, got ${all} → ${cut}`);
+    });
+
+    test('renders smaller than byType on the same rule, which misses the leaves', () => {
+      const perType = byType();
+
+      const perParent = byParent();
+
+      assert.ok(perParent < perType, `byType ${perType}, byParent ${perParent}`);
+    });
+  });
+});

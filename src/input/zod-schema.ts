@@ -64,16 +64,32 @@ export type ScalarMapping = ScalarMap | ScalarResolver;
  * field.
  *
  * The type handed to `byType` is the named type in the position, after stripping non-null and list wrappers, not the
- * input object that contains it. Keying by the container could not govern a top-level argument such as `where`, which
- * has no containing input type. Scalars and enums are passed too.
+ * input object that contains it, so it reaches a top-level argument such as `where`. Scalars and enums are passed too.
+ * A rule on a filter type therefore misses that filter's leaves (`StringFilter.eq` is a `String` position); to decide
+ * by the input object a field sits in, use {@link NullBranchesByParent}.
  */
 export interface NullBranchesByType {
   /** Picks the mode for each position by that position's named input type. */
   byType: (type: GraphQLNamedInputType) => NullBranches;
 }
 
-/** Either spelling of the null-branch mode. See {@link NullBranchesByType}. */
-export type NullBranchesSetting = NullBranches | NullBranchesByType;
+/**
+ * A null-branch mode for {@link ZodShapeOptions.nullBranches} chosen per input object, for the fields that sit in it.
+ *
+ * `byParent` decides every field of an input object, whatever the field's own type, so
+ * `byParent: (t) => (t.name.endsWith('Filter') ? 'never' : 'always')` reaches a filter's scalar leaves. A root argument
+ * sits in no input object, so it is decided by `byType` when one is given here, and otherwise gets the default mode.
+ * A field's rendering depends only on its parent type, so one named input type still renders to one body.
+ */
+export interface NullBranchesByParent {
+  /** Picks the mode for each field of an input object by that object's type. */
+  byParent: (inputType: GraphQLInputObjectType) => NullBranches;
+  /** Picks the mode for each root argument, which has no parent, by its named type. Input fields never reach it. */
+  byType?: (type: GraphQLNamedInputType) => NullBranches;
+}
+
+/** Any spelling of the null-branch mode. See {@link NullBranchesByType} and {@link NullBranchesByParent}. */
+export type NullBranchesSetting = NullBranches | NullBranchesByType | NullBranchesByParent;
 
 /**
  * The mode governing one input position.
@@ -84,13 +100,24 @@ export type NullBranchesSetting = NullBranches | NullBranchesByType;
  *
  * @param setting - The configured mode, or `undefined` to use the default mode.
  * @param type - The type in the position. Its list and non-null wrappers are removed before `byType` is asked.
+ * @param [parent] - The input object the position is a field of, or `undefined` for a root argument.
  * @returns `'always'` or `'never'` for that position.
  */
-export function branchesAt(setting: NullBranchesSetting | undefined, type: GraphQLInputType): NullBranches {
+export function branchesAt(
+  setting: NullBranchesSetting | undefined,
+  type: GraphQLInputType,
+  parent?: GraphQLInputObjectType,
+): NullBranches {
   if (setting === undefined) {
     return TOOL_DEFAULTS.nullBranches;
   }
-  return typeof setting === 'string' ? setting : setting.byType(getNamedType(type));
+  if (typeof setting === 'string') {
+    return setting;
+  }
+  if ('byParent' in setting) {
+    return parent ? setting.byParent(parent) : (setting.byType?.(getNamedType(type)) ?? TOOL_DEFAULTS.nullBranches);
+  }
+  return setting.byType(getNamedType(type));
 }
 
 /** Options shared by the arg→Zod conversion. */
@@ -213,9 +240,15 @@ export function toResolver(mapping: ScalarMapping | undefined): ScalarResolver {
  * @param type - The input type, with its non-null wrapper still on.
  * @param ctx - The recursion state shared across one conversion.
  * @param position - `'property'` for an argument or input field, `'element'` for a member of a list.
+ * @param [parent] - The input object a property is a field of; `undefined` for a root argument or an element.
  * @returns The schema for the type with its nullability applied.
  */
-function fieldToZod(type: GraphQLInputType, ctx: Ctx, position: 'property' | 'element'): AnyZodType {
+function fieldToZod(
+  type: GraphQLInputType,
+  ctx: Ctx,
+  position: 'property' | 'element',
+  parent?: GraphQLInputObjectType,
+): AnyZodType {
   if (isNonNullType(type)) {
     return baseToZod(type.ofType, ctx);
   }
@@ -223,7 +256,7 @@ function fieldToZod(type: GraphQLInputType, ctx: Ctx, position: 'property' | 'el
   if (position === 'element') {
     return base.nullable();
   }
-  return branchesAt(ctx.nullBranches, type) === NullBranches.Never ? base.optional() : base.nullish();
+  return branchesAt(ctx.nullBranches, type, parent) === NullBranches.Never ? base.optional() : base.nullish();
 }
 
 /**
@@ -276,7 +309,8 @@ function baseToZod(type: GraphQLInputType, ctx: Ctx): AnyZodType {
         // reached only through a pruned field never enters `definitions`.
         continue;
       }
-      shape[name] = withArgDefault(describe(fieldToZod(field.type, ctx, 'property'), field.description), field);
+      // `byParent` sees only `type`, so the body memoized under `type.name` below is the same wherever it is reached.
+      shape[name] = withArgDefault(describe(fieldToZod(field.type, ctx, 'property', type), field.description), field);
     }
     ctx.pending.delete(type.name);
     // `.strict()` makes an unknown key an error that names the field, where the default `strip` would silently drop it.

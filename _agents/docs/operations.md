@@ -36,6 +36,7 @@ query openTasks(
 - **Variables are the arguments.** `$limit: Int! = 20` is optional, with a default of 20.
 - **Write hints** follow the operation name under `mutationHints: 'byName'`.
 - **Fragments** may be in another document. Each tool carries only those it uses, and unused ones are allowed.
+- **The output schema follows the selection.** `descriptor.outputSchema` is built from what the document selects: fragments, aliases as keys, `__typename`, and one branch per type a union or interface selection can return. A field under `@include` or `@skip` is optional. With one root field it describes that field's value, as a generated tool's does; with several it is an object keyed by their response names.
 - A `$limit`/`$offset` pair earns the same [truncation advice](results.md#truncation) as a paging field.
 
 ## Checked at startup
@@ -67,7 +68,7 @@ export const handler = createHttpHandler({
 | Option | On operation tools |
 | --- | --- |
 | `nameCase`, `scalars`, `inputField`, `mutationHints`, `maxChars`, `context`, `executor`, `extend` | Applies |
-| `nullBranches` | As a string or `{ byType }`. A per-field callback is ignored |
+| `nullBranches` | As a string, `{ byType }` or `{ byParent }`. A per-field callback is ignored |
 | `exampleDepth` | As a number. A callback is ignored |
 | `include`, `exclude`, `filter`, `includeQueries`, `includeMutations` | Does not apply |
 | `selectionDepth`, `toolName`, `extensions.mcp`, `decorate` | Does not apply. Edit the document |

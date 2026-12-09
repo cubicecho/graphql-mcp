@@ -139,7 +139,7 @@ export const server = createMcpServer({ schema, nullBranches: (_field, kind) => 
 
 ## Keying byType on the enclosing filter type
 
-`{ byType }` is asked about the type in the position. A rule on `StringFilter` drops the branch of a field **of type** `StringFilter`, and leaves those of `StringFilter.eq`, whose type is `String`. For the leaves, use a per-field callback, or a rule on `String`.
+`{ byType }` is asked about the type in the position. A rule on `StringFilter` drops the branch of a field **of type** `StringFilter`, and leaves those of `StringFilter.eq`, whose type is `String`. For the leaves, key the rule on the enclosing type with [`{ byParent }`](input-size.md#per-enclosing-input-type):
 
 ```ts
 import { createMcpServer } from '@cubicecho/graphql-mcp';
@@ -147,7 +147,7 @@ import { schema } from './schema.js';
 
 export const server = createMcpServer({
   schema,
-  nullBranches: { byType: (type) => (type.name.endsWith('Filter') || type.name === 'String' ? 'never' : 'always') },
+  nullBranches: { byParent: (inputType) => (inputType.name.endsWith('Filter') ? 'never' : 'always') },
 });
 ```
 
