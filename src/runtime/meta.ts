@@ -505,7 +505,7 @@ function executeTool(context: MetaToolContext): CustomTool {
         },
         () => deps.resolveContext?.(extra),
       );
-      return toCallToolResult(result, maxChars);
+      return toCallToolResult(result, { maxChars });
     },
   };
 }

@@ -415,7 +415,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
               description: 'The first todo, via the exported helpers.',
               handler: async () => {
                 const result = await runExecutor(executor, { query: '{ todos { id } }' });
-                return toCallToolResult(result, RESULT_DEFAULTS.maxChars);
+                return toCallToolResult(result, { maxChars: RESULT_DEFAULTS.maxChars });
               },
             },
           ],

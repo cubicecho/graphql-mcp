@@ -92,7 +92,7 @@ export type { BuildOutputSchemaOptions } from './output/output-schema.ts';
 export { buildOutputSchema } from './output/output-schema.ts';
 export type { Pagination } from './output/pagination.ts';
 export { detectPagination, PaginationStyle, paginationHint } from './output/pagination.ts';
-export type { ExecutorRequest } from './output/result.ts';
+export type { ExecutorRequest, ToolResultOptions } from './output/result.ts';
 export { clamp, runExecutor, text, toCallToolResult, toStructuredResult } from './output/result.ts';
 export { deepNullable, resultEnvelopeSchema } from './output/result-schema.ts';
 export type { BuildSelectionSetOptions } from './output/selection.ts';

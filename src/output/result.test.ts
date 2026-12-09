@@ -163,7 +163,7 @@ describe('toCallToolResult size clamping', () => {
     /** Five hundred rows of about a hundred characters each, clamped to 2,000 characters. */
     const clampedRows = () => {
       const rows = Array.from({ length: 500 }, (_, i) => ({ id: `row-${i}`, blob: 'x'.repeat(100) }));
-      return toCallToolResult({ data: { rows } }, 2_000);
+      return toCallToolResult({ data: { rows } }, { maxChars: 2_000 });
     };
     const payloadOfRows = (result: ReturnType<typeof clampedRows>) =>
       payloadOf(result) as { data: { rows: unknown[] }; truncated: TruncationRecord };
@@ -216,7 +216,7 @@ describe('toCallToolResult size clamping', () => {
     // Draining the biggest collection first would leave one field full and the
     // other empty, which reads as though the second returned nothing.
     const some = (prefix: string) => Array.from({ length: 200 }, (_, i) => ({ id: `${prefix}-${i}` }));
-    const result = toCallToolResult({ data: { tasks: some('task'), runs: some('run') } }, 2_000);
+    const result = toCallToolResult({ data: { tasks: some('task'), runs: some('run') } }, { maxChars: 2_000 });
 
     const data = (payloadOf(result) as { data: { tasks: unknown[]; runs: unknown[] } }).data;
 
@@ -227,7 +227,7 @@ describe('toCallToolResult size clamping', () => {
 
   test('omits data from a payload with nothing to drop rather than cutting the JSON', () => {
     // One enormous scalar: no rows to shed, so the honest answer is to say so.
-    const result = toCallToolResult({ data: { blob: 'x'.repeat(5_000) } }, 500);
+    const result = toCallToolResult({ data: { blob: 'x'.repeat(5_000) } }, { maxChars: 500 });
 
     const payload = payloadOf(result) as { data?: unknown; truncated: TruncationRecord };
 
@@ -237,13 +237,13 @@ describe('toCallToolResult size clamping', () => {
   });
 
   test('leaves a result within budget untouched', () => {
-    const result = toCallToolResult({ data: { a: 1 } }, RESULT_DEFAULTS.maxChars);
+    const result = toCallToolResult({ data: { a: 1 } }, { maxChars: RESULT_DEFAULTS.maxChars });
 
     assert.deepEqual(payloadOf(result).data, { a: 1 });
   });
 
   test('adds no truncation record to a result within budget', () => {
-    const result = toCallToolResult({ data: { a: 1 } }, RESULT_DEFAULTS.maxChars);
+    const result = toCallToolResult({ data: { a: 1 } }, { maxChars: RESULT_DEFAULTS.maxChars });
 
     assert.equal((payloadOf(result) as { truncated?: unknown }).truncated, undefined);
   });
@@ -258,7 +258,7 @@ describe('a clamped result', () => {
     const clampedFailure = () =>
       toCallToolResult(
         { data: null, errors: [{ message: 'permission denied', extensions: { code: 'FORBIDDEN' } }] },
-        2_000,
+        { maxChars: 2_000 },
       );
 
     test('keeps its errors', () => {
@@ -281,7 +281,7 @@ describe('a clamped result', () => {
     const clampedPartial = () =>
       toCallToolResult(
         { data: { rows: rows() }, errors: [{ message: 'owner resolver failed', path: ['rows', 3] }] },
-        2_000,
+        { maxChars: 2_000 },
       );
     const partialPayloadOf = (result: ReturnType<typeof clampedPartial>) =>
       payloadOf(result) as {
@@ -325,7 +325,7 @@ describe('a clamped result', () => {
   // may produce a body a client cannot read.
   for (const budget of [80, 200, 500, 1_000, 5_000, 20_000]) {
     test(`parses, across a range of budgets: ${budget}`, () => {
-      const result = toCallToolResult({ data: { rows: rows() } }, budget);
+      const result = toCallToolResult({ data: { rows: rows() } }, { maxChars: budget });
 
       assert.doesNotThrow(() => payloadOf(result), `budget ${budget} produced unparseable JSON`);
     });
@@ -336,7 +336,7 @@ describe('a clamped result', () => {
     // `{}` instead of its serialized form.
     const when = new Date('2020-01-01T00:00:00.000Z');
 
-    const result = toCallToolResult({ data: { when, rows: rows() } }, 2_000);
+    const result = toCallToolResult({ data: { when, rows: rows() } }, { maxChars: 2_000 });
 
     assert.equal((payloadOf(result) as { data: { when: string } }).data.when, when.toISOString());
   });
@@ -447,13 +447,29 @@ describe('truncation hints', () => {
   test('pass through toCallToolResult to the truncation record', () => {
     const rows = Array.from({ length: 200 }, (_, i) => ({ id: `row-${i}` }));
 
-    const result = toCallToolResult({ data: { rows } }, 200, 'This field paginates: pass `first`.');
+    const result = toCallToolResult({ data: { rows } }, { maxChars: 200, hint: 'This field paginates: pass `first`.' });
 
     assert.match(bodyOf(result), /This field paginates: pass `first`\./);
   });
 
+  test('apply under the default budget when given without maxChars', () => {
+    const rows = Array.from({ length: RESULT_DEFAULTS.maxChars }, (_, i) => i);
+
+    const result = toCallToolResult({ data: { rows } }, { hint: 'This field paginates.' });
+
+    assert.match(bodyOf(result), /This field paginates\./);
+  });
+
+  test('pass through toStructuredResult to the truncation record', () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ({ id: `row-${i}` }));
+
+    const result = toStructuredResult({ data: { rows } }, { maxChars: 200, hint: 'This field paginates.' });
+
+    assert.match(bodyOf(result), /This field paginates\./);
+  });
+
   test('never appear in a result inside the budget, which carries no note', () => {
-    const result = toCallToolResult({ data: { ok: true } }, 10_000, 'This field paginates.');
+    const result = toCallToolResult({ data: { ok: true } }, { maxChars: 10_000, hint: 'This field paginates.' });
 
     assert.doesNotMatch(bodyOf(result), /paginates/);
   });
@@ -492,7 +508,10 @@ describe('toStructuredResult', () => {
   });
 
   test('attaches the clamped body when the result is truncated', () => {
-    const result = toStructuredResult({ data: { ids: Array.from({ length: 100 }, (_, index) => index) } }, 120);
+    const result = toStructuredResult(
+      { data: { ids: Array.from({ length: 100 }, (_, index) => index) } },
+      { maxChars: 120 },
+    );
 
     assert.deepEqual(result.structuredContent, payloadOf(result));
   });

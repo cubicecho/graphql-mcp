@@ -134,6 +134,21 @@ export interface TruncationRecord {
 
 const PARTIAL_NOTE = 'Partial result: some fields failed and are null in `data`; the rest is valid. See `errors`.';
 
+/** How {@link toCallToolResult} and {@link toStructuredResult} fit a result into its budget. */
+export interface ToolResultOptions {
+  /**
+   * Character budget for the serialized envelope; past it, array elements are dropped from `data`.
+   *
+   * @defaultValue `RESULT_DEFAULTS.maxChars`
+   */
+  maxChars?: number;
+  /**
+   * Advice added to the `truncated` record when the result is cut. {@link paginationHint} supplies one naming the
+   * field's paging argument.
+   */
+  hint?: string;
+}
+
 /**
  * Wraps a GraphQL result as an MCP tool result. `isError` is set only when no usable data came back, so a partial
  * result stays usable and carries a `note` saying that some fields failed. Errors are condensed to `message`, `path`
@@ -141,15 +156,12 @@ const PARTIAL_NOTE = 'Partial result: some fields failed and are null in `data`;
  * `truncated` member records what went, so the body stays parseable.
  *
  * @param result - The executor's GraphQL result.
- * @param maxChars - Character budget before truncation.
- * @param [hint] - Optional advice added to the `truncated` record — {@link paginationHint}
- *   supplies one naming the field's paging argument.
+ * @param [options] - The character budget and the truncation hint.
  * @returns A tool result whose one text block is the JSON envelope, with `isError` set as described above.
  */
 export function toCallToolResult(
   result: GraphqlResult,
-  maxChars = RESULT_DEFAULTS.maxChars,
-  hint?: string,
+  { maxChars = RESULT_DEFAULTS.maxChars, hint }: ToolResultOptions = {},
 ): CallToolResult {
   const errors = result.errors ?? [];
   const hasData = hasUsableData(result.data);
@@ -190,16 +202,11 @@ export function toCallToolResult(
  * value JSON would rewrite (a `Date`, a class instance) arrives as the JSON the text carries.
  *
  * @param result - The executor's GraphQL result.
- * @param maxChars - Character budget before truncation.
- * @param [hint] - Optional advice added to the `truncated` record, as for {@link toCallToolResult}.
+ * @param [options] - The character budget and the truncation hint, as for {@link toCallToolResult}.
  * @returns The tool result, with `structuredContent` unless `isError` is set.
  */
-export function toStructuredResult(
-  result: GraphqlResult,
-  maxChars = RESULT_DEFAULTS.maxChars,
-  hint?: string,
-): CallToolResult {
-  const plain = toCallToolResult(result, maxChars, hint);
+export function toStructuredResult(result: GraphqlResult, options: ToolResultOptions = {}): CallToolResult {
+  const plain = toCallToolResult(result, options);
   const [block] = plain.content;
   const getsNoStructuredContent = plain.isError || block?.type !== 'text';
   if (getsNoStructuredContent) {

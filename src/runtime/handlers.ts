@@ -43,7 +43,7 @@ export async function checkArguments(
     // Cast: every tool schema here is a Zod object schema, so a successful parse is an object.
     return { args: parsed.data as Record<string, unknown> };
   }
-  return { failure: toCallToolResult({ errors: inputErrors(parsed.error) }, maxChars) };
+  return { failure: toCallToolResult({ errors: inputErrors(parsed.error) }, { maxChars }) };
 }
 
 /** The parts of a Zod issue an error is made from. */

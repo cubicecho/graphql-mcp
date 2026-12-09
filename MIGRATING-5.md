@@ -1,8 +1,9 @@
 # Migrating to 5.0
 
 5.0 removes the names 4.7 deprecated, types the extra keys of `GraphqlError` as `unknown`, and gives
-`buildOutputSchema`, `buildSelectionSet` and `buildOperation` an options object. Peers, tool generation, results and the options that shape them are
-unchanged. Every break is a compile error under TypeScript, so `tsc` lists what to change.
+`buildOutputSchema`, `buildSelectionSet`, `buildOperation`, `toCallToolResult` and `toStructuredResult` an options
+object for their optional arguments. Peers, tool generation, results and the options that shape them are unchanged.
+Every break is a compile error under TypeScript, so `tsc` lists what to change.
 
 ## Removed
 
@@ -86,7 +87,20 @@ const isBadInput = error.extensions.code === ErrorCode.BadInput;
   buildOperation(OperationKind.Query, field, { schema });
   ```
 
+- **`toCallToolResult` and `toStructuredResult` take the result and one options object,** typed by the new
+  `ToolResultOptions`: `{ maxChars, hint }`. Both keys are optional, so a hint no longer needs a budget spelled out
+  before it, and the defaults are as before.
+
+  ```ts
+  // 4.x
+  toCallToolResult(result, 20_000);
+  toStructuredResult(result, RESULT_DEFAULTS.maxChars, 'Pass a smaller first.');
+
+  // 5.0
+  toCallToolResult(result, { maxChars: 20_000 });
+  toStructuredResult(result, { hint: 'Pass a smaller first.' });
+  ```
+
 ## Unchanged
 
-`registerGraphqlTools`, the handlers, the CLI, the tool options and the
-result envelope keep their names and signatures. Upgrading from 3.x: read [MIGRATING-4.md](MIGRATING-4.md) first.
+`registerGraphqlTools`, `runExecutor`, `text`, the handlers, the CLI, the tool options and the result envelope keep their names and signatures. Upgrading from 3.x: read [MIGRATING-4.md](MIGRATING-4.md) first.

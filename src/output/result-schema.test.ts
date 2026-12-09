@@ -125,7 +125,7 @@ describe('resultEnvelopeSchema', () => {
 
   for (const row of ENVELOPE_ROWS) {
     test(`accepts the envelope of ${row.kind}`, () => {
-      const body = payloadOf(toCallToolResult(row.result, row.maxChars));
+      const body = payloadOf(toCallToolResult(row.result, { maxChars: row.maxChars }));
 
       assert.equal(resultEnvelopeSchema(DATA).safeParse(body).success, true);
     });

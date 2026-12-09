@@ -604,7 +604,7 @@ function registerGeneratedTool(
         },
         () => resolveContext(context, extra),
       );
-      return answer(result, maxChars, descriptor.pageHint);
+      return answer(result, { maxChars, hint: descriptor.pageHint });
     },
   );
 }
@@ -668,7 +668,7 @@ async function toVariables(
  * @returns The error result.
  */
 function failureOf(message: string, code: ErrorCode, maxChars: number): CallToolResult {
-  return toCallToolResult({ errors: [{ message, extensions: { code } }] }, maxChars);
+  return toCallToolResult({ errors: [{ message, extensions: { code } }] }, { maxChars });
 }
 
 /**
