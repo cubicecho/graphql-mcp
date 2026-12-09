@@ -26,7 +26,7 @@
 
 export type { SchemaExtension } from './catalog/extend.ts';
 export { extendSchemaForMcp, stripRootTypes } from './catalog/extend.ts';
-export type { BuiltOperation } from './catalog/operation.ts';
+export type { BuildOperationOptions, BuiltOperation } from './catalog/operation.ts';
 export { buildOperation } from './catalog/operation.ts';
 export type {
   BuildOperationToolsOptions,

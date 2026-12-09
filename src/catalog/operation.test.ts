@@ -41,4 +41,22 @@ describe('buildOperation', () => {
     assert.match(op.query, /\$tags: \[String!\]/);
     assert.match(op.query, /search\(tags: \$tags\)/);
   });
+
+  test('selects only as deep as the selectionDepth option', () => {
+    const f = field(`type B { x: String } type A { id: ID b: B } type Query { a: A }`, 'Query', 'a');
+
+    const op = buildOperation('query', f, { selectionDepth: 1 });
+
+    assert.equal(op.selection, '{ id __typename }');
+  });
+
+  test('expands an interface return type per implementation given the schema option', () => {
+    const schema = buildSchema(
+      `interface Node { id: ID! } type User implements Node { id: ID! name: String } type Query { node: Node }`,
+    );
+
+    const op = buildOperation('query', rootField(schema, 'node'), { schema });
+
+    assert.equal(op.selection, '{ id __typename ... on User { name } }');
+  });
 });

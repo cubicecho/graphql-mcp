@@ -643,7 +643,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
     mutationHints = MutationHints.Uniform,
     exampleDepth = TOOL_DEFAULTS.exampleDepth,
   } = options;
-  const { query, operationName, argNames, selection } = buildOperation(kind, field, selectionDepth, schema);
+  const { query, operationName, argNames, selection } = buildOperation(kind, field, { selectionDepth, schema });
   const pageHint = paginationHint(field.args);
   // Resolved once and passed to all three: the argument prose warns about an explicit `null` only where one can
   // still be sent, so the schema and the description must be built at the same mode.

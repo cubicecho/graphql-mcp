@@ -93,6 +93,7 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | A7 | API change | `buildOutputSchema` takes an options object; breaks callers. | Same as A1 | decision | done in 5.0: `buildOutputSchema(type, { maxDepth, scalars, schema })`, typed by `BuildOutputSchemaOptions` |
 | A8 | API change | Closed-set members become PascalCase (`NameCase.Snake`, `NullBranches.Never`, `OperationKind.Query`), with A5's two new sets and an `ErrorCode` set; the old members are deprecated for one minor first. Breaks callers in the next major. | P12, P38 | — | done: PascalCase members and the deprecations in 4.7, the lowercase members and `BAD_INPUT`/`BAD_TOOL_CONFIG` removed in 5.0 (`MIGRATING-5.md`) |
 | A9 | API change | `buildSelectionSet` takes an options object, the same depth and schema as `buildOutputSchema`; breaks callers. | Same as A7 | decision | done in 5.0: `buildSelectionSet(type, { maxDepth, schema })`, typed by `BuildSelectionSetOptions`, which `BuildOutputSchemaOptions` extends |
+| A10 | API change | `buildOperation`'s optional trailing arguments become an options object; breaks callers. | Same as A7 | decision | done in 5.0: `buildOperation(kind, field, { selectionDepth, schema })`, typed by `BuildOperationOptions` |
 
 Status is `open`, `approved`, `declined` or `done`.
 
