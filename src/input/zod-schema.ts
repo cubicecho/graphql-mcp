@@ -37,6 +37,7 @@ import {
   valueFromASTUntyped,
 } from 'graphql';
 import { z } from 'zod';
+import { declaredDefault } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import { NullBranches } from '../core/types.ts';
@@ -333,11 +334,11 @@ export function enumSchema(type: GraphQLEnumType): AnyZodType {
  * @returns The default as JSON, or `undefined` when none is declared.
  */
 export function defaultJsonOf(source: GraphQLArgument | GraphQLInputField): unknown {
-  const node = source.astNode?.defaultValue;
-  if (node) {
-    return valueFromASTUntyped(node);
+  const declared = declaredDefault(source);
+  if (declared && 'literal' in declared) {
+    return valueFromASTUntyped(declared.literal);
   }
-  return source.defaultValue;
+  return declared?.value;
 }
 
 /**

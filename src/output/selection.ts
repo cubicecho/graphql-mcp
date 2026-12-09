@@ -18,14 +18,13 @@ import {
   getNamedType,
   isEnumType,
   isInterfaceType,
-  isNonNullType,
   isObjectType,
   isScalarType,
   isUnionType,
 } from 'graphql';
+import { isRequiredArgument } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
-import { defaultJsonOf } from '../input/zod-schema.ts';
 
 /**
  * Builds a selection set string (e.g. `{ id name author { id __typename } }`)
@@ -213,8 +212,7 @@ function joinFields(fields: readonly ReturnedField[], schema: GraphQLSchema | un
  * @returns Those arguments, in declared order; empty when the field can be selected as it stands.
  */
 function requiredArguments(field: AnyGraphQLField) {
-  // `defaultJsonOf`, not `arg.defaultValue`: graphql 17 leaves that unset for an SDL default.
-  return field.args.filter((arg) => isNonNullType(arg.type) && defaultJsonOf(arg) === undefined);
+  return field.args.filter(isRequiredArgument);
 }
 
 /** What a generated selection leaves out that a tool description should name. */

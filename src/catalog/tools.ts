@@ -9,8 +9,9 @@
  * them to an executor and an `McpServer`.
  */
 
-import type { ConstValueNode, GraphQLArgument, GraphQLObjectType, GraphQLSchema } from 'graphql';
+import type { GraphQLArgument, GraphQLObjectType, GraphQLSchema } from 'graphql';
 import { astFromValue, isNonNullType, print } from 'graphql';
+import { declaredDefault } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import { type AnyGraphQLField, NullBranches, OperationKind, type ToolAnnotations } from '../core/types.ts';
@@ -817,21 +818,15 @@ export function describeArgument(
  *   when there is none.
  */
 export function defaultOf(arg: GraphQLArgument): string | undefined {
-  const node = arg.astNode?.defaultValue;
-  if (node) {
-    return print(node);
-  }
-  // graphql 17 keeps a default in `default`, as a literal or a value, and leaves `defaultValue` unset.
-  const declared = (arg as { default?: { literal?: ConstValueNode; value?: unknown } }).default;
-  if (declared?.literal) {
-    return print(declared.literal);
-  }
-  const value = declared ? declared.value : arg.defaultValue;
-  if (value === undefined) {
+  const declared = declaredDefault(arg);
+  if (!declared) {
     return undefined;
   }
-  // A schema built from introspection or in code carries no AST: write the coerced value back out as a literal.
-  return literalOf(value, arg) ?? JSON.stringify(value);
+  if ('literal' in declared) {
+    return print(declared.literal);
+  }
+  // A schema built in code carries no literal: write the coerced value back out as one.
+  return literalOf(declared.value, arg) ?? JSON.stringify(declared.value);
 }
 
 /**
