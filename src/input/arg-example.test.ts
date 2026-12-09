@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLArgument } from 'graphql';
+import { buildSchema, type GraphQLArgument, GraphQLList } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { rootField } from '../core/fixtures.test.ts';
 import { buildArgExample, exampleForType } from './arg-example.ts';
@@ -259,4 +259,15 @@ describe('exampleForType', () => {
   test('gives no example for a non-input type', () => {
     assert.equal(exampleForType(inputType('Direction')), undefined);
   });
+
+  for (const { label, type } of [
+    { label: 'a list', type: () => new GraphQLList(inputType('StringFilter')) },
+    { label: 'a list of lists', type: () => new GraphQLList(new GraphQLList(inputType('StringFilter'))) },
+  ]) {
+    test(`gives no example for ${label} of an object with nothing worth showing`, () => {
+      const example = exampleForType(type());
+
+      assert.equal(example, undefined);
+    });
+  }
 });
