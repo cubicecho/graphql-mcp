@@ -32,10 +32,10 @@ export interface CliIo {
 
 /** A running server, for shutdown. */
 /** The HTTP statuses the command answers with itself. */
-const HttpStatus = { notFound: 404, internalError: 500 } as const;
+const HttpStatus = { NotFound: 404, InternalError: 500 } as const;
 
 /** The exit codes of the command. */
-export const ExitCode = { ok: 0, failed: 1 } as const;
+export const ExitCode = { Ok: 0, Failed: 1 } as const;
 export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
 
 /**
@@ -44,7 +44,7 @@ export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
  * @param running - The server to stop.
  * @param log - Where to report a stop that failed or hung.
  * @param timeoutSeconds - Seconds to wait for it.
- * @returns {@link ExitCode.ok} when it stopped in time, otherwise {@link ExitCode.failed}.
+ * @returns {@link ExitCode.Ok} when it stopped in time, otherwise {@link ExitCode.Failed}.
  */
 export async function stopWithin(
   running: RunningServer,
@@ -59,12 +59,12 @@ export async function stopWithin(
     const outcome = await Promise.race([running.close().then(() => 'stopped' as const), timedOut]);
     if (outcome === 'timeout') {
       log(`${ERROR_PREFIX}the server did not stop within ${timeoutSeconds} seconds.`);
-      return ExitCode.failed;
+      return ExitCode.Failed;
     }
-    return ExitCode.ok;
+    return ExitCode.Ok;
   } catch (error) {
     log(`${ERROR_PREFIX}stopping failed: ${messageOf(error, 'no reason given')}`);
-    return ExitCode.failed;
+    return ExitCode.Failed;
   } finally {
     clearTimeout(timer);
   }
@@ -88,14 +88,14 @@ export function serverOptions(config: CliConfig, schema: GraphQLSchema): HttpHan
   const executor = createHttpExecutor(config.endpoint, {
     headers: (context) => ({ ...config.headers, ...forwardedAuth(context) }),
   });
-  const generated = config.surface !== Surface.meta;
+  const generated = config.surface !== Surface.Meta;
   return {
     schema,
     name: PACKAGE_NAME,
     executor,
     includeQueries: generated,
     includeMutations: generated && config.allowMutations,
-    metaTools: config.surface === Surface.generated ? false : { allowMutations: config.allowMutations },
+    metaTools: config.surface === Surface.Generated ? false : { allowMutations: config.allowMutations },
   };
 }
 
@@ -121,7 +121,7 @@ export async function runCli(
   const { config } = command;
   const schema = await loadSchema(config.schema ?? config.endpoint, { headers: config.headers });
   const options = serverOptions(config, schema);
-  if (config.transport === Transport.http) {
+  if (config.transport === Transport.Http) {
     const running = await serveHttp(options, config.host, config.port);
     io.log(`${ERROR_PREFIX}serving ${config.endpoint} at ${running.url}`);
     return running;
@@ -146,13 +146,13 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
   });
   const server = http.createServer((req, res) => {
     if (new URL(req.url ?? '/', 'http://localhost').pathname !== MCP_PATH) {
-      res.writeHead(HttpStatus.notFound, { 'content-type': 'text/plain' }).end(`MCP is served at ${MCP_PATH}\n`);
+      res.writeHead(HttpStatus.NotFound, { 'content-type': 'text/plain' }).end(`MCP is served at ${MCP_PATH}\n`);
       return;
     }
     mcp(req, res).catch((error: unknown) => {
       console.error(`${ERROR_PREFIX}${messageOf(error, 'the request failed')}`);
       if (!res.headersSent) {
-        res.writeHead(HttpStatus.internalError);
+        res.writeHead(HttpStatus.InternalError);
       }
       res.end();
     });

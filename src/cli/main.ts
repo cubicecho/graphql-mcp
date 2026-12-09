@@ -15,7 +15,7 @@ try {
   const stop = (): void => {
     // A second signal while stopping means the person won't wait.
     if (isStopping) {
-      process.exit(ExitCode.failed);
+      process.exit(ExitCode.Failed);
     }
     isStopping = true;
     if (running) {
@@ -26,5 +26,5 @@ try {
   process.on('SIGTERM', stop);
 } catch (error) {
   console.error(messageOf(error, `${ERROR_PREFIX}failed to start`));
-  process.exitCode = ExitCode.failed;
+  process.exitCode = ExitCode.Failed;
 }

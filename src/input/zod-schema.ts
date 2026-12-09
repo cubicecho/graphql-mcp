@@ -223,7 +223,7 @@ function fieldToZod(type: GraphQLInputType, ctx: Ctx, position: 'property' | 'el
   if (position === 'element') {
     return base.nullable();
   }
-  return branchesAt(ctx.nullBranches, type) === NullBranches.never ? base.optional() : base.nullish();
+  return branchesAt(ctx.nullBranches, type) === NullBranches.Never ? base.optional() : base.nullish();
 }
 
 /**

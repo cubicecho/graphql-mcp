@@ -23,7 +23,14 @@ import { hasOutputFields, isHiddenType } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 
 /** What kind of schema member a hit is. */
-export type SearchHitKind = 'type' | 'field' | 'argument' | 'inputField' | 'enumValue';
+export const SearchHitKind = {
+  Type: 'type',
+  Field: 'field',
+  Argument: 'argument',
+  InputField: 'inputField',
+  EnumValue: 'enumValue',
+} as const;
+export type SearchHitKind = (typeof SearchHitKind)[keyof typeof SearchHitKind];
 
 /** An output field, or one argument of it, that uses what a search matched. */
 export interface FieldUse {
@@ -160,7 +167,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
       continue;
     }
     add(
-      { id: type.name, kind: 'type', type: type.name, usedBy: [] },
+      { id: type.name, kind: SearchHitKind.Type, type: type.name, usedBy: [] },
       { name: wordsOf(type.name), desc: wordsOf(type.description) },
     );
     if (isEnumType(type)) {
@@ -168,7 +175,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
         add(
           {
             id: memberId(type.name, value.name),
-            kind: 'enumValue',
+            kind: SearchHitKind.EnumValue,
             type: type.name,
             usedBy: takers.get(type.name) ?? [],
           },
@@ -180,7 +187,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
         add(
           {
             id: memberId(type.name, field.name),
-            kind: 'inputField',
+            kind: SearchHitKind.InputField,
             type: type.name,
             usedBy: takers.get(type.name) ?? [],
           },
@@ -191,7 +198,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
       for (const field of Object.values(type.getFields())) {
         const use = { type: type.name, field: field.name };
         add(
-          { id: memberId(type.name, field.name), kind: 'field', type: type.name, usedBy: [use] },
+          { id: memberId(type.name, field.name), kind: SearchHitKind.Field, type: type.name, usedBy: [use] },
           {
             ...memberParts(type.name, field),
             args: wordsOf(...field.args.map((arg) => arg.name)),
@@ -201,7 +208,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
           add(
             {
               id: `${memberId(type.name, field.name)}(${arg.name})`,
-              kind: 'argument',
+              kind: SearchHitKind.Argument,
               type: type.name,
               usedBy: [{ ...use, argument: arg.name }],
             },

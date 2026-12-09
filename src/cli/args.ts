@@ -9,11 +9,11 @@ import { CLI_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 
 /** Which tools the command serves: the four schema-exploration tools, one tool per root field, or both. */
-export const Surface = { meta: 'meta', generated: 'generated', both: 'both' } as const;
+export const Surface = { Meta: 'meta', Generated: 'generated', Both: 'both' } as const;
 export type Surface = (typeof Surface)[keyof typeof Surface];
 
 /** How the command talks to its MCP client. */
-export const Transport = { stdio: 'stdio', http: 'http' } as const;
+export const Transport = { Stdio: 'stdio', Http: 'http' } as const;
 export type Transport = (typeof Transport)[keyof typeof Transport];
 
 /** Everything the command needs to serve, read from its arguments and environment. */
@@ -120,8 +120,8 @@ export function parseCliArgs(
       schema: values.schema,
       headers,
       allowMutations: values['allow-mutations'] ?? false,
-      surface: oneOf(Surface, values.surface ?? Surface.meta, '--surface'),
-      transport: oneOf(Transport, values.transport ?? Transport.stdio, '--transport'),
+      surface: oneOf(Surface, values.surface ?? Surface.Meta, '--surface'),
+      transport: oneOf(Transport, values.transport ?? Transport.Stdio, '--transport'),
       host: values.host ?? CLI_DEFAULTS.host,
       port: portOf(values.port),
     },

@@ -72,5 +72,5 @@ export function buildOperation(
  * @returns `'mutation'` or `'query'`.
  */
 export function kindOf(definition: OperationDefinitionNode): OperationKind {
-  return definition.operation === OperationKind.mutation ? OperationKind.mutation : OperationKind.query;
+  return definition.operation === OperationKind.Mutation ? OperationKind.Mutation : OperationKind.Query;
 }

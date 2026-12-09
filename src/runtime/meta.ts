@@ -152,7 +152,7 @@ export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {
     if (kind === undefined) {
       return true;
     }
-    const isRefusedMutation = kind === OperationKind.mutation && !allowMutations;
+    const isRefusedMutation = kind === OperationKind.Mutation && !allowMutations;
     return !isRefusedMutation && allows(field, kind);
   };
 
@@ -470,7 +470,7 @@ function executeTool(context: MetaToolContext): CustomTool {
         return errorText('Subscriptions are not supported over MCP.');
       }
       const kind = kindOf(operation);
-      if (kind === OperationKind.mutation && !allowMutations) {
+      if (kind === OperationKind.Mutation && !allowMutations) {
         return errorText('This server does not allow mutations through the execute tool.');
       }
 

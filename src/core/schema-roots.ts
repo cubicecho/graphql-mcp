@@ -13,8 +13,8 @@ import { type AnyGraphQLField, OperationKind } from './types.ts';
  */
 export function operationRoots(schema: GraphQLSchema): Array<[GraphQLObjectType, OperationKind]> {
   const roots: Array<[GraphQLObjectType | null | undefined, OperationKind]> = [
-    [schema.getQueryType(), OperationKind.query],
-    [schema.getMutationType(), OperationKind.mutation],
+    [schema.getQueryType(), OperationKind.Query],
+    [schema.getMutationType(), OperationKind.Mutation],
   ];
   return roots.filter((entry): entry is [GraphQLObjectType, OperationKind] => Boolean(entry[0]));
 }
@@ -38,6 +38,6 @@ export function rootKindsOf(schema: GraphQLSchema): Map<string, OperationKind> {
  * @returns The field, or `undefined` when the root type or the field is missing.
  */
 export function rootFieldOf(schema: GraphQLSchema, kind: OperationKind, name: string): AnyGraphQLField | undefined {
-  const root = kind === OperationKind.mutation ? schema.getMutationType() : schema.getQueryType();
+  const root = kind === OperationKind.Mutation ? schema.getMutationType() : schema.getQueryType();
   return root?.getFields()[name];
 }

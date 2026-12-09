@@ -17,7 +17,7 @@ import {
 import { SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { operationRoots } from '../core/schema-roots.ts';
 import { hasOutputFields, outputFieldOf } from '../core/type-kinds.ts';
-import type { FieldUse, SearchHit } from './search-index.ts';
+import { type FieldUse, type SearchHit, SearchHitKind } from './search-index.ts';
 
 /** The argument name an answer lists first: a sort is what turns "top" or "latest" into a query. */
 const SORT_ARGUMENT = 'sort';
@@ -81,17 +81,17 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
       draft.arguments.add(argument);
     }
     // An argument hit is shown by its argument; an input field or enum value reached through one is shown itself.
-    if (hit.kind !== 'argument' && hit.id !== key && !draft.evidence.includes(hit.id)) {
+    if (hit.kind !== SearchHitKind.Argument && hit.id !== key && !draft.evidence.includes(hit.id)) {
       draft.evidence.push(hit.id);
     }
   };
 
   const outputs = new Set<string>();
   for (const hit of hits.slice(0, SEARCH_DEFAULTS.groupedHits)) {
-    if (hit.kind === 'field' || hit.kind === 'type') {
+    if (hit.kind === SearchHitKind.Field || hit.kind === SearchHitKind.Type) {
       outputs.add(hit.id);
     }
-    if (hit.kind === 'type' && !roots.has(hit.type)) {
+    if (hit.kind === SearchHitKind.Type && !roots.has(hit.type)) {
       credit(hit.type, undefined, hit);
     }
     // A member many fields take, such as a shared sort enum, says less about each of them.
@@ -102,7 +102,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
         continue;
       }
       // A scalar on an object says which object is wanted, so it waits to join the field that returns that object.
-      const isLeaf = hit.kind === 'field' && !isRoot && isLeafType(returnTypeOf(schema, use));
+      const isLeaf = hit.kind === SearchHitKind.Field && !isRoot && isLeafType(returnTypeOf(schema, use));
       if (isLeaf) {
         credit(use.type, undefined, hit);
       } else {
