@@ -15,11 +15,11 @@ import {
   isEnumType,
   isInputObjectType,
   isInterfaceType,
-  isIntrospectionType,
   isObjectType,
 } from 'graphql';
 import MiniSearch from 'minisearch';
-import { hasOutputFields } from '../core/type-kinds.ts';
+import { SEARCH_DEFAULTS } from '../core/defaults.ts';
+import { hasOutputFields, isHiddenType } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 
 /** What kind of schema member a hit is. */
@@ -29,6 +29,7 @@ export type SearchHitKind = 'type' | 'field' | 'argument' | 'inputField' | 'enum
 export interface FieldUse {
   /** The object or interface type that holds the field. */
   type: string;
+  /** The field's name. */
   field: string;
   /** The argument through which the field takes the match, for an argument, input field or enum value. */
   argument?: string;
@@ -38,6 +39,7 @@ export interface FieldUse {
 export interface SearchHit {
   /** `Type`, `Type.field`, `Type.field(argument)` or `Enum.VALUE`. */
   id: string;
+  /** What the hit names: a type, field, argument, input field or enum value. */
   kind: SearchHitKind;
   /** The type the member belongs to. */
   type: string;
@@ -64,10 +66,7 @@ export interface SearchIndex {
   search(texts: string[]): SearchHit[];
 }
 
-/** The parts of a document that are searched, and how much a match in each counts. */
-const FIELD_BOOSTS = { name: 4, out: 2, parent: 1.5, args: 1.5, desc: 1 } as const;
-
-type SearchedPart = keyof typeof FIELD_BOOSTS;
+type SearchedPart = keyof typeof SEARCH_DEFAULTS.fieldBoosts;
 
 /** One searchable document, with its parts already split into words. */
 type Doc = { id: number } & Record<SearchedPart, string>;
@@ -87,6 +86,28 @@ const CASE_BREAK_RE = /([a-z0-9])([A-Z])|([A-Z]+)([A-Z][a-z])/g;
 
 /** Anything that is not a letter or digit separates words. */
 const SEPARATOR_RE = /[^a-z0-9]+/;
+
+/**
+ * Names a field or enum value as a hit id: `Type.member`.
+ *
+ * @param owner - The type's name.
+ * @param member - The field's or value's name.
+ * @returns The id.
+ */
+export function memberId(owner: string, member: string): string {
+  return `${owner}.${member}`;
+}
+
+/**
+ * Splits a hit id made by {@link memberId}.
+ *
+ * @param id - The id.
+ * @returns The type's name and the member's name, empty for a type's own id.
+ */
+export function parseMemberId(id: string): { owner: string; member: string } {
+  const dot = id.indexOf('.');
+  return dot === -1 ? { owner: id, member: '' } : { owner: id.slice(0, dot), member: id.slice(dot + 1) };
+}
 
 /** Words shorter than this keep a trailing `s`: `bus`, `gas`, `yes`. */
 const SHORTEST_PLURAL = 4;
@@ -135,7 +156,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
   const takers = inputTakers(schema);
 
   for (const type of Object.values(schema.getTypeMap())) {
-    if (isHidden(type)) {
+    if (isHiddenType(type)) {
       continue;
     }
     add(
@@ -145,7 +166,12 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
     if (isEnumType(type)) {
       for (const value of type.getValues()) {
         add(
-          { id: `${type.name}.${value.name}`, kind: 'enumValue', type: type.name, usedBy: takers.get(type.name) ?? [] },
+          {
+            id: memberId(type.name, value.name),
+            kind: 'enumValue',
+            type: type.name,
+            usedBy: takers.get(type.name) ?? [],
+          },
           { name: wordsOf(value.name), parent: wordsOf(type.name), desc: wordsOf(value.description) },
         );
       }
@@ -153,7 +179,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
       for (const field of Object.values(type.getFields())) {
         add(
           {
-            id: `${type.name}.${field.name}`,
+            id: memberId(type.name, field.name),
             kind: 'inputField',
             type: type.name,
             usedBy: takers.get(type.name) ?? [],
@@ -165,7 +191,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
       for (const field of Object.values(type.getFields())) {
         const use = { type: type.name, field: field.name };
         add(
-          { id: `${type.name}.${field.name}`, kind: 'field', type: type.name, usedBy: [use] },
+          { id: memberId(type.name, field.name), kind: 'field', type: type.name, usedBy: [use] },
           {
             ...memberParts(type.name, field),
             args: wordsOf(...field.args.map((arg) => arg.name)),
@@ -174,7 +200,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
         for (const arg of field.args) {
           add(
             {
-              id: `${type.name}.${field.name}(${arg.name})`,
+              id: `${memberId(type.name, field.name)}(${arg.name})`,
               kind: 'argument',
               type: type.name,
               usedBy: [{ ...use, argument: arg.name }],
@@ -188,7 +214,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
   }
 
   const engine = new MiniSearch<Doc>({
-    fields: Object.keys(FIELD_BOOSTS),
+    fields: Object.keys(SEARCH_DEFAULTS.fieldBoosts),
     // Text is split by `wordsOf` before it reaches the engine, which then only separates the words.
     tokenize: (text) => text.split(' '),
     processTerm: (term) => term || null,
@@ -203,7 +229,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
         return [];
       }
       return engine
-        .search(words.join(' '), { boost: FIELD_BOOSTS, combineWith: 'OR' })
+        .search(words.join(' '), { boost: SEARCH_DEFAULTS.fieldBoosts, combineWith: 'OR' })
         .map((result) => ({ ...targets[result.id], score: result.score }));
     },
   };
@@ -229,12 +255,6 @@ function memberParts(
 }
 
 /**
- * How many input levels below an argument's own type still count as taken by its field. Generated filter inputs refer
- * to one another (`RunFilters.task` takes `TaskFilters`), so following them all credits every filter to every field.
- */
-const NESTED_INPUT_DEPTH = 1;
-
-/**
  * Finds, for every input type and enum, the output fields whose arguments take it, directly or one input level down.
  *
  * @param schema - The schema to read.
@@ -252,14 +272,14 @@ function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
       return;
     }
     takers.set(type.name, [...known, use]);
-    if (isInputObjectType(type) && depth < NESTED_INPUT_DEPTH) {
+    if (isInputObjectType(type) && depth < SEARCH_DEFAULTS.nestedInputDepth) {
       for (const field of Object.values(type.getFields())) {
         reach(getNamedType(field.type), use, depth + 1);
       }
     }
   };
   for (const type of Object.values(schema.getTypeMap())) {
-    if (isHidden(type) || !hasOutputFields(type)) {
+    if (isHiddenType(type) || !hasOutputFields(type)) {
       continue;
     }
     for (const field of Object.values<AnyGraphQLField>(type.getFields())) {
@@ -269,14 +289,4 @@ function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
     }
   }
   return takers;
-}
-
-/**
- * Tells whether a type is GraphQL's own machinery rather than part of the API.
- *
- * @param type - A type from the schema's type map.
- * @returns True for introspection types and anything named `__…`.
- */
-function isHidden(type: GraphQLNamedType): boolean {
-  return isIntrospectionType(type) || type.name.startsWith('__');
 }

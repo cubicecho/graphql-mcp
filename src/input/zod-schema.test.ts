@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { buildSchema } from 'graphql';
 import { z } from 'zod';
-import { listedInputSchema } from './gated-input.ts';
+import { renderedInput, rootField } from '../core/fixtures.test.ts';
 import { argsToZodShape, type ZodShapeOptions } from './zod-schema.ts';
 
 const schema = buildSchema(/* GraphQL */ `
@@ -24,106 +24,159 @@ const schema = buildSchema(/* GraphQL */ `
 `);
 
 function searchArgs(options?: ZodShapeOptions) {
-  const field = (schema.getQueryType() as GraphQLObjectType).getFields().search;
+  const field = rootField(schema, 'search');
   return argsToZodShape(field.args, options);
 }
 
 describe('argsToZodShape', () => {
-  test('non-null args are required, nullable args are optional', () => {
+  test('requires a non-null arg', () => {
     const shape = searchArgs();
+
     // required: parsing an object without `term` fails
     assert.throws(() => shape.term.parse(undefined));
     assert.equal(shape.term.parse('hi'), 'hi');
+  });
+
+  test('lets a nullable arg be omitted', () => {
+    const shape = searchArgs();
+
     // optional: undefined is accepted for a nullable arg
     assert.equal(shape.limit.parse(undefined), undefined);
     assert.equal(shape.limit.parse(3), 3);
   });
 
-  test('scalars map to the right primitive', () => {
+  test('maps String to a string', () => {
     const shape = searchArgs();
-    assert.equal(shape.term.parse('x'), 'x');
-    assert.throws(() => shape.limit.parse(1.5)); // Int rejects floats
+
+    const parsed = shape.term.parse('x');
+
+    assert.equal(parsed, 'x');
   });
 
-  test('lists become arrays of the element type', () => {
+  test('maps Int to an integer, refusing a float', () => {
     const shape = searchArgs();
+
+    const parse = () => shape.limit.parse(1.5);
+
+    assert.throws(parse);
+  });
+
+  test('turns lists into arrays of the element type', () => {
+    const shape = searchArgs();
+
     assert.deepEqual(shape.tags.parse(['a', 'b']), ['a', 'b']);
     assert.throws(() => shape.tags.parse([1]));
   });
 
-  test('input objects become nested object schemas', () => {
+  test('turns input objects into nested object schemas', () => {
     const shape = searchArgs();
+
     assert.deepEqual(shape.filter.parse({ tag: 't', limit: 2 }), { tag: 't', limit: 2 });
   });
 
-  test('an unknown field on an input object is rejected, not dropped', () => {
+  test('rejects an unknown field on an input object rather than dropping it', () => {
     const shape = searchArgs();
+
     // The advertised JSON Schema says `additionalProperties: false`; the parse
     // has to agree, and say which key was wrong.
     const result = shape.filter.safeParse({ tag: 't', taag: 'typo' });
+
     assert.equal(result.success, false);
     // Asserted on the issue's code and key, which an agent needs, not on Zod's wording.
     const issue = result.error?.issues[0] as { code?: string; keys?: string[] } | undefined;
     assert.equal(issue?.code, 'unrecognized_keys');
     assert.deepEqual(issue?.keys, ['taag']);
-    // The keys the type does declare still parse, and survive intact.
-    assert.deepEqual(shape.filter.parse({ tag: 't' }), { tag: 't' });
   });
 
-  test('enums accept their member names only', () => {
+  test('keeps the keys an input object declares intact', () => {
     const shape = searchArgs();
+
+    const parsed = shape.filter.parse({ tag: 't' });
+
+    assert.deepEqual(parsed, { tag: 't' });
+  });
+
+  test("accepts an enum's member names only", () => {
+    const shape = searchArgs();
+
     assert.equal(shape.color.parse('RED'), 'RED');
     assert.throws(() => shape.color.parse('BLUE'));
   });
 
-  test('custom scalars fall back to any (server still validates)', () => {
+  test('falls back to any for custom scalars (server still validates)', () => {
     const shape = searchArgs();
+
     assert.deepEqual(shape.meta.parse({ anything: true }), { anything: true });
   });
 
-  test('arg descriptions are carried onto the schema', () => {
+  test('carries arg descriptions onto the schema', () => {
     const shape = searchArgs();
+
     assert.equal(shape.term.description, 'the term');
   });
 });
 
 describe('argsToZodShape scalar mapping', () => {
-  test('a record maps a custom scalar instead of falling back to any', () => {
+  test('maps a custom scalar through a record instead of falling back to any', () => {
     const shape = searchArgs({ scalars: { JSON: z.record(z.string(), z.number()) } });
+
     assert.deepEqual(shape.meta.parse({ a: 1 }), { a: 1 });
     assert.throws(() => shape.meta.parse({ a: 'not a number' }));
-    // Still nullable — the mapping supplies the base type, we wrap it.
-    assert.equal(shape.meta.parse(undefined), undefined);
   });
 
-  test('a resolver function is consulted, and undefined falls through', () => {
+  test('keeps a mapped custom scalar nullable', () => {
+    // Still nullable — the mapping supplies the base type, we wrap it.
+    const shape = searchArgs({ scalars: { JSON: z.record(z.string(), z.number()) } });
+
+    const parsed = shape.meta.parse(undefined);
+
+    assert.equal(parsed, undefined);
+  });
+
+  test('consults a resolver function for a custom scalar', () => {
     const shape = searchArgs({
       scalars: (scalar) => (scalar.name === 'JSON' ? z.string() : undefined),
     });
+
     assert.equal(shape.meta.parse('raw'), 'raw');
     assert.throws(() => shape.meta.parse({}));
-    // `String` fell through to the built-in mapping.
-    assert.equal(shape.term.parse('hi'), 'hi');
   });
 
-  test('the mapping wins over the built-in scalars', () => {
+  test('falls through to the built-in mapping when the resolver returns undefined', () => {
+    const shape = searchArgs({
+      scalars: (scalar) => (scalar.name === 'JSON' ? z.string() : undefined),
+    });
+
+    // `String` fell through to the built-in mapping.
+    const parsed = shape.term.parse('hi');
+
+    assert.equal(parsed, 'hi');
+  });
+
+  test('prefers the mapping over the built-in scalars', () => {
     const shape = searchArgs({ scalars: { String: z.string().email() } });
+
     assert.equal(shape.term.parse('a@b.com'), 'a@b.com');
     assert.throws(() => shape.term.parse('not-an-email'));
   });
 
-  test('a mapped scalar is wrapped by list and input-object structure', () => {
+  test('applies a mapped scalar to a list element', () => {
     const shape = searchArgs({ scalars: { String: z.string().min(2) } });
-    // list element
+
     assert.deepEqual(shape.tags.parse(['ab']), ['ab']);
     assert.throws(() => shape.tags.parse(['a']));
-    // nested input-object field
+  });
+
+  test('applies a mapped scalar to a nested input-object field', () => {
+    const shape = searchArgs({ scalars: { String: z.string().min(2) } });
+
     assert.deepEqual(shape.filter.parse({ tag: 'ab' }), { tag: 'ab' });
     assert.throws(() => shape.filter.parse({ tag: 'a' }));
   });
 
-  test('an unmapped custom scalar still falls back to any', () => {
+  test('still falls back to any for an unmapped custom scalar', () => {
     const shape = searchArgs({ scalars: { Other: z.string() } });
+
     assert.deepEqual(shape.meta.parse({ anything: true }), { anything: true });
   });
 });
@@ -153,39 +206,73 @@ describe('argsToZodShape recursive inputs', () => {
   `);
 
   function argsFor(fieldName: string) {
-    const field = (recursiveSchema.getQueryType() as GraphQLObjectType).getFields()[fieldName];
+    const field = rootField(recursiveSchema, fieldName);
     return argsToZodShape(field.args);
   }
 
-  test('a self-referential input validates arbitrarily deep data', () => {
+  test('validates arbitrarily deep data against a self-referential input', () => {
     const { filter } = argsFor('find');
+
     const value = {
       node: { value: 'a', children: [{ value: 'b', children: [{ value: 'c', children: [] }] }] },
       depth: 3,
     };
+
     assert.deepEqual(filter.parse(value), value);
   });
 
-  test('the recursion is modelled, not opaque — nested nodes are still validated', () => {
+  // A child missing the required `value` must fail; `z.any()` would accept it.
+  const MALFORMED_TREES = [
+    { label: 'a child missing its value', value: { node: { value: 'a', children: [{}] } } },
+    {
+      label: 'a grandchild with a number for its value',
+      value: { node: { value: 'a', children: [{ value: 'b', children: [{ value: 1 }] }] } },
+    },
+  ];
+
+  for (const { label, value } of MALFORMED_TREES) {
+    test(`refuses ${label}, since the recursion is modelled, not opaque`, () => {
+      const { filter } = argsFor('find');
+
+      const parse = () => filter.parse(value);
+
+      assert.throws(parse);
+    });
+  }
+
+  test('allows an omitted nullable recursive field', () => {
     const { filter } = argsFor('find');
-    // A child missing the required `value` must fail; `z.any()` would accept it.
-    assert.throws(() => filter.parse({ node: { value: 'a', children: [{}] } }));
-    assert.throws(() => filter.parse({ node: { value: 'a', children: [{ value: 'b', children: [{ value: 1 }] }] } }));
+
+    const parsed = filter.parse({ node: { value: 'x' } });
+
+    assert.deepEqual(parsed, { node: { value: 'x' } });
   });
 
-  test('an omitted nullable recursive field is allowed', () => {
+  test('accepts an explicit null for a nullable recursive field', () => {
     const { filter } = argsFor('find');
-    assert.deepEqual(filter.parse({ node: { value: 'x' } }), { node: { value: 'x' } });
     const withNull = { node: { value: 'x', children: null } };
-    assert.deepEqual(filter.parse(withNull), withNull);
+
+    const parsed = filter.parse(withNull);
+
+    assert.deepEqual(parsed, withNull);
   });
 
-  test('mutually recursive inputs terminate and validate both directions', () => {
+  test('parses mutually recursive inputs in both directions', () => {
     const { a } = argsFor('mutual');
     const value = { label: 'root', b: { count: 1, a: { label: 'leaf' } } };
-    assert.deepEqual(a.parse(value), value);
+
+    const parsed = a.parse(value);
+
+    assert.deepEqual(parsed, value);
+  });
+
+  test('catches a malformed input nested inside a mutual recursion', () => {
     // `count` is required on B, so a malformed nested B is still caught.
-    assert.throws(() => a.parse({ label: 'root', b: { a: { label: 'leaf' } } }));
+    const { a } = argsFor('mutual');
+
+    const parse = () => a.parse({ label: 'root', b: { a: { label: 'leaf' } } });
+
+    assert.throws(parse);
   });
 });
 
@@ -200,31 +287,32 @@ describe('unmapped custom scalars', () => {
   `);
 
   function atArgs(options?: ZodShapeOptions) {
-    const field = (scalarSchema.getQueryType() as GraphQLObjectType).getFields().at;
+    const field = rootField(scalarSchema, 'at');
     return argsToZodShape(field.args, options);
   }
 
   // The SDL is where a custom scalar's wire format is documented; describing the
   // arg as nothing but the scalar's name leaves an agent guessing at it.
-  test('the scalar description carries through, since it documents the format', () => {
+  test('carry the scalar description through, since it documents the format', () => {
     assert.equal(
       atArgs().when.description,
       'Custom scalar DateTime — An ISO-8601 timestamp, e.g. 2026-08-30T12:00:00Z.',
     );
   });
 
-  test('an undocumented scalar falls back to its name alone', () => {
+  test('fall back to the name alone when undocumented', () => {
     assert.equal(atArgs().other.description, 'Custom scalar Undocumented');
   });
 
-  test('an explicit scalars mapping still wins over the fallback', () => {
+  test('still give way to an explicit scalars mapping instead of the fallback', () => {
     const { when } = atArgs({ scalars: { DateTime: z.string().min(4) } });
+
     assert.equal(when.parse('2026-08-30'), '2026-08-30');
     assert.throws(() => when.parse('no'));
   });
 });
 
-describe('argsToZodShape shares repeated input types', () => {
+describe('argsToZodShape repeated input types', () => {
   // Four tables filtering through one another, which is what a generated CRUD
   // schema looks like: a task filters by its runs, a run filters back by its
   // task. Every column filter is the same `StringFilter` type, over and over.
@@ -268,35 +356,57 @@ describe('argsToZodShape shares repeated input types', () => {
   `);
 
   const whereShape = () => {
-    const field = (crud.getQueryType() as GraphQLObjectType).getFields().tasks;
+    const field = rootField(crud, 'tasks');
     return argsToZodShape(field.args);
   };
 
-  test('a type met by several routes is one instance, not a copy per route', () => {
-    const { where } = whereShape();
-    const task = shapeOf(where);
+  test('shares a type met by several routes as one instance, not a copy per route', () => {
+    const task = shapeOf(whereShape().where);
+
     // `TaskFilters.id` and `RunFilters.id` are both `StringFilter`. Reached by
     // different routes they used to be rebuilt into distinct-but-identical
     // schemas, which the JSON Schema render then had to write out twice.
     const run = shapeOf(task.runs);
+
     assert.equal(unwrap(task.id), unwrap(run.id));
-    // And the same holds for a type reached back through a longer cycle.
-    const step = shapeOf(run.steps);
+  });
+
+  test('shares one instance with a type reached back through a longer cycle', () => {
+    const task = shapeOf(whereShape().where);
+
+    const step = shapeOf(shapeOf(task.runs).steps);
+
     assert.equal(unwrap(step.id), unwrap(task.id));
     assert.equal(unwrap(step.run), unwrap(task.runs));
   });
 
-  test('sharing does not flatten the types — each still validates its own fields', () => {
+  test('parses a value that crosses the shared types', () => {
     const { where } = whereShape();
     const value = {
       id: { eq: 'a' },
       runs: { status: { contains: 'ok' }, task: { name: { eq: 'b' } } },
     };
-    assert.deepEqual(where.parse(value), value);
-    // `RunFilters` has no `name`, and a shared-by-mistake schema would take it.
-    assert.throws(() => where.parse({ runs: { id: 1 } }));
-    assert.throws(() => where.parse({ id: { eq: 5 } }));
+
+    const parsed = where.parse(value);
+
+    assert.deepEqual(parsed, value);
   });
+
+  // `RunFilters` has no `name`, and a shared-by-mistake schema would take it.
+  const CROSSED_FIELDS = [
+    { label: 'a number for a run id filter', value: { runs: { id: 1 } } },
+    { label: 'a number for a string equality', value: { id: { eq: 5 } } },
+  ];
+
+  for (const { label, value } of CROSSED_FIELDS) {
+    test(`still validates each type's own fields, since sharing does not flatten them: refuses ${label}`, () => {
+      const { where } = whereShape();
+
+      const parse = () => where.parse(value);
+
+      assert.throws(parse);
+    });
+  }
 });
 
 describe('nullBranches', () => {
@@ -306,51 +416,70 @@ describe('nullBranches', () => {
       rows(where: Where, tags: [String], ids: [String!]): String
     }
   `);
-  const rowsArgs = (options?: ZodShapeOptions) =>
-    argsToZodShape((listSchema.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
+  const rowsArgs = (options?: ZodShapeOptions) => argsToZodShape(rootField(listSchema, 'rows').args, options);
 
-  const render = (shape: Record<string, unknown>) =>
-    JSON.stringify(listedInputSchema(z.object(shape as Parameters<typeof z.object>[0])));
-
-  test('by default a nullable argument still accepts an explicit null', () => {
+  test('still accepts an explicit null for a nullable argument by default', () => {
     // The default has to keep working: passing `null` to clear a field is a
     // real GraphQL idiom, and `'never'` trades it away deliberately.
     const args = searchArgs();
+
     assert.equal(z.object(args).safeParse({ term: 't', limit: null }).success, true);
   });
 
-  test("'never' drops the null branch and rejects an explicit null", () => {
-    const args = searchArgs({ nullBranches: 'never' });
-    const parsed = z.object(args);
+  test("still accepts an absent nullable argument under 'never'", () => {
     // Absent is still fine — `required` is what carries that, which is the
     // whole argument for the branch being redundant.
-    assert.equal(parsed.safeParse({ term: 't' }).success, true);
-    assert.equal(parsed.safeParse({ term: 't', limit: null }).success, false);
+    const parsed = z.object(searchArgs({ nullBranches: 'never' }));
+
+    const result = parsed.safeParse({ term: 't' });
+
+    assert.equal(result.success, true);
   });
 
-  test("'never' leaves no null branch in a schema with no nullable elements", () => {
+  test("rejects an explicit null under 'never'", () => {
+    const parsed = z.object(searchArgs({ nullBranches: 'never' }));
+
+    const result = parsed.safeParse({ term: 't', limit: null });
+
+    assert.equal(result.success, false);
+  });
+
+  test('renders null branches by default', () => {
+    const rendered = renderedInput(searchArgs());
+
+    assert.match(rendered, /"null"/);
+  });
+
+  test("leaves no null branch under 'never' in a schema with no nullable elements", () => {
     // `search` has `[String!]`, so every nullable position here is a property
     // and every one of them should lose its branch.
-    assert.match(render(searchArgs()), /"null"/);
-    assert.doesNotMatch(render(searchArgs({ nullBranches: 'never' })), /"null"/);
+    const rendered = renderedInput(searchArgs({ nullBranches: 'never' }));
+
+    assert.doesNotMatch(rendered, /"null"/);
   });
 
-  test('a nullable list element keeps its null branch under either setting', () => {
-    // `[String]` permits a null *element*, and an element cannot be absent —
-    // there is no hole in a JSON array — so dropping the branch there would
-    // change the type rather than compress it.
-    for (const nullBranches of ['always', 'never'] as const) {
+  // `[String]` permits a null *element*, and an element cannot be absent —
+  // there is no hole in a JSON array — so dropping the branch there would
+  // change the type rather than compress it.
+  for (const nullBranches of ['always', 'never'] as const) {
+    test(`keeps the null branch of a nullable list element under '${nullBranches}'`, () => {
       const args = rowsArgs({ nullBranches });
-      assert.equal(
-        z.object(args).safeParse({ tags: ['a', null] }).success,
-        true,
-        `nullBranches: '${nullBranches}' rejected a null element`,
-      );
-      assert.equal(z.object(args).safeParse({ ids: ['a', null] }).success, false);
-    }
-  });
 
-  test("'never' removes the `$ref` sitting under a null wrapper", () => {
+      const result = z.object(args).safeParse({ tags: ['a', null] });
+
+      assert.equal(result.success, true, `nullBranches: '${nullBranches}' rejected a null element`);
+    });
+
+    test(`refuses a null element of a non-null-element list under '${nullBranches}'`, () => {
+      const args = rowsArgs({ nullBranches });
+
+      const result = z.object(args).safeParse({ ids: ['a', null] });
+
+      assert.equal(result.success, false);
+    });
+  }
+
+  describe('a `$ref` sitting under a null wrapper', () => {
     // This is the shape with no legal draft-07 rendering: siblings of `$ref`
     // are ignored and strict validators reject them, so a consumer can neither
     // keep the combinator nor collapse it.
@@ -360,17 +489,25 @@ describe('nullBranches', () => {
         rows(a: Filter, b: Filter, c: Filter): String
       }
     `);
-    const argsOf = (options?: ZodShapeOptions) =>
-      argsToZodShape((shared.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
+    const argsOf = (options?: ZodShapeOptions) => argsToZodShape(rootField(shared, 'rows').args, options);
 
     const refUnderNull = (rendered: string) =>
       (rendered.match(/\{"anyOf":\[\{"\$ref":"[^"]+"\},\{"type":"null"\}\]\}/g) ?? []).length;
 
-    assert.ok(refUnderNull(render(argsOf())) > 0, 'expected the default to produce the shape');
-    assert.equal(refUnderNull(render(argsOf({ nullBranches: 'never' }))), 0);
+    test('renders one by default', () => {
+      const rendered = renderedInput(argsOf());
+
+      assert.ok(refUnderNull(rendered) > 0, 'expected the default to produce the shape');
+    });
+
+    test("is removed under 'never'", () => {
+      const rendered = renderedInput(argsOf({ nullBranches: 'never' }));
+
+      assert.equal(refUnderNull(rendered), 0);
+    });
   });
 
-  test("'never' materially shrinks a filter-heavy schema", () => {
+  test("materially shrinks a filter-heavy schema under 'never'", () => {
     // Optionality is stated twice today and the second statement is the
     // expensive one — on a filter-per-column schema it is most of the nodes.
     const cols = ['id', 'name', 'email', 'status', 'createdAt', 'updatedAt'];
@@ -379,11 +516,12 @@ describe('nullBranches', () => {
       input Where { ${cols.map((c) => `${c}: StringFilter`).join(' ')} }
       type Query { rows(where: Where): String }
     `);
-    const argsOf = (options?: ZodShapeOptions) =>
-      argsToZodShape((wide.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
+    const argsOf = (options?: ZodShapeOptions) => argsToZodShape(rootField(wide, 'rows').args, options);
 
-    const before = render(argsOf()).length;
-    const after = render(argsOf({ nullBranches: 'never' })).length;
+    const before = renderedInput(argsOf()).length;
+
+    const after = renderedInput(argsOf({ nullBranches: 'never' })).length;
+
     assert.ok(after < before * 0.85, `expected a real cut, got ${before} → ${after}`);
   });
 });
@@ -447,38 +585,43 @@ describe('inputField', () => {
     }
   `);
   const argsOf = (fieldName: string, options?: ZodShapeOptions) =>
-    argsToZodShape((schema.getQueryType() as GraphQLObjectType).getFields()[fieldName].args, options);
-  const render = (shape: Record<string, unknown>) =>
-    JSON.stringify(listedInputSchema(z.object(shape as Parameters<typeof z.object>[0])));
-
+    argsToZodShape(rootField(schema, fieldName).args, options);
   const noRelations: ZodShapeOptions = {
     inputField: (field) => !/ListRelationFilter/.test(String(field.type)),
   };
 
-  test('a pruned field is gone from the advertised schema', () => {
-    const rendered = render(argsOf('tasks', noRelations));
+  test('removes a pruned field from the advertised schema', () => {
+    const rendered = renderedInput(argsOf('tasks', noRelations));
+
     assert.doesNotMatch(rendered, /triggers/);
-    // The field that carries the actual capability survives untouched.
+  });
+
+  test('leaves the field that carries the actual capability untouched', () => {
+    const rendered = renderedInput(argsOf('tasks', noRelations));
+
     assert.match(rendered, /"eq"/);
   });
 
-  test('nothing reached only through a pruned field survives in definitions', () => {
-    // The point of pruning at the walk rather than after it: the type is never
-    // visited, so it cannot be left behind as an orphan `definitions` entry
-    // that costs bytes while nothing references it.
-    const rendered = render(argsOf('tasks', noRelations));
-    for (const orphan of ['TriggerListRelationFilter', 'TaskListRelationFilter', 'TriggerFilters']) {
-      assert.doesNotMatch(rendered, new RegExp(orphan), `${orphan} survived the prune`);
-    }
-  });
+  // The point of pruning at the walk rather than after it: the type is never
+  // visited, so it cannot be left behind as an orphan `definitions` entry
+  // that costs bytes while nothing references it.
+  for (const orphan of ['TriggerListRelationFilter', 'TaskListRelationFilter', 'TriggerFilters']) {
+    test(`drops from definitions anything reached only through a pruned field: ${orphan}`, () => {
+      const rendered = renderedInput(argsOf('tasks', noRelations));
 
-  test('pruning the relation closure is most of the schema on this shape', () => {
-    const before = render(argsOf('tasks')).length;
-    const after = render(argsOf('tasks', noRelations)).length;
+      assert.doesNotMatch(rendered, new RegExp(orphan), `${orphan} survived the prune`);
+    });
+  }
+
+  test('cuts most of the schema on this shape by pruning the relation closure', () => {
+    const before = renderedInput(argsOf('tasks')).length;
+
+    const after = renderedInput(argsOf('tasks', noRelations)).length;
+
     assert.ok(after < before * 0.6, `expected a large cut, got ${before} → ${after}`);
   });
 
-  test('pruning a non-null field throws rather than shipping a broken tool', () => {
+  test('throws on pruning a non-null field rather than shipping a broken tool', () => {
     // The server still requires it, so the tool would be advertised as callable
     // and rejected on every call — a failure an agent cannot diagnose from the
     // tool it was given.
@@ -488,35 +631,52 @@ describe('inputField', () => {
     );
   });
 
-  test('a nullable sibling of a non-null field still prunes', () => {
-    const rendered = render(argsOf('strict', { inputField: (field) => field.name !== 'name' }));
+  test('still prunes a nullable sibling of a non-null field', () => {
+    const rendered = renderedInput(argsOf('strict', { inputField: (field) => field.name !== 'name' }));
+
     assert.doesNotMatch(rendered, /"name"/);
+  });
+
+  test('keeps the non-null field beside a pruned sibling', () => {
+    const rendered = renderedInput(argsOf('strict', { inputField: (field) => field.name !== 'name' }));
+
     assert.match(rendered, /"id"/);
   });
 
-  test('the parent type is passed, so one type can be pruned and another spared', () => {
-    // `StringFilter.contains` goes only where it is reached through TaskFilters.
-    const rendered = render(
-      argsOf('tasks', {
-        inputField: (field, parent) => {
-          const isStringEquals = parent.name === 'StringFilter' && field.name === 'eq';
-          return !isStringEquals;
-        },
-      }),
-    );
-    assert.doesNotMatch(rendered, /"eq"/);
-    assert.match(rendered, /"contains"/);
+  describe('a callback given the parent type', () => {
+    // `StringFilter.eq` goes; `StringFilter.contains`, asked about the same way, stays.
+    const options: ZodShapeOptions = {
+      inputField: (field, parent) => {
+        const isStringEquals = parent.name === 'StringFilter' && field.name === 'eq';
+        return !isStringEquals;
+      },
+    };
+
+    test('prunes the field it names on that type', () => {
+      const rendered = renderedInput(argsOf('tasks', options));
+
+      assert.doesNotMatch(rendered, /"eq"/);
+    });
+
+    test('spares the other fields of that type', () => {
+      const rendered = renderedInput(argsOf('tasks', options));
+
+      assert.match(rendered, /"contains"/);
+    });
   });
 
-  test('keeping every field is byte-identical to no callback at all', () => {
-    assert.equal(render(argsOf('tasks', { inputField: () => true })), render(argsOf('tasks')));
+  test('renders byte-identically to no callback at all when keeping every field', () => {
+    const kept = renderedInput(argsOf('tasks', { inputField: () => true }));
+
+    assert.equal(kept, renderedInput(argsOf('tasks')));
   });
 
-  test('pruning every field of a type leaves an empty object, not a crash', () => {
+  test('leaves an empty object, not a crash, when pruning every field of a type', () => {
     // Degenerate but coherent: the argument survives and accepts `{}`. Better
     // than a throw, which would punish a broad predicate for a type the caller
     // may never have meant to reach.
-    const rendered = render(argsOf('tasks', { inputField: (_field, parent) => parent.name !== 'StringFilter' }));
+    const rendered = renderedInput(argsOf('tasks', { inputField: (_field, parent) => parent.name !== 'StringFilter' }));
+
     assert.match(rendered, /"properties":\{\}/);
     assert.doesNotMatch(rendered, /"eq"/);
   });
@@ -545,51 +705,73 @@ describe('nullBranches byType', () => {
       updateTask(where: TaskFilters, set: TaskUpdate, dryRun: Boolean): Task
     }
   `);
-  const args = (schema.getType('Mutation') as GraphQLObjectType).getFields().updateTask.args;
-  const render = (options?: ZodShapeOptions) =>
-    JSON.stringify(listedInputSchema(z.object(argsToZodShape(args, options) as Parameters<typeof z.object>[0])));
+  const args = rootField(schema, 'updateTask', 'Mutation').args;
+  const render = (options?: ZodShapeOptions) => renderedInput(argsToZodShape(args, options));
   /** The null branches surviving anywhere in the rendered schema. */
   const branches = (rendered: string) => (rendered.match(/"null"/g) ?? []).length;
 
-  test('a filter family drops its branches while the patch keeps its own', () => {
-    const rendered = render({
+  describe('a filter family set to never, beside a patch', () => {
+    const options: ZodShapeOptions = {
       nullBranches: { byType: (type) => (/Filter/.test(type.name) ? 'never' : 'always') },
+    };
+
+    test('drops its branches', () => {
+      // `where` is a `TaskFilters`, so the argument itself loses its branch too —
+      // "wherever it appears" includes the top-level position, which is the one
+      // rendering the `anyOf: [{$ref}, {type: 'null'}]` that has no legal draft-07
+      // form. Keying by the *containing* type could never have reached it.
+      const rendered = render(options);
+
+      assert.doesNotMatch(rendered, /"where":\{"anyOf"/);
     });
-    // `where` is a `TaskFilters`, so the argument itself loses its branch too —
-    // "wherever it appears" includes the top-level position, which is the one
-    // rendering the `anyOf: [{$ref}, {type: 'null'}]` that has no legal draft-07
-    // form. Keying by the *containing* type could never have reached it.
-    assert.doesNotMatch(rendered, /"where":\{"anyOf"/);
-    // `TaskUpdate` is untouched, so clearing a column still type-checks.
-    assert.match(rendered, /"set":\{"anyOf"/);
+
+    test('leaves the patch its own branches', () => {
+      // `TaskUpdate` is untouched, so clearing a column still type-checks.
+      const rendered = render(options);
+
+      assert.match(rendered, /"set":\{"anyOf"/);
+    });
   });
 
-  test('the type in the position governs, not the type containing it', () => {
+  test('follows the type in the position, not the type containing it', () => {
     // `TaskFilters.name` is a `StringFilter`, so sparing `TaskFilters` and
     // pruning `StringFilter` still drops the branch on that field.
     const rendered = render({
       nullBranches: { byType: (type) => (type.name === 'StringFilter' ? 'never' : 'always') },
     });
+
     assert.match(rendered, /"where":\{"anyOf"/);
     assert.doesNotMatch(rendered, /"name":\{"anyOf"/);
   });
 
-  test('scalars and enums are governed too', () => {
+  test('renders a nullable scalar with a null branch by default', () => {
     const all = render();
+
+    assert.match(all, /"dryRun":\{"type":\["boolean","null"\]/);
+  });
+
+  test('governs scalars and enums too', () => {
     const noScalars = render({
       nullBranches: { byType: (type) => (type.name === 'Boolean' ? 'never' : 'always') },
     });
-    assert.match(all, /"dryRun":\{"type":\["boolean","null"\]/);
+
     assert.match(noScalars, /"dryRun":\{"type":"boolean"\}/);
   });
 
-  test("'never' everywhere matches the plain string form exactly", () => {
+  test("matches the plain string form exactly with 'never' everywhere", () => {
     // The object form is a widening, not a second implementation.
-    assert.equal(render({ nullBranches: { byType: () => 'never' } }), render({ nullBranches: 'never' }));
-    assert.equal(render({ nullBranches: { byType: () => 'always' } }), render());
+    const byType = render({ nullBranches: { byType: () => 'never' } });
+
+    assert.equal(byType, render({ nullBranches: 'never' }));
   });
 
-  test('the type keying is what makes the rendered body unambiguous', () => {
+  test("matches the default with 'always' everywhere", () => {
+    const byType = render({ nullBranches: { byType: () => 'always' } });
+
+    assert.equal(byType, render());
+  });
+
+  test('makes the rendered body unambiguous by keying on the type', () => {
     // Every use of a named type resolves to the same mode, so a type cannot
     // render one way here and another way there — the property that keeps it
     // safe under a downstream `$defs` flatten, where the per-field callback is
@@ -597,6 +779,7 @@ describe('nullBranches byType', () => {
     const byType = render({
       nullBranches: { byType: (type) => (/Filter/.test(type.name) ? 'never' : 'always') },
     });
+
     assert.ok(branches(byType) < branches(render()), 'expected the filter branches to be gone');
     // The `$ref`-plus-null combinator — the shape with no legal draft-07 form —
     // is gone from every filter position. It survives on `set`, and that is the
@@ -604,7 +787,7 @@ describe('nullBranches byType', () => {
     assert.doesNotMatch(byType, /\{"\$ref":"[^"]*(?:TaskFilters|StringFilter)"\},\{"type":"null"\}/);
   });
 
-  test('a list of a governed type follows that type', () => {
+  describe('a list of a governed type', () => {
     // The named type is what is asked about, so the wrapper does not change the
     // answer — but a nullable *element* is exempt either way, since an element
     // can be null and never absent.
@@ -616,18 +799,19 @@ describe('nullBranches byType', () => {
         q(a: [F], b: [F]): String
       }
     `);
-    const listArgs = (listSchema.getQueryType() as GraphQLObjectType).getFields().q.args;
-    const rendered = JSON.stringify(
-      listedInputSchema(
-        z.object(
-          argsToZodShape(listArgs, {
-            nullBranches: { byType: () => 'never' },
-          }) as Parameters<typeof z.object>[0],
-        ),
-      ),
-    );
-    assert.doesNotMatch(rendered, /"a":\{"anyOf"/);
-    // The element keeps its branch: `[F]` permits a null element.
-    assert.match(rendered, /"items":\{"anyOf"/);
+    const listArgs = rootField(listSchema, 'q').args;
+
+    test('follows that type', () => {
+      const rendered = renderedInput(argsToZodShape(listArgs, { nullBranches: { byType: () => 'never' } }));
+
+      assert.doesNotMatch(rendered, /"a":\{"anyOf"/);
+    });
+
+    test('keeps the null branch of a nullable element', () => {
+      // The element keeps its branch: `[F]` permits a null element.
+      const rendered = renderedInput(argsToZodShape(listArgs, { nullBranches: { byType: () => 'never' } }));
+
+      assert.match(rendered, /"items":\{"anyOf"/);
+    });
   });
 });

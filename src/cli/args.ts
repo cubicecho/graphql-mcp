@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { CLI_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 
 /** Which tools the command serves: the four schema-exploration tools, one tool per root field, or both. */
@@ -44,14 +45,8 @@ export const HEADERS_ENV = 'GRAPHQL_MCP_HEADERS';
 /** The environment variable naming a file of header lines, for secrets kept out of the environment. */
 export const HEADERS_FILE_ENV = 'GRAPHQL_MCP_HEADERS_FILE';
 
-/** The port the HTTP transport listens on by default. */
-export const DEFAULT_PORT = 3000;
-
 /** The highest TCP port. */
 const MAX_PORT = 65_535;
-
-/** The interface the HTTP transport listens on by default: this machine only. */
-export const DEFAULT_HOST = '127.0.0.1';
 
 /** What `--help` prints. */
 export const USAGE = `Usage: graphql-mcp --endpoint <url> [options]
@@ -66,8 +61,8 @@ Options:
   --surface <surface>     meta (default): 4 tools to search, read and run the schema
                           generated: one tool per root field; both: the two together
   --transport <name>      stdio (default) or http
-  --port <port>           The HTTP port (default ${DEFAULT_PORT})
-  --host <host>           The HTTP interface (default ${DEFAULT_HOST})
+  --port <port>           The HTTP port (default ${CLI_DEFAULTS.port})
+  --host <host>           The HTTP interface (default ${CLI_DEFAULTS.host})
   -h, --help              Show this text
 
 Environment:
@@ -127,7 +122,7 @@ export function parseCliArgs(
       allowMutations: values['allow-mutations'] ?? false,
       surface: oneOf(Surface, values.surface ?? Surface.meta, '--surface'),
       transport: oneOf(Transport, values.transport ?? Transport.stdio, '--transport'),
-      host: values.host ?? DEFAULT_HOST,
+      host: values.host ?? CLI_DEFAULTS.host,
       port: portOf(values.port),
     },
   };
@@ -181,12 +176,12 @@ function oneOf<T extends string>(members: Record<string, T>, value: string, opti
  * Reads `--port`.
  *
  * @param value - The value given, if any.
- * @returns The port, or {@link DEFAULT_PORT} when none was given.
+ * @returns The port, or `CLI_DEFAULTS.port` when none was given.
  * @throws When it is not a whole number from 0 to 65535.
  */
 function portOf(value: string | undefined): number {
   if (value === undefined) {
-    return DEFAULT_PORT;
+    return CLI_DEFAULTS.port;
   }
   const port = Number(value);
   if (!/^\d+$/.test(value) || port > MAX_PORT) {

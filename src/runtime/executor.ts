@@ -13,6 +13,7 @@ import { execute, type GraphQLSchema, parse } from 'graphql';
 import { MS_PER_SECOND } from '../core/consts.ts';
 import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
 import type { GraphqlExecutor, GraphqlResult } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 
 /** Options for {@link createLocalExecutor}. */
 export interface LocalExecutorOptions {
@@ -28,7 +29,7 @@ export interface LocalExecutorOptions {
  * as the GraphQL `contextValue`, falling back to `options.contextValue`.
  *
  * @param schema - The executable schema to run against.
- * @param options - Default root/context values.
+ * @param [options] - Default root/context values.
  * @returns The executor, which resolves with the result of the execution.
  */
 export function createLocalExecutor(schema: GraphQLSchema, options: LocalExecutorOptions = {}): GraphqlExecutor {
@@ -81,7 +82,7 @@ export interface PostJsonOptions {
  *
  * @param endpoint - The URL.
  * @param body - The value to send as JSON.
- * @param options - Headers, `fetch`, the cancel signal and the time limit.
+ * @param [options] - Headers, `fetch`, the cancel signal and the time limit.
  * @returns The response.
  * @throws A `TimeoutError` past the time limit, an `AbortError` when `signal` aborts, or what `fetch` throws.
  */
@@ -112,7 +113,7 @@ export function isTimeout(error: unknown): boolean {
  * `{ query, variables, operationName }` body) and returns the parsed JSON.
  *
  * @param endpoint - The GraphQL endpoint URL.
- * @param options - Header, `fetch` and time-limit overrides.
+ * @param [options] - Header, `fetch` and time-limit overrides.
  * @returns The executor, which resolves with a single-error result when the response is not OK, not JSON or not a
  * GraphQL response, or the endpoint does not answer in time.
  */
@@ -169,5 +170,5 @@ function failure(message: string): GraphqlResult {
  * @returns `true` when the body is an object with a `data` or an `errors` key.
  */
 function isGraphqlResult(body: unknown): body is GraphqlResult {
-  return typeof body === 'object' && body !== null && ('data' in body || 'errors' in body);
+  return isRecord(body) && ('data' in body || 'errors' in body);
 }

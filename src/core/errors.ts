@@ -2,14 +2,16 @@
  * How this package raises its own errors and reads the ones it catches.
  */
 
+import { PACKAGE_NAME } from './consts.ts';
+
 /** Opens every error message this package throws. */
-const ERROR_PREFIX = 'graphql-mcp: ';
+export const ERROR_PREFIX = `${PACKAGE_NAME}: `;
 
 /**
  * An error whose message is `message` behind {@link ERROR_PREFIX}.
  *
  * @param message - What went wrong, without the prefix.
- * @param options - Passed to `Error`, for a `cause`.
+ * @param [options] - Passed to `Error`, for a `cause`.
  * @returns The error, for the caller to throw.
  */
 export function packageError(message: string, options?: ErrorOptions): Error {

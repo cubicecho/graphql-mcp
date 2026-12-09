@@ -11,6 +11,7 @@ import { defaultOf } from '../catalog/tools.ts';
 import { defaultJsonOf } from '../input/zod-schema.ts';
 import { buildSelectionSet } from '../output/selection.ts';
 import { declaredDefault, isRequiredArgument } from './declared-default.ts';
+import { rootField } from './fixtures.test.ts';
 
 const SDL = 'enum Order { ASC DESC } type T { a(n: Int! = 3, order: Order! = DESC): Int b: Int } type Query { t: T }';
 
@@ -33,18 +34,29 @@ for (const [built, schema] of SCHEMAS) {
       assert.equal(isRequiredArgument(n), false);
     });
 
-    test('reads the default as the JSON a caller sends', () => {
-      assert.equal(defaultJsonOf(n), 3);
-      assert.equal(defaultJsonOf(order), 'DESC');
-    });
+    const DEFAULTS = [
+      { name: 'n', arg: n, json: 3, literal: '3' },
+      { name: 'order', arg: order, json: 'DESC', literal: 'DESC' },
+    ];
 
-    test('prints the default as a GraphQL literal', () => {
-      assert.equal(defaultOf(n), '3');
-      assert.equal(defaultOf(order), 'DESC');
-    });
+    for (const { name, arg, json } of DEFAULTS) {
+      test(`reads the default of ${name} as the JSON a caller sends: ${json}`, () => {
+        const value = defaultJsonOf(arg);
+
+        assert.equal(value, json);
+      });
+    }
+
+    for (const { name, arg, literal } of DEFAULTS) {
+      test(`prints the default of ${name} as a GraphQL literal: ${literal}`, () => {
+        const printed = defaultOf(arg);
+
+        assert.equal(printed, literal);
+      });
+    }
 
     test('selects a field whose only non-null arguments have defaults', () => {
-      const selection = buildSelectionSet((schema.getQueryType() as GraphQLObjectType).getFields().t.type);
+      const selection = buildSelectionSet(rootField(schema, 't').type);
 
       assert.match(selection, /\ba\b/);
     });
@@ -52,10 +64,17 @@ for (const [built, schema] of SCHEMAS) {
 }
 
 test('finds no default where none is declared', () => {
-  const schema = buildSchema('type Query { f(id: ID!): Int }');
+  const [id] = rootField(buildSchema('type Query { f(id: ID!): Int }'), 'f').args;
 
-  const [id] = (schema.getQueryType() as GraphQLObjectType).getFields().f.args;
+  const found = declaredDefault(id);
 
-  assert.equal(declaredDefault(id), undefined);
-  assert.equal(isRequiredArgument(id), true);
+  assert.equal(found, undefined);
+});
+
+test('treats an undefaulted non-null argument as required', () => {
+  const [id] = rootField(buildSchema('type Query { f(id: ID!): Int }'), 'f').args;
+
+  const required = isRequiredArgument(id);
+
+  assert.equal(required, true);
 });

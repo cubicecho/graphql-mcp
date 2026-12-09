@@ -9,11 +9,12 @@
  * them to an executor and an `McpServer`.
  */
 
-import type { GraphQLArgument, GraphQLObjectType, GraphQLSchema } from 'graphql';
+import type { GraphQLArgument, GraphQLSchema } from 'graphql';
 import { astFromValue, isNonNullType, print } from 'graphql';
 import { declaredDefault } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
+import { operationRoots } from '../core/schema-roots.ts';
 import { type AnyGraphQLField, NullBranches, OperationKind, type ToolAnnotations } from '../core/types.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { buildArgExample } from '../input/arg-example.ts';
@@ -209,25 +210,33 @@ export type MutationHints = (typeof MutationHints)[keyof typeof MutationHints];
 
 /** Options controlling which fields become tools and how they're named. */
 export interface BuildToolsOptions {
-  /** Wrap `Query` fields as tools. Default `true`. */
+  /**
+   * Wrap `Query` fields as tools.
+   *
+   * @defaultValue `true`
+   */
   includeQueries?: boolean;
-  /** Wrap `Mutation` fields as tools. Default `true`. */
+  /**
+   * Wrap `Mutation` fields as tools.
+   *
+   * @defaultValue `true`
+   */
   includeMutations?: boolean;
   /**
-   * Project fields carrying `@deprecated` into tools. Default `true` — the
-   * schema is the source of truth, and a deprecated field is often still the
-   * only way to do something, so it stays callable with the reason stated
-   * loudly in its description. Set `false` to drop them, which is the right
-   * call when a replacement already exists and you'd rather an agent never
-   * reach for the old one.
+   * Project fields carrying `@deprecated` into tools, with the reason in the description. Set `false` to drop
+   * them when a replacement exists and an agent should never reach for the old one.
+   *
+   * @defaultValue `true`
    */
   includeDeprecated?: boolean;
   /**
-   * Selection-set depth for return types (see `buildSelectionSet`). Default `2`. Also drives `outputSchema`, so the
+   * Selection-set depth for return types (see `buildSelectionSet`). Also drives `outputSchema`, so the
    * descriptor's schema always matches what the generated operation selects.
    *
    * A callback ({@link SelectionDepth}) sets it per field, which gives the one expensive field of a generated schema
    * a shallower selection without flattening every other tool to match.
+   *
+   * @defaultValue `TOOL_DEFAULTS.selectionDepth`
    */
   selectionDepth?: SelectionDepth;
   /**
@@ -255,28 +264,32 @@ export interface BuildToolsOptions {
    */
   inputField?: InputFieldFilter;
   /**
-   * Whether a nullable argument advertises an explicit `null` branch alongside being absent from `required`. Default
-   * `'always'`.
+   * Whether a nullable argument advertises an explicit `null` branch alongside being absent from `required`.
    *
    * `'never'` drops the branch, which roughly halves the node count of a filter-heavy input schema, but an explicit
    * `null` becomes a validation error, so a mutation that uses `null` to clear a field can no longer express that.
    * A callback sets it per field and `{ byType }` sets it per named input type, as {@link NullBranchesOption}
    * describes.
+   *
+   * @defaultValue `TOOL_DEFAULTS.nullBranches`
    */
   nullBranches?: NullBranchesOption;
   /**
-   * How deep the `shape:` example under each argument expands, `3` by default and `0` to turn examples off.
+   * How deep the `shape:` example under each argument expands; `0` turns examples off.
    *
    * An argument whose type is an input object gets a compact JSON literal in its description showing what to send,
    * because a model does not read a large `inputSchema`. The examples cost about 1% of the listing. A callback sets
    * it per field, and `extensions.mcp.exampleDepth` or a `decorate` patch replacing `description` still have the
    * last word.
+   *
+   * @defaultValue `TOOL_DEFAULTS.exampleDepth`
    */
   exampleDepth?: ExampleDepth;
   /**
-   * How mutation `destructiveHint`/`idempotentHint` defaults are decided.
-   * Default `'uniform'`; `'byName'` derives them from the conventional
+   * How mutation `destructiveHint`/`idempotentHint` are decided. `'byName'` derives them from the conventional
    * `create`/`delete` prefixes. See {@link MutationHints}.
+   *
+   * @defaultValue `'uniform'`
    */
   mutationHints?: MutationHints;
   /**
@@ -290,7 +303,7 @@ export interface BuildToolsOptions {
   /** Keep a field only when this returns `true`. Receives the field and its kind. The `execute` meta tool obeys it too. */
   filter?: (field: AnyGraphQLField, kind: OperationKind) => boolean;
   /**
-   * Case convention for generated tool names. Default `'snake'`, which converts
+   * Case convention for generated tool names. `'snake'` converts
    * the GraphQL field name to `snake_case` (`createTodo` → `create_todo`) —
    * every example in the MCP spec names tools that way, and it's what agents
    * see across other servers. `'preserve'` keeps the field name verbatim.
@@ -298,6 +311,8 @@ export interface BuildToolsOptions {
    * Only the *name* changes: the humanized `title` (`Create Todo`) and the
    * description still carry the real field name, and `include`/`exclude`
    * patterns match the GraphQL field name either way.
+   *
+   * @defaultValue `'snake'`
    */
   nameCase?: NameCase;
   /**
@@ -331,7 +346,7 @@ export interface BuildToolsOptions {
  * rule/filter stages only drop fields, never rename them.
  *
  * @param schema - The GraphQL schema to wrap.
- * @param options - Inclusion, depth, filtering, naming, and decoration options.
+ * @param [options] - Inclusion, depth, filtering, naming, and decoration options.
  * @returns One descriptor per included root field.
  * @throws If two included fields map to the same final tool name (e.g. a query
  *   and a mutation share a name) — resolve the clash with `toolName`,
@@ -341,10 +356,8 @@ export interface BuildToolsOptions {
 export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {}): ToolDescriptor[] {
   const { includeQueries = true, includeMutations = true } = options;
   const isExposed = exposureOf(options);
-  const roots: ReadonlyArray<[GraphQLObjectType | null | undefined, OperationKind]> = [
-    [includeQueries ? schema.getQueryType() : undefined, OperationKind.query],
-    [includeMutations ? schema.getMutationType() : undefined, OperationKind.mutation],
-  ];
+  const included = { [OperationKind.query]: includeQueries, [OperationKind.mutation]: includeMutations };
+  const roots = operationRoots(schema).filter(([, kind]) => included[kind]);
   const descriptors: ToolDescriptor[] = [];
   const seen = new Set<string>();
   for (const [root, kind] of roots) {

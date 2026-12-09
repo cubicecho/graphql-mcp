@@ -68,6 +68,7 @@ export type ScalarMapping = ScalarMap | ScalarResolver;
  * has no containing input type. Scalars and enums are passed too.
  */
 export interface NullBranchesByType {
+  /** Picks the mode for each position by that position's named input type. */
   byType: (type: GraphQLNamedInputType) => NullBranches;
 }
 
@@ -362,7 +363,7 @@ function withArgDefault(schema: AnyZodType, source: GraphQLArgument | GraphQLInp
  * Zod type so it shows up in the tool's generated JSON Schema.
  *
  * @param args - The field's arguments (`field.args`).
- * @param options - Scalar mapping overrides.
+ * @param [options] - Scalar mapping overrides.
  * @returns A Zod raw shape; empty (`{}`) for a field with no arguments.
  */
 export function argsToZodShape(args: ReadonlyArray<GraphQLArgument>, options: ZodShapeOptions = {}): ZodShape {

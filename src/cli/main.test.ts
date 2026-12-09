@@ -4,14 +4,12 @@
  */
 
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import { describe, test } from 'node:test';
+import { describe, type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MODERN_PROTOCOL_VERSION, ProtocolEra } from '@cubicecho/mcp-host';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { graphql } from 'graphql';
-import { bodyOf, makeTodoSchema } from '../core/fixtures.test.ts';
+import { bodyOf, graphqlUpstream } from '../core/fixtures.test.ts';
 
 const MAIN = fileURLToPath(new URL('./main.ts', import.meta.url));
 
@@ -23,40 +21,43 @@ const ERA_NEGOTIATION = [
 
 describe('graphql-mcp over stdio', () => {
   for (const [era, mode] of ERA_NEGOTIATION) {
-    test(`serves the endpoint to a client that launched it (${era})`, async () => {
-      const { schema, root } = makeTodoSchema();
-      const server = http.createServer((req, res) => {
-        let raw = '';
-        req.on('data', (chunk) => {
-          raw += chunk;
-        });
-        req.on('end', async () => {
-          const { query } = JSON.parse(raw) as { query: string };
-          const result = await graphql({ schema, source: query, rootValue: root });
-          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
-        });
-      });
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const { port } = server.address() as { port: number };
+    /**
+     * Launches the command against a fresh upstream and connects a client to it, closing both when the test ends.
+     *
+     * @param t - The running test, which closes the client and the upstream after it.
+     * @returns The connected client.
+     */
+    async function launched(t: TestContext): Promise<Client> {
+      const upstream = await graphqlUpstream();
+      t.after(() => upstream.close());
       const transport = new StdioClientTransport({
         command: process.execPath,
-        args: ['--experimental-strip-types', '--no-warnings', MAIN, '--endpoint', `http://127.0.0.1:${port}/graphql`],
+        args: ['--experimental-strip-types', '--no-warnings', MAIN, '--endpoint', upstream.url],
         stderr: 'ignore',
       });
       const client = new Client({ name: 'test', version: '1.0.0' }, { versionNegotiation: { mode } });
-      try {
-        await client.connect(transport);
-        const { tools } = await client.listTools();
-        assert.ok(tools.some((tool) => tool.name === 'graphql_search'));
-        const result = await client.callTool({
-          name: 'graphql_execute',
-          arguments: { query: '{ todo(id: "todo-1") { description } }' },
-        });
-        assert.match(bodyOf(result), /write the wrapper/);
-      } finally {
-        await client.close();
-        server.close();
-      }
+      t.after(() => client.close());
+      await client.connect(transport);
+      return client;
+    }
+
+    test(`lists the search tool to a client that launched it (${era})`, async (t) => {
+      const client = await launched(t);
+
+      const { tools } = await client.listTools();
+
+      assert.ok(tools.some((tool) => tool.name === 'graphql_search'));
+    });
+
+    test(`executes a query against the endpoint for a client that launched it (${era})`, async (t) => {
+      const client = await launched(t);
+
+      const result = await client.callTool({
+        name: 'graphql_execute',
+        arguments: { query: '{ todo(id: "todo-1") { description } }' },
+      });
+
+      assert.match(bodyOf(result), /write the wrapper/);
     });
   }
 });

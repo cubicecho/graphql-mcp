@@ -39,7 +39,7 @@ export function compileRules(patterns: readonly string[]): RuleMatcher {
       return { kind: undefined, regex: globToRegex(pattern) };
     }
     const prefix = pattern.slice(0, dot);
-    const kind = PREFIX_KINDS[prefix];
+    const kind = Object.hasOwn(PREFIX_KINDS, prefix) ? PREFIX_KINDS[prefix] : undefined;
     if (!kind) {
       throw packageError(`invalid rule pattern '${pattern}' — prefix must be 'Query' or 'Mutation'.`);
     }

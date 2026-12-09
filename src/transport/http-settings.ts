@@ -17,7 +17,7 @@ export type HttpSettings = Partial<Omit<HttpHostSettings, 'maxRequestBodyBytes'>
  * @throws When `sessions` is present.
  */
 export function refuseSessions(options: object): void {
-  if ('sessions' in options && (options as { sessions?: unknown }).sessions !== undefined) {
+  if ('sessions' in options && options.sessions !== undefined) {
     throw packageError(
       'the sessions option was removed in 4.0: the 2026-07-28 protocol has no sessions, and 2025-era clients are ' +
         'served statelessly. Remove it; see MIGRATING-4.md.',

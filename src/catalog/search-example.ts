@@ -21,9 +21,14 @@ import {
   parse,
   validate,
 } from 'graphql';
+import { TYPENAME_FIELD } from '../core/consts.ts';
 import { isRequiredArgument } from '../core/declared-default.ts';
+import { SEARCH_DEFAULTS } from '../core/defaults.ts';
+import { rootKindsOf } from '../core/schema-roots.ts';
+import { outputFieldOf } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 import type { SearchGroup } from './search-groups.ts';
+import { parseMemberId } from './search-index.ts';
 
 /** A document that answers one search group, and the variables that make it answer the words. */
 export interface SearchExample {
@@ -32,12 +37,6 @@ export interface SearchExample {
   /** Values for the matched arguments the search could fill, such as an enum value that matched; absent when none. */
   variables?: Record<string, unknown>;
 }
-
-/** The most matched arguments an example passes; more make it longer without making it more right. */
-const MATCHED_ARGUMENTS = 2;
-
-/** The leaf fields an example selects beside the matched ones, so a result says which row is which. */
-const EXTRA_LEAVES = 2;
 
 /** Leaf fields that usually identify a row, selected before the others. */
 const IDENTIFYING_RE = /^(?:id|name|title|key|code|slug)$/i;
@@ -54,8 +53,8 @@ export function exampleFor(schema: GraphQLSchema, group: SearchGroup): SearchExa
   if (!first) {
     return undefined;
   }
-  const operation = first.type === schema.getMutationType()?.name ? 'mutation' : 'query';
-  if (operation === 'query' && first.type !== schema.getQueryType()?.name) {
+  const operation = rootKindsOf(schema).get(first.type);
+  if (operation === undefined) {
     return undefined;
   }
   const declared: string[] = [];
@@ -134,8 +133,11 @@ function targetSelection(schema: GraphQLSchema, group: SearchGroup): string {
   const extra = leafNames(target).filter((name) => !selected.includes(name));
   // One identifying field is enough beside matched ones; an answer with few matches gets a couple of fields.
   const identified = selected.some((name) => IDENTIFYING_RE.test(name));
-  const shown = [...selected, ...extra.slice(0, Math.max(identified ? 0 : 1, EXTRA_LEAVES - selected.length))];
-  return `{ ${shown.length ? shown.join(' ') : '__typename'} }`;
+  const shown = [
+    ...selected,
+    ...extra.slice(0, Math.max(identified ? 0 : 1, SEARCH_DEFAULTS.extraLeaves - selected.length)),
+  ];
+  return `{ ${shown.length ? shown.join(' ') : TYPENAME_FIELD} }`;
 }
 
 /**
@@ -151,12 +153,12 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
   const nested = new Map<string, string[]>();
   const fields = type.getFields();
   for (const id of evidence) {
-    const [owner, member] = id.split('.');
+    const { owner, member } = parseMemberId(id);
     if (owner === type.name && fields[member] && !fields[member].args.some(isRequiredArgument)) {
       const sub = getNamedType(fields[member].type);
       const leaves = isLeafType(sub) ? [] : selectableNames(sub);
       if (isLeafType(sub) || leaves.length) {
-        own.push(isLeafType(sub) ? member : `${member} { ${leaves.slice(0, EXTRA_LEAVES).join(' ')} }`);
+        own.push(isLeafType(sub) ? member : `${member} { ${leaves.slice(0, SEARCH_DEFAULTS.extraLeaves).join(' ')} }`);
       }
       continue;
     }
@@ -165,8 +167,9 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
       (field) => getNamedType(field.type).name === owner && !field.args.some(isRequiredArgument),
     );
     const child = via && getNamedType(via.type);
-    if (via && (isObjectType(child) || isInterfaceType(child)) && child.getFields()[member]) {
-      if (isLeafType(getNamedType(child.getFields()[member].type))) {
+    const nestedField = outputFieldOf(child, member);
+    if (via && nestedField) {
+      if (isLeafType(getNamedType(nestedField.type))) {
         nested.set(via.name, [...(nested.get(via.name) ?? []), member]);
       }
     }
@@ -189,7 +192,7 @@ function selectableNames(type: GraphQLNamedType): string[] {
   if (isObjectType(type) || isInterfaceType(type)) {
     return leafNames(type);
   }
-  return isUnionType(type) ? ['__typename'] : [];
+  return isUnionType(type) ? [TYPENAME_FIELD] : [];
 }
 
 /**
@@ -217,18 +220,17 @@ function leafNames(type: GraphQLObjectType | GraphQLInterfaceType): string[] {
  * @returns The field, or `undefined` when there is none.
  */
 function fieldOf(schema: GraphQLSchema, type: string, field: string): AnyGraphQLField | undefined {
-  const named = schema.getType(type);
-  return isObjectType(named) || isInterfaceType(named) ? named.getFields()[field] : undefined;
+  return outputFieldOf(schema.getType(type), field);
 }
 
 /**
  * Picks the matched arguments an example passes, a sort first, as the group already orders them.
  *
  * @param group - The answer.
- * @returns At most {@link MATCHED_ARGUMENTS} argument names; none when the group has no field of its own.
+ * @returns At most `SEARCH_DEFAULTS.matchedArguments` argument names; none when the group has no field of its own.
  */
 function matchedArguments(group: SearchGroup): string[] {
-  return group.field === undefined ? [] : group.arguments.slice(0, MATCHED_ARGUMENTS);
+  return group.field === undefined ? [] : group.arguments.slice(0, SEARCH_DEFAULTS.matchedArguments);
 }
 
 /**
@@ -246,8 +248,8 @@ function matchedValue(schema: GraphQLSchema, group: SearchGroup, arg: GraphQLArg
     return undefined;
   }
   const value = group.evidence
-    .map((id) => id.split('.'))
-    .find(([owner, member]) => owner === named.name && schema.getType(owner) && named.getValue(member))?.[1];
+    .map(parseMemberId)
+    .find(({ owner, member }) => owner === named.name && schema.getType(owner) && named.getValue(member))?.member;
   if (value === undefined) {
     return undefined;
   }

@@ -13,22 +13,25 @@ import { createRequire } from 'node:module';
 
 const requireJson = createRequire(import.meta.url);
 
-/** This package's version, or `'0.0.0'` if `package.json` can't be read. */
+/** Reported when `package.json` can't be read. */
+const UNKNOWN_VERSION = '0.0.0';
+
+/** This package's version, or {@link UNKNOWN_VERSION} if `package.json` can't be read. */
 export const VERSION: string = readVersion();
 
 /**
  * Reads the `version` field of this package's `package.json`.
  *
- * @returns The version string, or `'0.0.0'` when the manifest cannot be read or has no version.
+ * @returns The version string, or {@link UNKNOWN_VERSION} when the manifest cannot be read or has no version.
  */
 function readVersion(): string {
   try {
     // Cast: `require` of JSON is untyped; the field is checked below.
     const pkg = requireJson('../../package.json') as { version?: string };
-    return pkg.version ?? '0.0.0';
+    return pkg.version ?? UNKNOWN_VERSION;
   } catch {
     // A bundler that inlined this module without the manifest alongside it.
     // A wrong-looking version is better than failing to start a server.
-    return '0.0.0';
+    return UNKNOWN_VERSION;
   }
 }

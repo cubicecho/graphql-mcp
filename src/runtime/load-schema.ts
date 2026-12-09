@@ -13,6 +13,7 @@ import {
 } from 'graphql';
 import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
+import { isRecord } from '../core/values.ts';
 import { isTimeout, postJson } from './executor.ts';
 
 /** Options for {@link loadSchema}. */
@@ -37,7 +38,7 @@ export interface LoadSchemaOptions {
  * wrapper; any other path is read as SDL.
  *
  * @param source - The endpoint URL, or the path of a `.graphql` or `.json` file.
- * @param options - Headers, `fetch`, the cancel signal and the time limit for the introspection request.
+ * @param [options] - Headers, `fetch`, the cancel signal and the time limit for the introspection request.
  * @returns The schema, without resolvers.
  * @throws When the endpoint fails or refuses introspection, or the file is not a schema.
  */
@@ -101,6 +102,17 @@ async function introspect(endpoint: string, options: LoadSchemaOptions): Promise
 }
 
 /**
+ * Tells whether a parsed body holds an introspection result. Only `__schema` is checked; `buildClientSchema`
+ * reports a malformed one.
+ *
+ * @param data - The parsed body, or its `data`.
+ * @returns `true` when it has an object `__schema`.
+ */
+function hasSchema(data: Record<string, unknown>): data is Record<string, unknown> & IntrospectionQuery {
+  return isRecord(data.__schema);
+}
+
+/**
  * Finds the introspection result in a parsed body, which may or may not wrap it in `data`.
  *
  * @param body - The parsed JSON.
@@ -111,21 +123,10 @@ async function introspect(endpoint: string, options: LoadSchemaOptions): Promise
 function introspectionIn(body: unknown, where: string): IntrospectionQuery {
   const record = isRecord(body) ? body : {};
   const data = isRecord(record.data) ? record.data : record;
-  if (isRecord(data.__schema)) {
-    // Cast: only the presence of `__schema` is checked; buildClientSchema reports a malformed one.
-    return data as unknown as IntrospectionQuery;
+  if (hasSchema(data)) {
+    return data;
   }
   const errors = Array.isArray(record.errors) ? record.errors : [];
   const first = isRecord(errors[0]) && typeof errors[0].message === 'string' ? `: ${errors[0].message}` : '.';
   throw packageError(`${where} gave no introspection result (no \`__schema\`)${first}`);
-}
-
-/**
- * Whether a value is a non-null object.
- *
- * @param value - Anything.
- * @returns `true` for an object that is not `null`.
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

@@ -6,8 +6,10 @@
 import http from 'node:http';
 import { serveStdio } from '@cubicecho/mcp-host/stdio';
 import type { GraphQLSchema } from 'graphql';
-import { MS_PER_SECOND } from '../core/consts.ts';
-import { messageOf } from '../core/errors.ts';
+import { MS_PER_SECOND, PACKAGE_NAME } from '../core/consts.ts';
+import { CLI_DEFAULTS } from '../core/defaults.ts';
+import { ERROR_PREFIX, messageOf } from '../core/errors.ts';
+import { isRecord } from '../core/values.ts';
 import { createHttpExecutor } from '../runtime/executor.ts';
 import { loadSchema } from '../runtime/load-schema.ts';
 import { createMcpServerFactory } from '../runtime/server.ts';
@@ -32,9 +34,6 @@ export interface CliIo {
 /** The HTTP statuses the command answers with itself. */
 const HttpStatus = { notFound: 404, internalError: 500 } as const;
 
-/** Seconds a stop may take before the command gives up on it. */
-export const STOP_TIMEOUT_SECONDS = 10;
-
 /** The exit codes of the command. */
 export const ExitCode = { ok: 0, failed: 1 } as const;
 export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
@@ -50,7 +49,7 @@ export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
 export async function stopWithin(
   running: RunningServer,
   log: (text: string) => void,
-  timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
+  timeoutSeconds: number = CLI_DEFAULTS.stopTimeoutSeconds,
 ): Promise<ExitCode> {
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<'timeout'>((resolve) => {
@@ -59,12 +58,12 @@ export async function stopWithin(
   try {
     const outcome = await Promise.race([running.close().then(() => 'stopped' as const), timedOut]);
     if (outcome === 'timeout') {
-      log(`graphql-mcp: the server did not stop within ${timeoutSeconds} seconds.`);
+      log(`${ERROR_PREFIX}the server did not stop within ${timeoutSeconds} seconds.`);
       return ExitCode.failed;
     }
     return ExitCode.ok;
   } catch (error) {
-    log(`graphql-mcp: stopping failed: ${messageOf(error, 'no reason given')}`);
+    log(`${ERROR_PREFIX}stopping failed: ${messageOf(error, 'no reason given')}`);
     return ExitCode.failed;
   } finally {
     clearTimeout(timer);
@@ -92,7 +91,7 @@ export function serverOptions(config: CliConfig, schema: GraphQLSchema): HttpHan
   const generated = config.surface !== Surface.meta;
   return {
     schema,
-    name: 'graphql-mcp',
+    name: PACKAGE_NAME,
     executor,
     includeQueries: generated,
     includeMutations: generated && config.allowMutations,
@@ -124,11 +123,11 @@ export async function runCli(
   const options = serverOptions(config, schema);
   if (config.transport === Transport.http) {
     const running = await serveHttp(options, config.host, config.port);
-    io.log(`graphql-mcp: serving ${config.endpoint} at ${running.url}`);
+    io.log(`${ERROR_PREFIX}serving ${config.endpoint} at ${running.url}`);
     return running;
   }
   const handle = serveStdio(createMcpServerFactory(options));
-  io.log(`graphql-mcp: serving ${config.endpoint} over stdio`);
+  io.log(`${ERROR_PREFIX}serving ${config.endpoint} over stdio`);
   return { close: () => handle.close() };
 }
 
@@ -151,7 +150,7 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
       return;
     }
     mcp(req, res).catch((error: unknown) => {
-      console.error(`graphql-mcp: ${messageOf(error, 'the request failed')}`);
+      console.error(`${ERROR_PREFIX}${messageOf(error, 'the request failed')}`);
       if (!res.headersSent) {
         res.writeHead(HttpStatus.internalError);
       }
@@ -165,7 +164,7 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
       resolve();
     });
   });
-  server.on('error', (error) => console.error(`graphql-mcp: ${messageOf(error, 'the HTTP server failed')}`));
+  server.on('error', (error) => console.error(`${ERROR_PREFIX}${messageOf(error, 'the HTTP server failed')}`));
   const address = server.address();
   const bound = typeof address === 'object' && address !== null ? address.port : port;
   const url = new URL(`http://${host.includes(':') ? `[${host}]` : host}:${bound}${MCP_PATH}`);
@@ -187,6 +186,6 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
  * @returns A header record holding it, or an empty one.
  */
 function forwardedAuth(context: unknown): Record<string, string> {
-  const authorization = (context as ForwardedAuth | undefined)?.authorization;
-  return authorization ? { authorization } : {};
+  const authorization = isRecord(context) ? context.authorization : undefined;
+  return typeof authorization === 'string' && authorization ? { authorization } : {};
 }

@@ -23,7 +23,7 @@ import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } fro
  *
  * @param value - The text to clamp.
  * @param maxChars - Character budget.
- * @param hint - Optional extra advice appended to the note — {@link paginationHint}
+ * @param [hint] - Optional extra advice appended to the note — {@link paginationHint}
  *   supplies one naming the field's paging argument.
  * @returns `value` unchanged when it fits, otherwise its first `maxChars` characters followed by the note.
  */
@@ -59,9 +59,6 @@ export function text(body: string, maxChars = RESULT_DEFAULTS.maxChars): CallToo
 /** The line between a rejected document's errors and the SDL of the types they are about. */
 const INVOLVED_TYPES_HEADING = 'Types involved:';
 
-/** Room kept for the note that names the types left out. */
-const OMITTED_NOTE_ROOM = 300;
-
 /** One type's SDL, as attached to a rejected document. */
 export interface InvolvedType {
   /** The type's name, listed in the note when its SDL does not fit. */
@@ -90,7 +87,7 @@ export function invalidDocumentResult(
   maxChars = RESULT_DEFAULTS.maxChars,
 ): CallToolResult {
   const listing = `Invalid document:\n${messages.map((message) => `- ${message}`).join('\n')}`;
-  const budget = maxChars - listing.length - INVOLVED_TYPES_HEADING.length - OMITTED_NOTE_ROOM;
+  const budget = maxChars - listing.length - INVOLVED_TYPES_HEADING.length - RESULT_DEFAULTS.omittedNoteRoom;
   const shown: string[] = [];
   const omitted: string[] = [];
   let used = 0;
@@ -140,7 +137,7 @@ const PARTIAL_NOTE = 'Partial result: some fields failed and are null in `data`;
  *
  * @param result - The executor's GraphQL result.
  * @param maxChars - Character budget before truncation.
- * @param hint - Optional advice added to the `truncated` record — {@link paginationHint}
+ * @param [hint] - Optional advice added to the `truncated` record — {@link paginationHint}
  *   supplies one naming the field's paging argument.
  * @returns A tool result whose one text block is the JSON envelope, with `isError` set as described above.
  */

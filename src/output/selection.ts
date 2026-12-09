@@ -22,6 +22,7 @@ import {
   isScalarType,
   isUnionType,
 } from 'graphql';
+import { TYPENAME_FIELD } from '../core/consts.ts';
 import { isRequiredArgument } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
@@ -65,7 +66,7 @@ function selectionFor(
     return '';
   }
   if (isUnionType(named)) {
-    const parts = ['__typename'];
+    const parts = [TYPENAME_FIELD];
     for (const member of named.getTypes()) {
       parts.push(`... on ${member.name} { ${joinFields(returnedFields(member, depth, path), schema)} }`);
     }
@@ -200,7 +201,7 @@ function joinFields(fields: readonly ReturnedField[], schema: GraphQLSchema | un
     }
   }
   if (withTypename) {
-    selected.push('__typename');
+    selected.push(TYPENAME_FIELD);
   }
   return selected.join(' ');
 }

@@ -14,8 +14,13 @@ import {
   isObjectType,
   isUnionType,
 } from 'graphql';
-import { hasOutputFields } from '../core/type-kinds.ts';
+import { SEARCH_DEFAULTS } from '../core/defaults.ts';
+import { operationRoots } from '../core/schema-roots.ts';
+import { hasOutputFields, outputFieldOf } from '../core/type-kinds.ts';
 import type { FieldUse, SearchHit } from './search-index.ts';
+
+/** The argument name an answer lists first: a sort is what turns "top" or "latest" into a query. */
+const SORT_ARGUMENT = 'sort';
 
 /** Several hits on one field, ranked as one answer. */
 export interface SearchGroup {
@@ -35,23 +40,12 @@ export interface SearchGroup {
    * what a document reads, then input fields and enum values, each best first.
    */
   evidence: string[];
+  /** The group's rank: its hits' scores, weighted, less a penalty for depth. Only the order means anything. */
   score: number;
 }
 
 /** Tells whether a root field may be shown, given the root type's name and the field's name. */
 export type RootFieldAllowed = (rootType: string, field: string) => boolean;
-
-/** How many of the best hits are grouped; the rest add only noise. */
-const GROUPED_HITS = 40;
-
-/** How much each hit after the first counts toward its group's score. */
-const LATER_HIT_WEIGHT = 0.5;
-
-/** How much a group of leaf fields counts toward the field that returns their type, once folded into it. */
-const FOLDED_WEIGHT = 0.8;
-
-/** How much each step from the root lowers a group's score: the shorter document usually answers. */
-const DEPTH_PENALTY = 0.15;
 
 /** The depth given to a type no allowed root field reaches. */
 const UNREACHABLE_DEPTH = 9;
@@ -81,7 +75,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
     const key = field === undefined ? owner : `${owner}.${field}`;
     const draft = drafts.get(key) ?? { owner, field, hits: 0, score: 0, evidence: [], arguments: new Set<string>() };
     drafts.set(key, draft);
-    draft.score += hit.score * (draft.hits === 0 ? 1 : LATER_HIT_WEIGHT);
+    draft.score += hit.score * (draft.hits === 0 ? 1 : SEARCH_DEFAULTS.laterHitWeight);
     draft.hits += 1;
     if (argument) {
       draft.arguments.add(argument);
@@ -93,7 +87,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
   };
 
   const outputs = new Set<string>();
-  for (const hit of hits.slice(0, GROUPED_HITS)) {
+  for (const hit of hits.slice(0, SEARCH_DEFAULTS.groupedHits)) {
     if (hit.kind === 'field' || hit.kind === 'type') {
       outputs.add(hit.id);
     }
@@ -132,7 +126,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
       )
       .sort((a, b) => depthOf(a.owner) - depthOf(b.owner));
     if (into) {
-      into.score += leaves.score * FOLDED_WEIGHT;
+      into.score += leaves.score * SEARCH_DEFAULTS.foldedWeight;
       into.evidence.push(...leaves.evidence.filter((id) => !into.evidence.includes(id)));
       drafts.delete(key);
     }
@@ -148,7 +142,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
         path: path ?? [],
         arguments: shownArguments(args),
         evidence: [...draft.evidence].sort((a, b) => Number(outputs.has(b)) - Number(outputs.has(a))),
-        score: draft.score / (1 + DEPTH_PENALTY * depthOf(draft.owner)),
+        score: draft.score / (1 + SEARCH_DEFAULTS.depthPenalty * depthOf(draft.owner)),
       };
     })
     .sort((a, b) => b.score - a.score);
@@ -169,7 +163,7 @@ function shownArguments(args: Set<string>): string[] {
     }
   }
   const shown = [...byStem.values()];
-  return [...shown.filter((arg) => arg === 'sort'), ...shown.filter((arg) => arg !== 'sort')];
+  return [...shown.filter((arg) => arg === SORT_ARGUMENT), ...shown.filter((arg) => arg !== SORT_ARGUMENT)];
 }
 
 /**
@@ -180,11 +174,7 @@ function shownArguments(args: Set<string>): string[] {
  * @returns The named type, or `undefined` when the schema has no such field.
  */
 function returnTypeOf(schema: GraphQLSchema, use: FieldUse): GraphQLNamedType | undefined {
-  const type = schema.getType(use.type);
-  if (!hasOutputFields(type)) {
-    return undefined;
-  }
-  const field = type.getFields()[use.field];
+  const field = outputFieldOf(schema.getType(use.type), use.field);
   return field ? getNamedType(field.type) : undefined;
 }
 
@@ -198,11 +188,9 @@ function returnTypeOf(schema: GraphQLSchema, use: FieldUse): GraphQLNamedType | 
 function entryPaths(schema: GraphQLSchema, allowed: RootFieldAllowed): Map<string, FieldUse[]> {
   const paths = new Map<string, FieldUse[]>();
   const queue: GraphQLNamedType[] = [];
-  for (const root of [schema.getQueryType(), schema.getMutationType()]) {
-    if (root) {
-      paths.set(root.name, []);
-      queue.push(root);
-    }
+  for (const [root] of operationRoots(schema)) {
+    paths.set(root.name, []);
+    queue.push(root);
   }
   for (let i = 0; i < queue.length; i += 1) {
     const type = queue[i];

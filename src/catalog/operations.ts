@@ -18,11 +18,13 @@ import {
   type NameNode,
   NoUnusedFragmentsRule,
   type OperationDefinitionNode,
+  OperationTypeNode,
   parse,
   print,
   type Source,
   separateOperations,
   specifiedRules,
+  TokenKind,
   typeFromAST,
   type VariableDefinitionNode,
   validate,
@@ -31,7 +33,7 @@ import { z } from 'zod';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
 import type { OperationKind } from '../core/types.ts';
-import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
+import type { ZodShape } from '../core/zod-compat.ts';
 import {
   argsToZodShape,
   type InputFieldFilter,
@@ -74,11 +76,19 @@ export type OperationsInput = OperationSource | ReadonlyArray<OperationSource>;
  * document instead of decorating it.
  */
 export interface BuildOperationToolsOptions {
-  /** Tool naming from the operation name. Default `'snake'` (`listTodos` → `list_todos`). */
+  /**
+   * Tool naming from the operation name (`listTodos` → `list_todos`).
+   *
+   * @defaultValue `'snake'`
+   */
   nameCase?: NameCase;
   /** Zod schemas for GraphQL scalars, keyed by scalar name (or a resolver). */
   scalars?: ScalarMapping;
-  /** Whether nullable variables advertise an explicit `null` branch. Default `'always'`. */
+  /**
+   * Whether nullable variables advertise an explicit `null` branch.
+   *
+   * @defaultValue `TOOL_DEFAULTS.nullBranches`
+   */
   nullBranches?: NullBranchesSetting;
   /**
    * Prune fields from the input types these tools advertise. Return `false` to
@@ -91,7 +101,11 @@ export interface BuildOperationToolsOptions {
    * ways across the listing.
    */
   inputField?: InputFieldFilter;
-  /** How a mutation's write hints are derived. Default `'uniform'`. */
+  /**
+   * How a mutation's write hints are derived.
+   *
+   * @defaultValue `'uniform'`
+   */
   mutationHints?: MutationHints;
   /**
    * How deep a variable's `shape:` example expands, `0` to omit them. Default
@@ -273,7 +287,7 @@ function assertUsable(definition: OperationDefinitionNode): asserts definition i
         'A tool is addressed by name, so every operation needs one.',
     );
   }
-  if (definition.operation === 'subscription') {
+  if (definition.operation === OperationTypeNode.SUBSCRIPTION) {
     throw packageError(
       `the subscription \`${definition.name.value}\`${where} cannot become a tool. ` +
         'MCP has no streaming-tool shape, so subscriptions are not supported on any surface.',
@@ -365,8 +379,7 @@ function toInputSchema(
       return;
     }
     const name = args[index].name;
-    // Cast: every Zod schema has `optional()`; the cross-major alias does not declare it.
-    shape[name] = (shape[name] as AnyZodType & { optional(): AnyZodType }).optional();
+    shape[name] = shape[name].optional();
   });
   return shape;
 }
@@ -480,7 +493,7 @@ function leadingComments(node: { loc?: OperationDefinitionNode['loc'] }): string
   const out: string[] = [];
   let next = node.loc?.startToken;
   let token = next?.prev;
-  while (next && token && token.kind === 'Comment') {
+  while (next && token && token.kind === TokenKind.COMMENT) {
     if (next.line - token.line > 1) {
       break;
     }

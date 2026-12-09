@@ -12,6 +12,7 @@
  */
 
 import type { StandardSchemaWithJSON } from '@cubicecho/mcp-host';
+import { PACKAGE_NAME } from '../core/consts.ts';
 import type { AnyZodType } from '../core/zod-compat.ts';
 
 /** A tool input schema that describes like Zod and passes every value on, as sent, for the callback to check. */
@@ -58,7 +59,7 @@ export function gatedInput(schema: AnyZodType): GatedInput {
   const input: GatedInput = {
     '~standard': {
       version: 1,
-      vendor: 'graphql-mcp',
+      vendor: PACKAGE_NAME,
       validate: (value) => ({ value }),
       jsonSchema: {
         input: (options) => render('input', options),

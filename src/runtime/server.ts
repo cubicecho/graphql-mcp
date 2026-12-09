@@ -27,9 +27,10 @@ import { extendSchemaForMcp, type SchemaExtension } from '../catalog/extend.ts';
 import { buildOperationTools, type OperationsInput } from '../catalog/operations.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { type BuildToolsOptions, buildTools, type ToolDescriptor } from '../catalog/tools.ts';
-import { RESULT_DEFAULTS } from '../core/defaults.ts';
+import { META_DEFAULTS, RESULT_DEFAULTS, SERVER_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 import { VERSION } from '../core/version.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { gatedInput } from '../input/gated-input.ts';
@@ -49,11 +50,17 @@ export type ToolHandler = (args: Record<string, unknown>, extra: unknown) => Cal
  * tool; otherwise it's added. Omit `inputSchema` for a no-argument tool.
  */
 export interface CustomTool {
+  /** The tool's name; a generated tool with this name is replaced. */
   name: string;
+  /** A display name for the tool. */
   title?: string;
+  /** What the tool does, written for the model that picks it. */
   description: string;
+  /** The arguments, as a Zod shape; leave it out for a tool that takes none. */
   inputSchema?: ZodShape;
+  /** Behaviour hints such as `readOnlyHint`. */
   annotations?: ToolAnnotations;
+  /** Answers a call with the validated arguments and the SDK's per-request context. */
   handler: ToolHandler;
 }
 
@@ -72,13 +79,22 @@ export type ServerDecorator = (server: McpServer) => void;
 export interface CreateMcpServerOptions extends BuildToolsOptions {
   /** The GraphQL schema to expose. */
   schema: GraphQLSchema;
-  /** MCP server name advertised to clients. Default `'graphql-mcp-server'`. */
+  /**
+   * MCP server name advertised to clients.
+   *
+   * @defaultValue `SERVER_DEFAULTS.name`
+   */
   name?: string;
-  /** MCP server version advertised to clients. Default: this package's version. */
+  /**
+   * MCP server version advertised to clients.
+   *
+   * @defaultValue this package's version
+   */
   version?: string;
   /**
-   * Where tool operations run. Default: {@link createLocalExecutor} against
-   * `schema`. Swap in {@link createHttpExecutor} to forward to a separate server.
+   * Where tool operations run. Swap in {@link createHttpExecutor} to forward to a separate server.
+   *
+   * @defaultValue {@link createLocalExecutor} against `schema`
    */
   executor?: GraphqlExecutor;
   /**
@@ -120,8 +136,9 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
   /**
    * Character budget for a tool result before it is truncated (with a note
    * saying how much was cut). Guards an agent's context against a field that
-   * returns a large collection. Default `50_000`; also the default for
-   * {@link MetaToolsOptions.maxChars}.
+   * returns a large collection. Also the default for {@link MetaToolsOptions.maxChars}.
+   *
+   * @defaultValue `RESULT_DEFAULTS.maxChars`
    */
   maxChars?: number;
   /**
@@ -238,7 +255,7 @@ export type ScopeForRequest = (
  * ```
  *
  * @param options - Schema, executor, context, tool options and extensions.
- * @param scopeFor - Chooses each server's context and tools; omitted, every server gets the options' context and
+ * @param [scopeFor] - Chooses each server's context and tools; omitted, every server gets the options' context and
  *   every tool.
  * @returns A factory for `serveStdio` or `createMcpHttpHandler`.
  */
@@ -283,12 +300,12 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
         include: pickMeta(options, 'include') ?? options.include,
         exclude: pickMeta(options, 'exclude') ?? options.exclude,
         filter: pickMeta(options, 'filter') ?? options.filter,
-        allowMutations: pickMeta(options, 'allowMutations') ?? options.includeMutations ?? true,
+        allowMutations: pickMeta(options, 'allowMutations') ?? options.includeMutations ?? META_DEFAULTS.allowMutations,
         maxChars: pickMeta(options, 'maxChars') ?? options.maxChars,
       }
     : null;
   return {
-    info: { name: options.name ?? DEFAULT_SERVER_NAME, version: options.version ?? VERSION },
+    info: { name: options.name ?? SERVER_DEFAULTS.name, version: options.version ?? VERSION },
     schema,
     descriptors: withOperations(schema, buildTools(schema, options), options),
     executor: options.executor ?? createLocalExecutor(schema),
@@ -450,8 +467,9 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
       { cause },
     );
   }
-  // Cast: the hook is typed `void`; this reads what an async one actually returned.
-  if (result && typeof (result as { then?: unknown }).then === 'function') {
+  // The hook is typed `void`; this reads what an async one actually returned.
+  const returnedPromise = isRecord(result) && typeof result.then === 'function';
+  if (returnedPromise) {
     throw packageError(
       'decorateServer must be synchronous. The server is returned as soon as the hook does, so anything ' +
         'registered after an await would be missing from what the client was told the server offers. Do the async ' +
@@ -459,9 +477,6 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
     );
   }
 }
-
-/** The name a server advertises when the caller gives none. */
-const DEFAULT_SERVER_NAME = 'graphql-mcp-server';
 
 /** What {@link registerGraphqlTools} registers and what the tools run against. */
 export interface RegisterGraphqlToolsOptions {

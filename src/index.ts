@@ -48,7 +48,24 @@ export type {
   ToolDescriptor,
 } from './catalog/tools.ts';
 export { applyNameCase, buildTools, MutationHints, NameCase } from './catalog/tools.ts';
-export { RESULT_DEFAULTS, SEARCH_DEFAULTS, TOOL_DEFAULTS, UPSTREAM_DEFAULTS } from './core/defaults.ts';
+export type {
+  CliSettings,
+  MetaToolSettings,
+  ResultSettings,
+  SearchSettings,
+  ServerSettings,
+  ToolSettings,
+  UpstreamSettings,
+} from './core/defaults.ts';
+export {
+  CLI_DEFAULTS,
+  META_DEFAULTS,
+  RESULT_DEFAULTS,
+  SEARCH_DEFAULTS,
+  SERVER_DEFAULTS,
+  TOOL_DEFAULTS,
+  UPSTREAM_DEFAULTS,
+} from './core/defaults.ts';
 export type {
   AnyGraphQLField,
   GraphqlError,

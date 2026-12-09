@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url);
 describe('VERSION', () => {
   test('matches the version in package.json', () => {
     const pkg = JSON.parse(readFileSync(require.resolve('../../package.json'), 'utf8'));
+
     assert.equal(VERSION, pkg.version);
   });
 
@@ -43,11 +44,13 @@ for (const [era, connect] of BOTH_ERAS) {
     // semantic-release started bumping package.json.
     test('advertises the package version to a connected client', async () => {
       const info = await announced(createMcpServer({ schema }));
+
       assert.equal(info?.version, VERSION);
     });
 
-    test('an explicit version overrides it', async () => {
+    test('gives way to an explicit version', async () => {
       const info = await announced(createMcpServer({ schema, version: '9.9.9' }));
+
       assert.equal(info?.version, '9.9.9');
     });
   });
