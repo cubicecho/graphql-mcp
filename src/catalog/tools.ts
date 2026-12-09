@@ -663,7 +663,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
     inputSchema: argsToZodShape(field.args, { ...shape, nullBranches }),
     // `nullBranches` is an input concern, the ability to send an explicit null. An output schema describes what
     // comes back, which the caller does not choose, so it keeps its null branches.
-    outputSchema: buildOutputSchema(field.type, selectionDepth, shape.scalars, schema),
+    outputSchema: buildOutputSchema(field.type, { maxDepth: selectionDepth, scalars: shape.scalars, schema }),
     dataKey: field.name,
     annotations: annotationsFor(kind, field.name, humanize(field.name), mutationHints),
     query,

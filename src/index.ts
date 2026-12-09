@@ -88,6 +88,7 @@ export type {
   ZodShapeOptions,
 } from './input/zod-schema.ts';
 export { argsToZodShape } from './input/zod-schema.ts';
+export type { BuildOutputSchemaOptions } from './output/output-schema.ts';
 export { buildOutputSchema } from './output/output-schema.ts';
 export type { Pagination } from './output/pagination.ts';
 export { detectPagination, PaginationStyle, paginationHint } from './output/pagination.ts';

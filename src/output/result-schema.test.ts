@@ -96,7 +96,7 @@ describe('deepNullable', () => {
   });
 
   test('accepts a generated output schema with a non-null field nulled', () => {
-    const generated = buildOutputSchema(fieldType(TODO_SDL, 'todos'), 2, undefined, buildSchema(TODO_SDL));
+    const generated = buildOutputSchema(fieldType(TODO_SDL, 'todos'), { maxDepth: 2, schema: buildSchema(TODO_SDL) });
     const todo = { id: null, completed: false, description: 'x', createdBy: null, __typename: 'Todo' };
 
     assert.equal(generated.safeParse([todo]).success, false);
