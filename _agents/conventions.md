@@ -1,15 +1,41 @@
-# Conventions and invariants
+# Conventions
 
-Why the code is shaped the way it is, one decision per bullet. Read the ones that touch a change before making it, and keep them true.
+How `@cubicecho/graphql-mcp` does things where the shared coding standards don't decide, or where it decides
+differently. This file lives at `_agents/conventions.md`. `AGENTS.md` links to it, which makes these the
+project's written rules: they override the `coding-standards` preferences for this project. Read the entries
+that touch a change before making it, and keep them true. What always holds is listed in
+[domain-model.md](domain-model.md#invariants); the decisions behind the larger choices are in
+[decisions/](decisions/).
 
 ## Contents
 
-- [Dependencies](#dependencies)
-- [Architecture](#architecture)
-- [Commits and releases](#commits-and-releases)
-- [CI](#ci)
+- [Exceptions to the shared standards](#exceptions-to-the-shared-standards)
+- [House rules](#house-rules)
+  - [General](#general)
+  - [Dependencies](#dependencies)
+  - [Architecture](#architecture)
+  - [Commits and releases](#commits-and-releases)
+  - [CI](#ci)
 
-## Dependencies
+## Exceptions to the shared standards
+
+| Rule | This project instead | Why |
+| --- | --- | --- |
+| `tests.md`, P21 (tests in their own folders) | Tests sit beside the module they test as `src/**/*.test.ts`, run by `node --test` with no test framework | The source runs unbuilt under Node's type stripping, so the built-in runner needs no build step or dependency, and a test moves with its module |
+
+## House rules
+
+### General
+
+- **Failures throw with a teaching message prefixed `graphql-mcp: `.** A tool call never throws: its failure
+  is an error envelope through `toCallToolResult`.
+- **`src/index.ts` is the only re-exporter.** Anything exported there is public API, so adding to it is an
+  "ask first" change.
+- **Shared test helpers live in `src/core/fixtures.test.ts`.**
+- **Deferred work is a GitHub issue, not a file.** A checklist in the repo goes stale silently, and an issue
+  can be argued with.
+
+### Dependencies
 
 - **Dependencies:** `@graphql-tools/schema` (schema merging for the `extend`
   option) and `minisearch` (`graphql_search` ranking) are the only runtime dependencies. `@cubicecho/mcp-host` (`^1`), `graphql` (`>=16 <18`)
@@ -26,7 +52,7 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   it's structurally identical to what generators emit (e.g. `defaultScalarMap`
   from `@vantreeseba/graphql-zod`), so interop needs no adapter or dependency.
 
-## Architecture
+### Architecture
 
 - **The schema is the source of truth.** Tool name, description, and input
   schema mirror the GraphQL surface one-to-one. Don't hardcode domain types.
@@ -446,7 +472,7 @@ Why the code is shaped the way it is, one decision per bullet. Read the ones tha
   literal. semantic-release bumps the manifest, so a hardcoded default would
   have every published server announcing the version it shipped with.
 
-## Commits and releases
+### Commits and releases
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
 `type(scope): summary` (`feat:`, `fix:`, `docs:`, `test:`, `chore:`,
@@ -461,17 +487,11 @@ working — bring it in with `git merge` (or `git pull --no-rebase`). Rebasing
 rewrites commits that are already published on `main` and that release tags
 point at, so never reach for `git rebase` or `git pull --rebase` here.
 
-## CI
+### CI
 
 The gate to run locally is in [AGENTS.md](../AGENTS.md#commands).
 
-One way a change passes locally and fails CI:
-
-- **graphql 16 and 17 print differently.** `print` spaces an object literal
-  `{tag: "x"}` on v16 and `{ tag: "x" }` on v17, and `defaultOf` (`tools.ts`)
-  puts that straight into a tool description. Both are the literal a caller
-  would write, so assertions on printed GraphQL should tolerate either rather
-  than pin to one major.
+The ways a change passes locally and fails CI are in [traps.md](traps.md).
 
 Two GitHub Actions workflows:
 

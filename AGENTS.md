@@ -44,7 +44,7 @@ npm install --no-save graphql@^17 && npm test   # `npm ci` to restore
 Every MCP test runs on both protocol eras through `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; write new ones
 the same way, and never spell a protocol date in a test.
 
-How a change passes locally and fails there is in [`_agents/conventions.md`](_agents/conventions.md#ci).
+How a change passes locally and fails there is in [`_agents/traps.md`](_agents/traps.md).
 
 ## Stack
 
@@ -61,20 +61,7 @@ How a change passes locally and fails there is in [`_agents/conventions.md`](_ag
 ## Layout
 
 Folders import downward only: `cli` → `transport` → `runtime` → `catalog` → `output` → `input` → `core`. No folder has
-an index file; a module imports the file it needs.
-
-| Path | Holds |
-| --- | --- |
-| `src/index.ts` | the public API; the only file that re-exports |
-| `src/core/` | what every other folder shares and no one concept owns: types, defaults, errors, the zod aliases, test fixtures |
-| `src/input/` | the arguments a tool takes: GraphQL args to Zod, the `shape:` examples |
-| `src/output/` | what a tool returns: selections, output schemas, paging hints, the result envelope |
-| `src/catalog/` | which tools exist and what each one says: fields, operations, rules, `extend` |
-| `src/runtime/` | registering tools on a server and running their calls: server, argument checks, executors, meta tools |
-| `src/transport/` | serving over HTTP through `@cubicecho/mcp-host`: Node, fetch, the per-request factory |
-| `src/cli/` | the `graphql-mcp` command: arguments, then serving an endpoint over stdio or HTTP. Nothing else imports it |
-| `src/**/*.test.ts` | each test sits beside the module it tests |
-| `_agents/docs/` | pages for agents using the package; they ship with it |
+an index file; a module imports the file it needs. What each folder holds is in [`_agents/map.md`](_agents/map.md#folders).
 
 ## Always
 
@@ -90,7 +77,7 @@ an index file; a module imports the file it needs.
 - Keep a comment in a function body to two lines. Keep the one fact that stops a reader undoing a decision;
   the longer history goes in `_agents/conventions.md` or the commit message.
 - Name files in kebab-case (`zod-schema.ts`, `gated-input.ts`). A new module goes in the folder whose phrase
-  above covers it.
+  in [`_agents/map.md`](_agents/map.md#folders) covers it, and a new folder gets a row there.
 - Use [Conventional Commits](https://www.conventionalcommits.org/), imperative, under ~72 characters, one
   logical change per commit. They **drive releases**: `feat:` minor, `fix:` patch, a `BREAKING CHANGE:` footer
   major; `chore:`/`docs:`/`test:`/`ci:` don't publish.
@@ -101,7 +88,8 @@ an index file; a module imports the file it needs.
 - A new dependency. Avoid adding libraries unless writing it ourselves isn't worth the effort (the GraphQL→Zod
   mapping is hand-written).
 - A public API change: anything exported from `src/index.ts`.
-- Reopening a [settled decision](_agents/decisions.md). Only against new evidence.
+- Reopening a [settled decision](_agents/decisions/). Only against new evidence, and as a new record that
+  supersedes the old one.
 
 ## Never
 
@@ -121,12 +109,16 @@ an index file; a module imports the file it needs.
 `.github/workflows/release.yml` runs after it succeeds on `main`, with semantic-release. Details are in
 [`_agents/conventions.md`](_agents/conventions.md#ci).
 
-## Pointers
+## Project notes
 
-- [`_agents/conventions.md`](_agents/conventions.md): the architecture, its invariants and why each holds.
-- [`_agents/decisions.md`](_agents/decisions.md): what was decided against.
-- [`_agents/coding-standards-todos.md`](_agents/coding-standards-todos.md): findings of the coding-standards
-  audit.
-- Deferred work is tracked as [GitHub issues](https://github.com/cubicecho/graphql-mcp/issues), not in a file.
+- [Vision](_agents/vision.md): what this is for, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
+- [Map](_agents/map.md): where things are.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Conventions](_agents/conventions.md): where this project differs from the shared coding standards, and its
+  house rules. These override them.
+- [Traps](_agents/traps.md): read before changing argument defaults or anything that prints GraphQL.
+- [Coding-standards ledger](_agents/coding-standards-todos.md): findings of the coding-standards audit.
 
+Deferred work is tracked as [GitHub issues](https://github.com/cubicecho/graphql-mcp/issues), not in a file.
 The docs rules are in the `agent-docs-standards` skill.
