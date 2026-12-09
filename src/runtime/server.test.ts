@@ -107,6 +107,25 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
+      test('passes the MCP request signal to the executor', async () => {
+        const { schema, root } = makeTodoSchema();
+        const local = createLocalExecutor(schema, { rootValue: root });
+        const signals: Array<AbortSignal | undefined> = [];
+        const server = createMcpServer({
+          schema,
+          executor: (request) => {
+            signals.push(request.signal);
+            return local(request);
+          },
+        });
+        const client = await connect(server);
+
+        await client.callTool({ name: 'todo', arguments: { id: 'todo-1' } });
+        await client.close();
+
+        assert.ok(signals[0] instanceof AbortSignal);
+      });
+
       test('calling a query tool runs the operation and returns data', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({

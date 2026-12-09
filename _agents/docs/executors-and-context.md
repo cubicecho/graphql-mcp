@@ -46,6 +46,8 @@ export const handler = createHttpHandler({
 - A non-2xx response becomes `GraphQL endpoint responded 400 Bad Request`, and its body is not read. An endpoint that answers GraphQL errors with a 400 hides them.
 - A body that is not JSON, or has neither `data` nor `errors`, is reported as an error too.
 - `fetch` replaces the global `fetch`.
+- A call that gets no answer within `timeoutSeconds` (default `UPSTREAM_DEFAULTS.timeoutSeconds`, 30) becomes `GraphQL endpoint did not answer within 30 seconds.`
+- When the agent cancels a tool call, the request is aborted: tools pass the MCP request's `signal` in `GraphqlRequest.signal`.
 - Fields added by [`extend`](schema-extensions.md) are unknown to the remote endpoint.
 
 ## A schema from the endpoint
@@ -65,12 +67,13 @@ export const handler = createHttpHandler({
 ```
 
 - A URL starting `http://` or `https://` is introspected; a path ending `.json` is an introspection result, with or without `data`; any other path is SDL.
+- Introspection takes `timeoutSeconds` and `signal` like the executor, and throws when the endpoint does not answer in time.
 - The schema has no resolvers, so pair it with `createHttpExecutor`. An endpoint that refuses introspection needs a file.
 - The [`graphql-mcp` command](cli.md) does this from the command line.
 
 ## Your own executor
 
-An executor is one function. It may throw: the error is returned in the [envelope](results.md).
+An executor is one function. It may throw: the error is returned in the [envelope](results.md). A call the agent cancels carries an aborted `request.signal`; pass it to whatever the executor waits on.
 
 ```ts
 import { createMcpServer, type GraphqlExecutor } from '@cubicecho/graphql-mcp';

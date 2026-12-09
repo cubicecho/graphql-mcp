@@ -11,7 +11,9 @@ import {
   getIntrospectionQuery,
   type IntrospectionQuery,
 } from 'graphql';
+import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
+import { isTimeout, postJson } from './executor.ts';
 
 /** Options for {@link loadSchema}. */
 export interface LoadSchemaOptions {
@@ -19,6 +21,14 @@ export interface LoadSchemaOptions {
   headers?: Record<string, string>;
   /** Override the `fetch` implementation (defaults to the global `fetch`). */
   fetch?: typeof fetch;
+  /** Aborts the introspection request. */
+  signal?: AbortSignal;
+  /**
+   * Seconds the introspection request may take.
+   *
+   * @defaultValue `UPSTREAM_DEFAULTS.timeoutSeconds`
+   */
+  timeoutSeconds?: number;
 }
 
 /**
@@ -27,7 +37,7 @@ export interface LoadSchemaOptions {
  * wrapper; any other path is read as SDL.
  *
  * @param source - The endpoint URL, or the path of a `.graphql` or `.json` file.
- * @param options - Headers and `fetch` for the introspection request.
+ * @param options - Headers, `fetch`, the cancel signal and the time limit for the introspection request.
  * @returns The schema, without resolvers.
  * @throws When the endpoint fails or refuses introspection, or the file is not a schema.
  */
@@ -49,17 +59,21 @@ export async function loadSchema(source: string | URL, options: LoadSchemaOption
  * Runs the introspection query against an endpoint.
  *
  * @param endpoint - The GraphQL endpoint URL.
- * @param options - Headers and `fetch`.
+ * @param options - Headers, `fetch`, the cancel signal and the time limit.
  * @returns The introspection result.
- * @throws When the response is not OK or carries no `__schema`.
+ * @throws When the endpoint does not answer in time, the response is not OK, or it carries no `__schema`.
  */
 async function introspect(endpoint: string, options: LoadSchemaOptions): Promise<IntrospectionQuery> {
-  const doFetch = options.fetch ?? globalThis.fetch;
-  const response = await doFetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json', ...options.headers },
-    body: JSON.stringify({ query: getIntrospectionQuery() }),
-  });
+  const timeoutSeconds = options.timeoutSeconds ?? UPSTREAM_DEFAULTS.timeoutSeconds;
+  let response: Response;
+  try {
+    response = await postJson(endpoint, { query: getIntrospectionQuery() }, { ...options, timeoutSeconds });
+  } catch (error) {
+    if (isTimeout(error)) {
+      throw packageError(`introspecting ${endpoint} failed: it did not answer within ${timeoutSeconds} seconds.`);
+    }
+    throw error;
+  }
   if (!response.ok) {
     throw packageError(`introspecting ${endpoint} failed: it responded ${response.status} ${response.statusText}.`);
   }

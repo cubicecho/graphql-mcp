@@ -48,7 +48,7 @@ export type {
   ToolDescriptor,
 } from './catalog/tools.ts';
 export { applyNameCase, buildTools, MutationHints, NameCase } from './catalog/tools.ts';
-export { RESULT_DEFAULTS, SEARCH_DEFAULTS, TOOL_DEFAULTS } from './core/defaults.ts';
+export { RESULT_DEFAULTS, SEARCH_DEFAULTS, TOOL_DEFAULTS, UPSTREAM_DEFAULTS } from './core/defaults.ts';
 export type {
   GraphqlError,
   GraphqlExecutor,

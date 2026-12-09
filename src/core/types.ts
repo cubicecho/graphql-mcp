@@ -45,6 +45,8 @@ export interface GraphqlRequest {
    * executor). Typically derived from the MCP request via the `context` option.
    */
   context?: unknown;
+  /** Aborts the call, for instance when the agent cancels the tool call. An executor that can stop should. */
+  signal?: AbortSignal;
 }
 
 /**

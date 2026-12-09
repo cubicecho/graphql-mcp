@@ -417,6 +417,27 @@ describe('the SDL attached to a rejected document', () => {
 });
 
 describe('graphql_execute', () => {
+  test('passes the MCP request signal to the executor', async () => {
+    const { schema, root } = makeTodoSchema();
+    const local = createLocalExecutor(schema, { rootValue: root });
+    const signals: Array<AbortSignal | undefined> = [];
+    const [tool] = buildMetaTools(
+      {
+        schema,
+        executor: (request) => {
+          signals.push(request.signal);
+          return local(request);
+        },
+      },
+      { tools: ['execute'] },
+    );
+    const cancel = new AbortController();
+
+    await tool.handler({ query: '{ todos { id } }' }, { mcpReq: { signal: cancel.signal } });
+
+    assert.equal(signals[0], cancel.signal);
+  });
+
   test('runs a document and returns the data', async () => {
     const result = await call(makeTools(), 'graphql_execute', {
       query: '{ todos { id description } }',

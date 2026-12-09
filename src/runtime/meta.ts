@@ -479,6 +479,7 @@ function executeTool(context: MetaToolContext): CustomTool {
           // Cast: the input schema has already checked this is a record.
           variables: (args.variables as Record<string, unknown> | undefined) ?? {},
           ...(operationName ? { operationName } : {}),
+          signal: requestSignal(extra),
         },
         () => deps.resolveContext?.(extra),
       );
@@ -915,6 +916,27 @@ function rootSdl(root: GraphQLObjectType, shows: RootFieldAllowed): string | und
   return hasFields
     ? [`type ${root.name} {`, ...fields.map((field) => `  ${signature(field)}`), '}'].join('\n')
     : undefined;
+}
+
+/**
+ * Finds the abort signal of the MCP request a tool call belongs to.
+ *
+ * @param extra - The SDK's per-request context, as a tool handler receives it.
+ * @returns The signal, or `undefined` when the context carries none.
+ */
+function requestSignal(extra: unknown): AbortSignal | undefined {
+  const request = isRecord(extra) && isRecord(extra.mcpReq) ? extra.mcpReq : undefined;
+  return request?.signal instanceof AbortSignal ? request.signal : undefined;
+}
+
+/**
+ * Tells whether a value is a non-null object.
+ *
+ * @param value - Anything.
+ * @returns `true` for an object that is not `null`.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 /**

@@ -81,4 +81,18 @@ describe('loadSchema', () => {
     const { fetch } = fakeFetch({}, 401);
     await assert.rejects(loadSchema('https://api.example.com/graphql', { fetch }), /responded 401/);
   });
+
+  test('names the endpoint that does not answer within timeoutSeconds', async () => {
+    const hanging = ((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      })) as typeof fetch;
+
+    const loading = loadSchema('http://localhost/graphql', { fetch: hanging, timeoutSeconds: 0.01 });
+
+    await assert.rejects(
+      loading,
+      /^Error: graphql-mcp: introspecting http:\/\/localhost\/graphql failed: it did not answer/,
+    );
+  });
 });
