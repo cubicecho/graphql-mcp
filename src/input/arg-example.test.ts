@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLArgument, type GraphQLObjectType } from 'graphql';
+import { buildSchema, type GraphQLArgument } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { rootField } from '../core/fixtures.test.ts';
 import { buildArgExample, exampleForType } from './arg-example.ts';
 
 const schema = buildSchema(/* GraphQL */ `
@@ -96,7 +97,7 @@ const schema = buildSchema(/* GraphQL */ `
 `);
 
 const args = (fieldName: string): Map<string, GraphQLArgument> =>
-  new Map((schema.getQueryType() as GraphQLObjectType).getFields()[fieldName].args.map((arg) => [arg.name, arg]));
+  new Map(rootField(schema, fieldName).args.map((arg) => [arg.name, arg]));
 
 const inputType = (name: string) => schema.getType(name) as never;
 

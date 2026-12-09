@@ -14,14 +14,18 @@ import { z } from 'zod';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import {
   bodyOf,
+  isErrorOf,
   makeTodoSchema,
+  named,
+  payloadOf,
   setMcpExtensions,
-  type TextResult,
   TODO_FRAGMENTS,
   TODO_OPERATIONS,
+  TODO_TOOL_NAMES,
 } from '../core/fixtures.test.ts';
 import { runExecutor, toCallToolResult } from '../index.ts';
 import { createLocalExecutor } from './executor.ts';
+import { BAD_INPUT, BAD_TOOL_CONFIG } from './handlers.ts';
 import {
   type CreateMcpServerOptions,
   createMcpServer,
@@ -29,10 +33,6 @@ import {
   createServerFactory,
   registerGraphqlTools,
 } from './server.ts';
-
-function parseResult(result: unknown): { isError?: boolean; data?: unknown; errors?: unknown } {
-  return { isError: (result as TextResult).isError, ...JSON.parse(bodyOf(result)) };
-}
 
 for (const [era, connectEra] of BOTH_ERAS) {
   describe(era, () => {
@@ -56,11 +56,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const client = await connect(server);
 
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
-        const createTodo = tools.find((t) => t.name === 'create_todo');
+        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
+        const createTodo = named(tools, 'create_todo');
         // The input schema reached the client as JSON Schema derived from the args.
-        assert.equal(createTodo?.inputSchema.type, 'object');
-        assert.ok((createTodo?.inputSchema.properties as Record<string, unknown>).input);
+        assert.equal(createTodo.inputSchema.type, 'object');
+        assert.ok((createTodo.inputSchema.properties as Record<string, unknown>).input);
         await client.close();
       });
 
@@ -80,22 +80,22 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
 
-        const nested = (await client.callTool({
+        const nested = await client.callTool({
           name: 'create_todo',
           arguments: { input: { userId: 'u1', description: 'real', descriptoin: 'typo' } },
-        })) as TextResult;
-        assert.equal(nested.isError, true);
-        assert.match(nested.content[0].text, /descriptoin/);
+        });
+        assert.equal(isErrorOf(nested), true);
+        assert.match(bodyOf(nested), /descriptoin/);
         // ...and says so in the envelope every other outcome uses.
-        assert.equal((parseResult(nested).errors as Array<unknown>).length, 1);
+        assert.equal((payloadOf(nested).errors as Array<unknown>).length, 1);
 
-        const topLevel = (await client.callTool({
+        const topLevel = await client.callTool({
           name: 'todo',
           arguments: { id: 'todo-1', nope: 'typo' },
-        })) as TextResult;
-        assert.equal(topLevel.isError, true);
-        assert.match(topLevel.content[0].text, /nope/);
-        assert.equal((parseResult(topLevel).errors as Array<unknown>).length, 1);
+        });
+        assert.equal(isErrorOf(topLevel), true);
+        assert.match(bodyOf(topLevel), /nope/);
+        assert.equal((payloadOf(topLevel).errors as Array<unknown>).length, 1);
 
         // Neither call reached GraphQL, and neither wrote anything.
         assert.deepEqual(seen, []);
@@ -103,7 +103,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         // The same calls without the stray key still work.
         const ok = await client.callTool({ name: 'todo', arguments: { id: 'todo-1' } });
-        assert.equal(parseResult(ok).isError, false);
+        assert.equal(isErrorOf(ok), false);
         await client.close();
       });
 
@@ -135,8 +135,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const client = await connect(server);
 
         const result = await client.callTool({ name: 'todo', arguments: { id: 'todo-1' } });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual((data as { todo: { description: string } }).todo.description, 'write the wrapper');
         await client.close();
       });
@@ -154,7 +154,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           name: 'create_todo',
           arguments: { input: { userId: 'user-2', description: 'new task' } },
         });
-        const { data } = parseResult(result);
+        const { data } = payloadOf(result);
         assert.equal((data as { createTodo: { description: string } }).createTodo.description, 'new task');
         assert.equal(store.length, before + 1);
         await client.close();
@@ -168,8 +168,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
         const result = await client.callTool({ name: 'todo', arguments: { id: 'nope' } });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.equal((data as { todo: unknown }).todo, null);
         await client.close();
       });
@@ -188,8 +188,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
         const result = await client.callTool({ name: 'boom', arguments: {} });
-        const { isError, errors } = parseResult(result);
-        assert.equal(isError, true);
+        const { errors } = payloadOf(result);
+        assert.equal(isErrorOf(result), true);
         assert.equal((errors as Array<{ message: string }>)[0].message, 'resolver exploded');
         await client.close();
       });
@@ -215,9 +215,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
         const result = await client.callTool({ name: 'items', arguments: {} });
-        const { isError, data, errors } = parseResult(result);
+        const { data, errors } = payloadOf(result);
         // The good row survived, so the agent must not be told the call failed.
-        assert.equal(isError, false);
+        assert.equal(isErrorOf(result), false);
         const items = (data as { items: Array<{ id: string; boom: string | null }> }).items;
         assert.equal(items.length, 2);
         assert.equal(items[0].boom, 'fine');
@@ -244,7 +244,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
         const result = await client.callTool({ name: 'boom', arguments: {} });
-        const error = (parseResult(result).errors as Array<Record<string, unknown>>)[0];
+        const error = (payloadOf(result).errors as Array<Record<string, unknown>>)[0];
         // Line/column point into a query the agent never wrote.
         assert.equal('locations' in error, false);
         assert.deepEqual(error.path, ['boom']);
@@ -280,7 +280,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
         const { tools } = await client.listTools();
-        const todos = tools.find((t) => t.name === 'todos');
+        const todos = named(tools, 'todos');
         assert.ok(todos?.description);
         // The return type alone wouldn't tell the agent which fields arrive, nor
         // that `createdBy` is truncated to `id` by the depth limit.
@@ -303,7 +303,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const body = bodyOf(result);
         const payload = JSON.parse(body) as { errors: Array<{ message: string }> };
-        assert.equal(result.isError, true);
+        assert.equal(isErrorOf(result), true);
         assert.equal(payload.errors[0].message, 'ECONNREFUSED 127.0.0.1:4000');
         await client.close();
       });
@@ -335,8 +335,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
                 },
               });
               const client = await connect(server);
-              const result = parseResult(await client.callTool({ name: tool, arguments: args }));
-              assert.deepEqual(result, { isError: true, errors: [{ message: 'no token' }] });
+              const result = await client.callTool({ name: tool, arguments: args });
+              assert.equal(isErrorOf(result), true);
+              assert.deepEqual(payloadOf(result), { errors: [{ message: 'no token' }] });
               assert.equal(ran, false);
               await client.close();
             });
@@ -365,8 +366,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
         const result = await client.callTool({ name: 'firstTodo', arguments: {} });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.ok((data as { todos: unknown[] }).todos.length > 0);
         await client.close();
       });
@@ -387,10 +388,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const client = await connect(server);
 
         const { tools } = await client.listTools();
-        const todo = tools.find((t) => t.name === 'todo');
-        assert.equal(todo?.description, 'Overridden todo tool');
+        const todo = named(tools, 'todo');
+        assert.equal(todo.description, 'Overridden todo tool');
         // still only four tools — the custom one replaced, not added
-        assert.equal(tools.length, 4);
+        assert.equal(tools.length, TODO_TOOL_NAMES.length);
 
         const result = await client.callTool({ name: 'todo', arguments: {} });
         assert.equal(bodyOf(result), 'custom!');
@@ -436,8 +437,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const client = await connect(server);
 
         const result = await client.callTool({ name: 'query_todo', arguments: { id: 'todo-1' } });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.equal((data as { todo: { description: string } }).todo.description, 'write the wrapper');
         await client.close();
       });
@@ -464,8 +465,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(tools.some((t) => t.name === 'usage_guide'));
 
         const result = await client.callTool({ name: 'usage_guide', arguments: {} });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.equal((data as { usageGuide: string }).usageGuide, 'call todos first');
         await client.close();
       });
@@ -507,8 +508,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
           name: 'graphql_execute',
           arguments: { query: 'query All { todos { id description } }' },
         });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.equal((data as { todos: unknown[] }).todos.length, 2);
         await client.close();
       });
@@ -531,14 +532,14 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
 
         // …and the raw-document path can't reach them either.
-        const result = (await client.callTool({
+        const result = await client.callTool({
           name: 'graphql_execute',
           arguments: {
             query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }',
           },
-        })) as TextResult;
-        assert.equal(result.isError, true);
-        assert.match(result.content[0].text, /Not permitted: `createTodo`/);
+        });
+        assert.equal(isErrorOf(result), true);
+        assert.match(bodyOf(result), /Not permitted: `createTodo`/);
         await client.close();
       });
 
@@ -552,18 +553,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
 
-        const denied = (await client.callTool({
+        const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
-        })) as TextResult;
-        assert.equal(denied.isError, true);
-        assert.match(denied.content[0].text, /Not permitted: `todo`/);
+        });
+        assert.equal(isErrorOf(denied), true);
+        assert.match(bodyOf(denied), /Not permitted: `todo`/);
 
         const ok = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ todos { id } }' } });
-        assert.equal(parseResult(ok).isError, false);
+        assert.equal(isErrorOf(ok), false);
 
-        const overview = (await client.callTool({ name: 'graphql_introspect', arguments: {} })) as TextResult;
-        assert.doesNotMatch(overview.content[0].text, /^ {2}todo\(/m);
+        const overview = await client.callTool({ name: 'graphql_introspect', arguments: {} });
+        assert.doesNotMatch(bodyOf(overview), /^ {2}todo\(/m);
         await client.close();
       });
 
@@ -577,18 +578,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
 
-        const denied = (await client.callTool({
+        const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }' },
-        })) as TextResult;
-        assert.equal(denied.isError, true);
-        assert.match(denied.content[0].text, /Not permitted: `createTodo`/);
+        });
+        assert.equal(isErrorOf(denied), true);
+        assert.match(bodyOf(denied), /Not permitted: `createTodo`/);
 
-        const search = (await client.callTool({
+        const search = await client.callTool({
           name: 'graphql_search',
           arguments: { query: 'createTodo' },
-        })) as TextResult;
-        assert.doesNotMatch(search.content[0].text, /Mutation\.createTodo/);
+        });
+        assert.doesNotMatch(bodyOf(search), /Mutation\.createTodo/);
         await client.close();
       });
 
@@ -606,13 +607,13 @@ for (const [era, connectEra] of BOTH_ERAS) {
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
         });
-        assert.equal(parseResult(ok).isError, false);
+        assert.equal(isErrorOf(ok), false);
 
-        const denied = (await client.callTool({
+        const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todos { id } }' },
-        })) as TextResult;
-        assert.match(denied.content[0].text, /Not permitted: `todos`/);
+        });
+        assert.match(bodyOf(denied), /Not permitted: `todos`/);
         await client.close();
       });
 
@@ -637,8 +638,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
           true,
         );
         const result = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ old }' } });
-        const { isError, data } = parseResult(result);
-        assert.equal(isError, false);
+        const { data } = payloadOf(result);
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual(data, { old: 'still' });
         await client.close();
       });
@@ -665,14 +666,14 @@ for (const [era, connectEra] of BOTH_ERAS) {
           name: 'gql_execute',
           arguments: { query: '{ todos { id } }' },
         });
-        assert.equal(parseResult(ok).isError, false);
+        assert.equal(isErrorOf(ok), false);
 
-        const denied = (await client.callTool({
+        const denied = await client.callTool({
           name: 'gql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
-        })) as TextResult;
-        assert.equal(denied.isError, true);
-        assert.match(denied.content[0].text, /Not permitted: `todo`/);
+        });
+        assert.equal(isErrorOf(denied), true);
+        assert.match(bodyOf(denied), /Not permitted: `todo`/);
         await client.close();
       });
 
@@ -693,7 +694,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const { tools } = await client.listTools();
         assert.equal(tools.filter((t) => t.name === 'graphql_search').length, 1);
-        assert.equal(tools.find((t) => t.name === 'graphql_search')?.description, 'Overridden search');
+        assert.equal(named(tools, 'graphql_search').description, 'Overridden search');
         await client.close();
       });
 
@@ -712,11 +713,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
 
-        const result = (await client.callTool({
+        const result = await client.callTool({
           name: 'graphql_introspect',
           arguments: {},
-        })) as TextResult;
-        assert.match(result.content[0].text, /usageGuide: String!/);
+        });
+        assert.match(bodyOf(result), /usageGuide: String!/);
         await client.close();
       });
 
@@ -749,7 +750,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           maxChars: 200,
         });
         const client = await connect(server);
-        const body = ((await client.callTool({ name: 'feed', arguments: {} })) as TextResult).content[0].text;
+        const body = bodyOf(await client.callTool({ name: 'feed', arguments: {} }));
         // Without this, an agent told only "truncated" can do nothing but re-run
         // the identical call and get the identical oversized page.
         const { truncated } = JSON.parse(body) as { truncated: { totalItems: number; advice: string } };
@@ -764,7 +765,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           executor: createLocalExecutor(schema, { rootValue: root }),
         });
         const client = await connect(server);
-        const body = ((await client.callTool({ name: 'feed', arguments: {} })) as TextResult).content[0].text;
+        const body = bodyOf(await client.callTool({ name: 'feed', arguments: {} }));
         assert.doesNotMatch(body, /truncated|paginates/);
         await client.close();
       });
@@ -777,7 +778,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           maxChars: 120,
         });
         const client = await connect(server);
-        const body = ((await client.callTool({ name: 'todos', arguments: {} })) as TextResult).content[0].text;
+        const body = bodyOf(await client.callTool({ name: 'todos', arguments: {} }));
         const { truncated } = JSON.parse(body) as { truncated: { advice: string } };
         assert.equal(truncated.advice, 'narrow the query or request fewer fields');
         await client.close();
@@ -800,24 +801,24 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('a no-argument tool is callable with no arguments at all', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
-        const result = parseResult(await client.callTool({ name: 'schedule' }));
-        assert.notEqual(result.isError, true, JSON.stringify(result));
-        assert.deepEqual(result.data, { schedule: null });
+        const result = await client.callTool({ name: 'schedule' });
+        assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
+        assert.deepEqual(payloadOf(result).data, { schedule: null });
       });
 
       test('so is a tool whose arguments are all optional', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
-        const result = parseResult(await client.callTool({ name: 'tasks' }));
-        assert.notEqual(result.isError, true, JSON.stringify(result));
-        assert.deepEqual(result.data, { tasks: null });
+        const result = await client.callTool({ name: 'tasks' });
+        assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
+        assert.deepEqual(payloadOf(result).data, { tasks: null });
       });
 
       test('arguments that are sent still reach the operation', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
-        const result = parseResult(await client.callTool({ name: 'tasks', arguments: { limit: 3 } }));
-        assert.notEqual(result.isError, true, JSON.stringify(result));
+        const result = await client.callTool({ name: 'tasks', arguments: { limit: 3 } });
+        assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
       });
 
       test('a request that is not a tool call passes through untouched', async (t) => {
@@ -938,10 +939,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
-        const result = parseResult(await client.callTool({ name: 'tasks', arguments: { id: 'x' } }));
-        assert.equal(result.isError, true);
-        const [error] = result.errors as Array<{ message: string; extensions: { code: string } }>;
-        assert.equal(error.extensions.code, 'BAD_INPUT');
+        const result = await client.callTool({ name: 'tasks', arguments: { id: 'x' } });
+        assert.equal(isErrorOf(result), true);
+        const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
+        assert.equal(error.extensions.code, BAD_INPUT);
         assert.match(error.message, /not a slug/);
         await client.close();
       });
@@ -957,10 +958,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
-        const result = parseResult(await client.callTool({ name: 'tasks', arguments: { id: 'x' } }));
-        assert.equal(result.isError, true);
-        const [error] = result.errors as Array<{ message: string; extensions: { code: string } }>;
-        assert.equal(error.extensions.code, 'BAD_TOOL_CONFIG');
+        const result = await client.callTool({ name: 'tasks', arguments: { id: 'x' } });
+        assert.equal(isErrorOf(result), true);
+        const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
+        assert.equal(error.extensions.code, BAD_TOOL_CONFIG);
         assert.match(error.message, /'tasks'/);
         assert.match(error.message, /'filter'/);
         // It has to say retrying won't help, or an agent loops on its own arguments.
@@ -971,10 +972,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('the guard still rejects a key the replaced schema does not advertise', async () => {
         const { server } = spied(flatten);
         const client = await connect(server);
-        const result = parseResult(await client.callTool({ name: 'tasks', arguments: { id: 'x', where: {} } }));
-        assert.equal(result.isError, true);
-        const [error] = result.errors as Array<{ extensions: { code: string } }>;
-        assert.equal(error.extensions.code, 'BAD_INPUT');
+        const result = await client.callTool({ name: 'tasks', arguments: { id: 'x', where: {} } });
+        assert.equal(isErrorOf(result), true);
+        const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
+        assert.equal(error.extensions.code, BAD_INPUT);
         await client.close();
       });
 
@@ -1214,7 +1215,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         t.after(() => client.close());
         const { tools } = await client.listTools();
         // The whole document, not just `properties`: a shared type is hoisted into `definitions`.
-        const advertised = JSON.stringify(tools.find((tool) => tool.name === 'tasks')?.inputSchema);
+        const advertised = JSON.stringify(named(tools, 'tasks').inputSchema);
         assert.ok(advertised.includes('runs'));
         assert.ok(advertised.includes('triggers'));
       });
@@ -1225,7 +1226,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
         t.after(() => client.close());
         const { tools } = await client.listTools();
-        const advertised = tools.find((tool) => tool.name === 'tasks')?.inputSchema as Record<string, unknown>;
+        const advertised = named(tools, 'tasks').inputSchema as Record<string, unknown>;
         assert.doesNotMatch(JSON.stringify(advertised), /__schema\d/);
         const declared = ['StringFilter', 'TaskFilters', 'RunFilters', 'StepFilters', 'TriggerFilters'];
         const hoisted = (advertised.definitions ?? advertised.$defs ?? {}) as Record<string, unknown>;
@@ -1415,7 +1416,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const factory = createServerFactory({ schema });
         // Narrowed first, so a listing shared across the factory would leak it into the full one.
         assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
-        assert.deepEqual(await names(factory()), ['create_todo', 'set_completed', 'todo', 'todos']);
+        assert.deepEqual(await names(factory()), TODO_TOOL_NAMES);
         assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
       });
     });
@@ -1445,11 +1446,11 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       }> {
         const server = createMcpServer({ schema, executor: async () => ({ data: { tasks: [] } }) });
         const client = await connect(server);
-        const result = (await client.callTool({ name: 'tasks', arguments: args })) as TextResult;
+        const result = await client.callTool({ name: 'tasks', arguments: args });
         await client.close();
-        const text = result.content[0].text;
+        const text = bodyOf(result);
         return {
-          isError: result.isError,
+          isError: isErrorOf(result),
           text,
           errors: (JSON.parse(text).errors ?? []) as InputError[],
         };
@@ -1468,7 +1469,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           assert.equal(isError, true);
           assert.ok(errors.length >= 1);
           for (const error of errors) {
-            assert.equal(error.extensions?.code, 'BAD_INPUT');
+            assert.equal(error.extensions?.code, BAD_INPUT);
             assert.equal(typeof error.message, 'string');
           }
         });
@@ -1506,7 +1507,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             filter: { title: 't', priority: 'LOW', steps: [{ name: 'a', order: 1 }] },
           },
         });
-        assert.equal(parseResult(result).isError, false);
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual(seen, [
           { limit: 2, filter: { title: 't', priority: 'LOW', steps: [{ name: 'a', order: 1 }] } },
         ]);
@@ -1533,15 +1534,15 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         });
         const client = await connect(server);
 
-        const pong = (await client.callTool({ name: 'ping', arguments: {} })) as TextResult;
-        assert.equal(pong.content[0].text, 'pong');
+        const pong = await client.callTool({ name: 'ping', arguments: {} });
+        assert.equal(bodyOf(pong), 'pong');
 
-        const bad = (await client.callTool({
+        const bad = await client.callTool({
           name: 'echo',
           arguments: { count: 'two' },
-        })) as TextResult;
-        assert.equal(bad.isError, true);
-        assert.equal((JSON.parse(bad.content[0].text).errors as InputError[])[0].extensions?.code, 'BAD_INPUT');
+        });
+        assert.equal(isErrorOf(bad), true);
+        assert.equal((JSON.parse(bodyOf(bad)).errors as InputError[])[0].extensions?.code, BAD_INPUT);
         await client.close();
       });
 
@@ -1593,8 +1594,8 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
       test('an operation runs end to end, sending its variables', async () => {
         const client = await connect(curated());
-        const result = parseResult(await client.callTool({ name: 'one_todo', arguments: { id: 'todo-1' } }));
-        const data = result.data as { todo: { id: string; description: string } };
+        const result = await client.callTool({ name: 'one_todo', arguments: { id: 'todo-1' } });
+        const data = payloadOf(result).data as { todo: { id: string; description: string } };
         assert.equal(data.todo.id, 'todo-1');
         // The hand-written selection, and only it: `completed` is spread in, and
         // `createdBy` — which the generated tool would have descended into — is not.
@@ -1630,7 +1631,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           tools.map((t) => t.name),
           generatedOrder,
         );
-        assert.match(tools.find((t) => t.name === 'todos')?.description ?? '', /Only the open ones/);
+        assert.match(named(tools, 'todos').description ?? '', /Only the open ones/);
         await client.close();
       });
 
@@ -1638,10 +1639,10 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         // Proves an operation descriptor lands in `validators` like a generated one:
         // the guard answers above the handler, so one server shows one error shape.
         const client = await connect(curated());
-        const result = parseResult(await client.callTool({ name: 'one_todo', arguments: { id: 42 } }));
-        assert.equal(result.isError, true);
-        const [error] = result.errors as Array<{ extensions: { code: string } }>;
-        assert.equal(error.extensions.code, 'BAD_INPUT');
+        const result = await client.callTool({ name: 'one_todo', arguments: { id: 42 } });
+        assert.equal(isErrorOf(result), true);
+        const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
+        assert.equal(error.extensions.code, BAD_INPUT);
         await client.close();
       });
 
@@ -1653,8 +1654,8 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             operations: [`query board { open: todos(status: OPEN) { id } all: todos { id } }`],
           }),
         );
-        const result = parseResult(await client.callTool({ name: 'board', arguments: {} }));
-        const data = result.data as { open: unknown[]; all: unknown[] };
+        const result = await client.callTool({ name: 'board', arguments: {} });
+        const data = payloadOf(result).data as { open: unknown[]; all: unknown[] };
         assert.equal(data.open.length, 1);
         assert.equal(data.all.length, 2);
         await client.close();
@@ -1666,12 +1667,12 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const names = tools.map((t) => t.name);
         assert.ok(names.includes('list_todos'), 'the curated tool is missing');
         assert.ok(names.includes('graphql_execute'), 'the meta tools are missing');
-        const denied = (await client.callTool({
+        const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
-        })) as TextResult;
-        assert.equal(denied.isError, true);
-        assert.match(denied.content[0].text, /todo/);
+        });
+        assert.equal(isErrorOf(denied), true);
+        assert.match(bodyOf(denied), /todo/);
         await client.close();
       });
 
@@ -1699,8 +1700,8 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           operations: ['query howMany { todoCount }'],
         });
         const client = await connect(server);
-        const result = parseResult(await client.callTool({ name: 'how_many', arguments: {} }));
-        assert.deepEqual(result.data, { todoCount: 2 });
+        const result = await client.callTool({ name: 'how_many', arguments: {} });
+        assert.deepEqual(payloadOf(result).data, { todoCount: 2 });
         await client.close();
       });
     });
@@ -1728,8 +1729,8 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const client = await connectEra(createMcpHttpHandler(factory));
         const extensions = (client.getServerCapabilities() as { extensions?: Record<string, unknown> }).extensions;
         assert.ok(extensions?.['com.example/audit']);
-        const result = parseResult(await client.callTool({ name: 'todos', arguments: {} }));
-        assert.equal(result.isError, false);
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual(calls, ['todos']);
         await client.close();
       });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { buildSchema } from 'graphql';
 import { z } from 'zod';
-import { listedInputSchema } from './gated-input.ts';
+import { renderedInput, rootField } from '../core/fixtures.test.ts';
 import { argsToZodShape, type ZodShapeOptions } from './zod-schema.ts';
 
 const schema = buildSchema(/* GraphQL */ `
@@ -24,7 +24,7 @@ const schema = buildSchema(/* GraphQL */ `
 `);
 
 function searchArgs(options?: ZodShapeOptions) {
-  const field = (schema.getQueryType() as GraphQLObjectType).getFields().search;
+  const field = rootField(schema, 'search');
   return argsToZodShape(field.args, options);
 }
 
@@ -153,7 +153,7 @@ describe('argsToZodShape recursive inputs', () => {
   `);
 
   function argsFor(fieldName: string) {
-    const field = (recursiveSchema.getQueryType() as GraphQLObjectType).getFields()[fieldName];
+    const field = rootField(recursiveSchema, fieldName);
     return argsToZodShape(field.args);
   }
 
@@ -200,7 +200,7 @@ describe('unmapped custom scalars', () => {
   `);
 
   function atArgs(options?: ZodShapeOptions) {
-    const field = (scalarSchema.getQueryType() as GraphQLObjectType).getFields().at;
+    const field = rootField(scalarSchema, 'at');
     return argsToZodShape(field.args, options);
   }
 
@@ -268,7 +268,7 @@ describe('argsToZodShape shares repeated input types', () => {
   `);
 
   const whereShape = () => {
-    const field = (crud.getQueryType() as GraphQLObjectType).getFields().tasks;
+    const field = rootField(crud, 'tasks');
     return argsToZodShape(field.args);
   };
 
@@ -306,11 +306,7 @@ describe('nullBranches', () => {
       rows(where: Where, tags: [String], ids: [String!]): String
     }
   `);
-  const rowsArgs = (options?: ZodShapeOptions) =>
-    argsToZodShape((listSchema.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
-
-  const render = (shape: Record<string, unknown>) =>
-    JSON.stringify(listedInputSchema(z.object(shape as Parameters<typeof z.object>[0])));
+  const rowsArgs = (options?: ZodShapeOptions) => argsToZodShape(rootField(listSchema, 'rows').args, options);
 
   test('by default a nullable argument still accepts an explicit null', () => {
     // The default has to keep working: passing `null` to clear a field is a
@@ -331,8 +327,8 @@ describe('nullBranches', () => {
   test("'never' leaves no null branch in a schema with no nullable elements", () => {
     // `search` has `[String!]`, so every nullable position here is a property
     // and every one of them should lose its branch.
-    assert.match(render(searchArgs()), /"null"/);
-    assert.doesNotMatch(render(searchArgs({ nullBranches: 'never' })), /"null"/);
+    assert.match(renderedInput(searchArgs()), /"null"/);
+    assert.doesNotMatch(renderedInput(searchArgs({ nullBranches: 'never' })), /"null"/);
   });
 
   test('a nullable list element keeps its null branch under either setting', () => {
@@ -360,14 +356,13 @@ describe('nullBranches', () => {
         rows(a: Filter, b: Filter, c: Filter): String
       }
     `);
-    const argsOf = (options?: ZodShapeOptions) =>
-      argsToZodShape((shared.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
+    const argsOf = (options?: ZodShapeOptions) => argsToZodShape(rootField(shared, 'rows').args, options);
 
     const refUnderNull = (rendered: string) =>
       (rendered.match(/\{"anyOf":\[\{"\$ref":"[^"]+"\},\{"type":"null"\}\]\}/g) ?? []).length;
 
-    assert.ok(refUnderNull(render(argsOf())) > 0, 'expected the default to produce the shape');
-    assert.equal(refUnderNull(render(argsOf({ nullBranches: 'never' }))), 0);
+    assert.ok(refUnderNull(renderedInput(argsOf())) > 0, 'expected the default to produce the shape');
+    assert.equal(refUnderNull(renderedInput(argsOf({ nullBranches: 'never' }))), 0);
   });
 
   test("'never' materially shrinks a filter-heavy schema", () => {
@@ -379,11 +374,10 @@ describe('nullBranches', () => {
       input Where { ${cols.map((c) => `${c}: StringFilter`).join(' ')} }
       type Query { rows(where: Where): String }
     `);
-    const argsOf = (options?: ZodShapeOptions) =>
-      argsToZodShape((wide.getQueryType() as GraphQLObjectType).getFields().rows.args, options);
+    const argsOf = (options?: ZodShapeOptions) => argsToZodShape(rootField(wide, 'rows').args, options);
 
-    const before = render(argsOf()).length;
-    const after = render(argsOf({ nullBranches: 'never' })).length;
+    const before = renderedInput(argsOf()).length;
+    const after = renderedInput(argsOf({ nullBranches: 'never' })).length;
     assert.ok(after < before * 0.85, `expected a real cut, got ${before} → ${after}`);
   });
 });
@@ -447,16 +441,13 @@ describe('inputField', () => {
     }
   `);
   const argsOf = (fieldName: string, options?: ZodShapeOptions) =>
-    argsToZodShape((schema.getQueryType() as GraphQLObjectType).getFields()[fieldName].args, options);
-  const render = (shape: Record<string, unknown>) =>
-    JSON.stringify(listedInputSchema(z.object(shape as Parameters<typeof z.object>[0])));
-
+    argsToZodShape(rootField(schema, fieldName).args, options);
   const noRelations: ZodShapeOptions = {
     inputField: (field) => !/ListRelationFilter/.test(String(field.type)),
   };
 
   test('a pruned field is gone from the advertised schema', () => {
-    const rendered = render(argsOf('tasks', noRelations));
+    const rendered = renderedInput(argsOf('tasks', noRelations));
     assert.doesNotMatch(rendered, /triggers/);
     // The field that carries the actual capability survives untouched.
     assert.match(rendered, /"eq"/);
@@ -466,15 +457,15 @@ describe('inputField', () => {
     // The point of pruning at the walk rather than after it: the type is never
     // visited, so it cannot be left behind as an orphan `definitions` entry
     // that costs bytes while nothing references it.
-    const rendered = render(argsOf('tasks', noRelations));
+    const rendered = renderedInput(argsOf('tasks', noRelations));
     for (const orphan of ['TriggerListRelationFilter', 'TaskListRelationFilter', 'TriggerFilters']) {
       assert.doesNotMatch(rendered, new RegExp(orphan), `${orphan} survived the prune`);
     }
   });
 
   test('pruning the relation closure is most of the schema on this shape', () => {
-    const before = render(argsOf('tasks')).length;
-    const after = render(argsOf('tasks', noRelations)).length;
+    const before = renderedInput(argsOf('tasks')).length;
+    const after = renderedInput(argsOf('tasks', noRelations)).length;
     assert.ok(after < before * 0.6, `expected a large cut, got ${before} → ${after}`);
   });
 
@@ -489,14 +480,14 @@ describe('inputField', () => {
   });
 
   test('a nullable sibling of a non-null field still prunes', () => {
-    const rendered = render(argsOf('strict', { inputField: (field) => field.name !== 'name' }));
+    const rendered = renderedInput(argsOf('strict', { inputField: (field) => field.name !== 'name' }));
     assert.doesNotMatch(rendered, /"name"/);
     assert.match(rendered, /"id"/);
   });
 
   test('the parent type is passed, so one type can be pruned and another spared', () => {
     // `StringFilter.contains` goes only where it is reached through TaskFilters.
-    const rendered = render(
+    const rendered = renderedInput(
       argsOf('tasks', {
         inputField: (field, parent) => {
           const isStringEquals = parent.name === 'StringFilter' && field.name === 'eq';
@@ -509,14 +500,14 @@ describe('inputField', () => {
   });
 
   test('keeping every field is byte-identical to no callback at all', () => {
-    assert.equal(render(argsOf('tasks', { inputField: () => true })), render(argsOf('tasks')));
+    assert.equal(renderedInput(argsOf('tasks', { inputField: () => true })), renderedInput(argsOf('tasks')));
   });
 
   test('pruning every field of a type leaves an empty object, not a crash', () => {
     // Degenerate but coherent: the argument survives and accepts `{}`. Better
     // than a throw, which would punish a broad predicate for a type the caller
     // may never have meant to reach.
-    const rendered = render(argsOf('tasks', { inputField: (_field, parent) => parent.name !== 'StringFilter' }));
+    const rendered = renderedInput(argsOf('tasks', { inputField: (_field, parent) => parent.name !== 'StringFilter' }));
     assert.match(rendered, /"properties":\{\}/);
     assert.doesNotMatch(rendered, /"eq"/);
   });
@@ -545,9 +536,8 @@ describe('nullBranches byType', () => {
       updateTask(where: TaskFilters, set: TaskUpdate, dryRun: Boolean): Task
     }
   `);
-  const args = (schema.getType('Mutation') as GraphQLObjectType).getFields().updateTask.args;
-  const render = (options?: ZodShapeOptions) =>
-    JSON.stringify(listedInputSchema(z.object(argsToZodShape(args, options) as Parameters<typeof z.object>[0])));
+  const args = rootField(schema, 'updateTask', 'Mutation').args;
+  const render = (options?: ZodShapeOptions) => renderedInput(argsToZodShape(args, options));
   /** The null branches surviving anywhere in the rendered schema. */
   const branches = (rendered: string) => (rendered.match(/"null"/g) ?? []).length;
 
@@ -616,16 +606,8 @@ describe('nullBranches byType', () => {
         q(a: [F], b: [F]): String
       }
     `);
-    const listArgs = (listSchema.getQueryType() as GraphQLObjectType).getFields().q.args;
-    const rendered = JSON.stringify(
-      listedInputSchema(
-        z.object(
-          argsToZodShape(listArgs, {
-            nullBranches: { byType: () => 'never' },
-          }) as Parameters<typeof z.object>[0],
-        ),
-      ),
-    );
+    const listArgs = rootField(listSchema, 'q').args;
+    const rendered = renderedInput(argsToZodShape(listArgs, { nullBranches: { byType: () => 'never' } }));
     assert.doesNotMatch(rendered, /"a":\{"anyOf"/);
     // The element keeps its branch: `[F]` permits a null element.
     assert.match(rendered, /"items":\{"anyOf"/);

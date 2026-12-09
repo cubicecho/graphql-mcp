@@ -11,8 +11,8 @@ import {
   introspectionFromSchema,
 } from 'graphql';
 import { z } from 'zod';
-import { makeTodoSchema, setMcpExtensions } from '../core/fixtures.test.ts';
-import { listedInputSchema } from '../input/gated-input.ts';
+import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { makeTodoSchema, named, renderedInput, setMcpExtensions, TODO_TOOL_NAMES } from '../core/fixtures.test.ts';
 import type { NullBranchesByType } from '../input/zod-schema.ts';
 import { applyNameCase, buildTools } from './tools.ts';
 
@@ -20,8 +20,7 @@ describe('buildTools', () => {
   test('creates one tool per query and mutation field', () => {
     const { schema } = makeTodoSchema();
     const tools = buildTools(schema);
-    const byName = new Map(tools.map((t) => [t.name, t]));
-    assert.deepEqual([...byName.keys()].sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
+    assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
   });
 
   test('names tools in snake_case by default', () => {
@@ -49,10 +48,10 @@ describe('buildTools', () => {
 
   test('the title and description keep the real field name', () => {
     const { schema } = makeTodoSchema();
-    const createTodo = buildTools(schema).find((t) => t.name === 'create_todo');
-    assert.equal(createTodo?.title, 'Create Todo');
-    assert.match(createTodo?.description ?? '', /`createTodo`/);
-    assert.match(createTodo?.query ?? '', /createTodo\(/);
+    const createTodo = named(buildTools(schema), 'create_todo');
+    assert.equal(createTodo.title, 'Create Todo');
+    assert.match(createTodo.description, /`createTodo`/);
+    assert.match(createTodo.query, /createTodo\(/);
   });
 
   test('toolName wins over nameCase and is not re-cased', () => {
@@ -105,7 +104,7 @@ describe('buildTools', () => {
 
   test('carries SDL descriptions, signature, and args into the description', () => {
     const { schema } = makeTodoSchema();
-    const createTodo = buildTools(schema).find((t) => t.name === 'create_todo');
+    const createTodo = named(buildTools(schema), 'create_todo');
     assert.ok(createTodo);
     assert.match(createTodo.description, /Create a new todo for a user\./);
     assert.match(createTodo.description, /GraphQL mutation: `createTodo` → `Todo!`/);
@@ -119,7 +118,7 @@ describe('buildTools', () => {
       type Query { user(id: ID!): User me: Image }
     `);
     const tools = buildTools(schema);
-    const user = tools.find((t) => t.name === 'user');
+    const user = named(tools, 'user');
     assert.ok(user);
     assert.match(
       user.description,
@@ -127,11 +126,14 @@ describe('buildTools', () => {
     );
     // A root field's own arguments are the tool's inputs, not a skipped field.
     assert.doesNotMatch(user.description, /User\.id|user\(id/);
-    assert.doesNotMatch(tools.find((t) => t.name === 'me')?.description ?? '', /Not selected/);
+    assert.doesNotMatch(named(tools, 'me').description, /Not selected/);
   });
 
   test("a tool returning an interface selects each implementation's fields, or says why it could not", () => {
-    const wide = Array.from({ length: 9 }, (_, index) => `type W${index} implements Wide { id: ID! }`).join(' ');
+    const wide = Array.from(
+      { length: TOOL_DEFAULTS.maxImplementations + 1 },
+      (_, index) => `type W${index} implements Wide { id: ID! }`,
+    ).join(' ');
     const schema = buildSchema(`
       interface Node { id: ID! }
       type User implements Node { id: ID! name: String }
@@ -140,7 +142,7 @@ describe('buildTools', () => {
       type Query { node(id: ID!): Node wide: Wide }
     `);
     const tools = buildTools(schema);
-    const node = tools.find((t) => t.name === 'node');
+    const node = named(tools, 'node');
     assert.ok(node);
     assert.match(node.query, /node\(id: \$id\) \{ id __typename \.\.\. on User \{ name \} \}/);
     assert.deepEqual(node.outputSchema.parse({ id: '1', name: 'Ada', __typename: 'User' }), {
@@ -148,25 +150,31 @@ describe('buildTools', () => {
       name: 'Ada',
       __typename: 'User',
     });
-    const description = tools.find((t) => t.name === 'wide')?.description ?? '';
-    assert.match(description, /because it has more than 8 implementations: Wide \(9\)$/);
+    const description = named(tools, 'wide').description;
+    const { maxImplementations } = TOOL_DEFAULTS;
+    assert.match(
+      description,
+      new RegExp(
+        `because it has more than ${maxImplementations} implementations: Wide \\(${maxImplementations + 1}\\)$`,
+      ),
+    );
   });
 
   test('annotations mark queries read-only and mutations destructive', () => {
     const { schema } = makeTodoSchema();
     const tools = buildTools(schema);
-    const todo = tools.find((t) => t.name === 'todo');
-    const createTodo = tools.find((t) => t.name === 'create_todo');
-    assert.equal(todo?.annotations.readOnlyHint, true);
-    assert.equal(todo?.annotations.destructiveHint, false);
-    assert.equal(createTodo?.annotations.readOnlyHint, false);
-    assert.equal(createTodo?.annotations.destructiveHint, true);
+    const todo = named(tools, 'todo');
+    const createTodo = named(tools, 'create_todo');
+    assert.equal(todo.annotations.readOnlyHint, true);
+    assert.equal(todo.annotations.destructiveHint, false);
+    assert.equal(createTodo.annotations.readOnlyHint, false);
+    assert.equal(createTodo.annotations.destructiveHint, true);
   });
 
   test('humanizes the title', () => {
     const { schema } = makeTodoSchema();
-    const createTodo = buildTools(schema).find((t) => t.name === 'create_todo');
-    assert.equal(createTodo?.title, 'Create Todo');
+    const createTodo = named(buildTools(schema), 'create_todo');
+    assert.equal(createTodo.title, 'Create Todo');
   });
 
   test('respects includeQueries / includeMutations', () => {
@@ -198,9 +206,9 @@ describe('buildTools', () => {
   test('descriptors keep the document operation name when the tool is renamed', () => {
     const { schema } = makeTodoSchema();
     const tools = buildTools(schema, { toolName: (field) => `q_${field.name}` });
-    const todo = tools.find((t) => t.name === 'q_todo');
-    assert.equal(todo?.operationName, 'todo');
-    assert.match(todo?.query ?? '', /^query todo/);
+    const todo = named(tools, 'q_todo');
+    assert.equal(todo.operationName, 'todo');
+    assert.match(todo.query, /^query todo/);
   });
 });
 
@@ -241,25 +249,25 @@ describe('buildTools extensions.mcp metadata', () => {
     setMcpExtensions(schema, 'Mutation', 'setCompleted', { hidden: true });
     const names = buildTools(schema).map((t) => t.name);
     assert.notEqual(names.includes('set_completed'), true);
-    assert.equal(names.length, 3);
+    assert.equal(names.length, TODO_TOOL_NAMES.length - 1);
   });
 
   test('name renames the tool and wins over the toolName option', () => {
     const { schema } = makeTodoSchema();
     setMcpExtensions(schema, 'Query', 'todo', { name: 'fetchTodo' });
     const tools = buildTools(schema, { toolName: (field) => `q_${field.name}` });
-    const renamed = tools.find((t) => t.name === 'fetchTodo');
+    const renamed = named(tools, 'fetchTodo');
     assert.ok(renamed);
     assert.equal(renamed.operationName, 'todo');
-    assert.ok(tools.find((t) => t.name === 'q_todos'));
+    assert.ok(named(tools, 'q_todos'));
   });
 
   test('title is reflected in the descriptor and annotations', () => {
     const { schema } = makeTodoSchema();
     setMcpExtensions(schema, 'Query', 'todo', { title: 'Fetch One Todo' });
-    const todo = buildTools(schema).find((t) => t.name === 'todo');
-    assert.equal(todo?.title, 'Fetch One Todo');
-    assert.equal(todo?.annotations.title, 'Fetch One Todo');
+    const todo = named(buildTools(schema), 'todo');
+    assert.equal(todo.title, 'Fetch One Todo');
+    assert.equal(todo.annotations.title, 'Fetch One Todo');
   });
 
   test('description replaces; appendDescription appends after a blank line', () => {
@@ -267,10 +275,10 @@ describe('buildTools extensions.mcp metadata', () => {
     setMcpExtensions(schema, 'Query', 'todo', { description: 'Replaced.' });
     setMcpExtensions(schema, 'Query', 'todos', { appendDescription: 'Prefer status filters.' });
     const tools = buildTools(schema);
-    assert.equal(tools.find((t) => t.name === 'todo')?.description, 'Replaced.');
-    const todos = tools.find((t) => t.name === 'todos');
-    assert.match(todos?.description ?? '', /List every todo/);
-    assert.match(todos?.description ?? '', /\n\nPrefer status filters\.$/);
+    assert.equal(named(tools, 'todo').description, 'Replaced.');
+    const todos = named(tools, 'todos');
+    assert.match(todos.description, /List every todo/);
+    assert.match(todos.description, /\n\nPrefer status filters\.$/);
   });
 
   test('annotations merge over the kind-derived defaults', () => {
@@ -278,22 +286,22 @@ describe('buildTools extensions.mcp metadata', () => {
     setMcpExtensions(schema, 'Mutation', 'setCompleted', {
       annotations: { destructiveHint: false, idempotentHint: true },
     });
-    const tool = buildTools(schema).find((t) => t.name === 'set_completed');
-    assert.equal(tool?.annotations.destructiveHint, false);
-    assert.equal(tool?.annotations.idempotentHint, true);
+    const tool = named(buildTools(schema), 'set_completed');
+    assert.equal(tool.annotations.destructiveHint, false);
+    assert.equal(tool.annotations.idempotentHint, true);
     // Untouched defaults survive the merge.
-    assert.equal(tool?.annotations.openWorldHint, true);
+    assert.equal(tool.annotations.openWorldHint, true);
   });
 
   test('selectionDepth applies per field', () => {
     const { schema } = makeTodoSchema();
     setMcpExtensions(schema, 'Query', 'todo', { selectionDepth: 1 });
     const tools = buildTools(schema);
-    const shallow = tools.find((t) => t.name === 'todo');
-    const deep = tools.find((t) => t.name === 'todos');
+    const shallow = named(tools, 'todo');
+    const deep = named(tools, 'todos');
     // Depth 1 stops before the nested `createdBy` user object.
-    assert.notEqual(shallow?.query.includes('createdBy'), true);
-    assert.ok(deep?.query.includes('createdBy'));
+    assert.notEqual(shallow.query.includes('createdBy'), true);
+    assert.ok(deep.query.includes('createdBy'));
   });
 });
 
@@ -304,8 +312,8 @@ describe('buildTools decorate', () => {
       decorate: (descriptor, _field, kind) =>
         kind === 'mutation' ? { description: `${descriptor.description}\n\nAsk before writing.` } : undefined,
     });
-    assert.match(tools.find((t) => t.name === 'create_todo')?.description ?? '', /Ask before writing\.$/);
-    assert.doesNotMatch(tools.find((t) => t.name === 'todo')?.description ?? '', /Ask before/);
+    assert.match(named(tools, 'create_todo').description, /Ask before writing\.$/);
+    assert.doesNotMatch(named(tools, 'todo').description, /Ask before/);
   });
 
   test('decorate sees extensions-applied values and wins over them', () => {
@@ -322,7 +330,7 @@ describe('buildTools decorate', () => {
       },
     });
     assert.equal(seenName, 'fetchTodo');
-    assert.equal(tools.find((t) => t.name === 'fetchTodo')?.title, 'From Decorate');
+    assert.equal(named(tools, 'fetchTodo').title, 'From Decorate');
   });
 
   test('a rename collision introduced by decorate throws', () => {
@@ -335,9 +343,9 @@ describe('buildTools decorate', () => {
     const tools = buildTools(schema, {
       decorate: (d) => (d.name === 'todo' ? { title: 'Patched Title' } : undefined),
     });
-    const todo = tools.find((t) => t.name === 'todo');
-    assert.equal(todo?.title, 'Patched Title');
-    assert.equal(todo?.annotations.title, 'Patched Title');
+    const todo = named(tools, 'todo');
+    assert.equal(todo.title, 'Patched Title');
+    assert.equal(todo.annotations.title, 'Patched Title');
   });
 
   test('patched annotations merge over the defaults', () => {
@@ -345,11 +353,11 @@ describe('buildTools decorate', () => {
     const tools = buildTools(schema, {
       decorate: (d) => (d.kind === 'mutation' ? { annotations: { destructiveHint: false } } : undefined),
     });
-    const createTodo = tools.find((t) => t.name === 'create_todo');
-    assert.equal(createTodo?.annotations.destructiveHint, false);
+    const createTodo = named(tools, 'create_todo');
+    assert.equal(createTodo.annotations.destructiveHint, false);
     // Defaults the patch didn't mention survive.
-    assert.equal(createTodo?.annotations.openWorldHint, true);
-    assert.equal(createTodo?.annotations.title, 'Create Todo');
+    assert.equal(createTodo.annotations.openWorldHint, true);
+    assert.equal(createTodo.annotations.title, 'Create Todo');
   });
 
   test('explicitly undefined patch keys never blank a field', () => {
@@ -357,7 +365,7 @@ describe('buildTools decorate', () => {
     const tools = buildTools(schema, {
       decorate: () => ({ description: undefined, name: undefined, query: undefined }),
     });
-    const todo = tools.find((t) => t.name === 'todo');
+    const todo = named(tools, 'todo');
     assert.ok(todo);
     assert.match(todo.description, /Fetch a single todo by id\./);
     assert.match(todo.query, /^query todo/);
@@ -367,7 +375,7 @@ describe('buildTools decorate', () => {
 describe('buildTools empty include', () => {
   test('an omitted include keeps every field', () => {
     const { schema } = makeTodoSchema();
-    assert.equal(buildTools(schema, {}).length, 4);
+    assert.equal(buildTools(schema, {}).length, TODO_TOOL_NAMES.length);
   });
 
   test('a present but empty include exposes nothing (fails closed)', () => {
@@ -379,7 +387,7 @@ describe('buildTools empty include', () => {
 describe('buildTools outputSchema', () => {
   test('a list return type produces an array schema', () => {
     const { schema } = makeTodoSchema();
-    const todos = buildTools(schema).find((t) => t.name === 'todos');
+    const todos = named(buildTools(schema), 'todos');
     assert.ok(todos);
     const todo = {
       id: '1',
@@ -395,15 +403,15 @@ describe('buildTools outputSchema', () => {
 
   test('a nullable object return type accepts null', () => {
     const { schema } = makeTodoSchema();
-    const todo = buildTools(schema).find((t) => t.name === 'todo');
+    const todo = named(buildTools(schema), 'todo');
     assert.ok(todo);
     assert.equal(todo.outputSchema.parse(null), null);
   });
 
   test('selectionDepth drives the output schema too, so the two agree', () => {
     const { schema } = makeTodoSchema();
-    const shallow = buildTools(schema, { selectionDepth: 1 }).find((t) => t.name === 'todo');
-    const deep = buildTools(schema, { selectionDepth: 2 }).find((t) => t.name === 'todo');
+    const shallow = named(buildTools(schema, { selectionDepth: 1 }), 'todo');
+    const deep = named(buildTools(schema, { selectionDepth: 2 }), 'todo');
     assert.ok(shallow);
     assert.ok(deep);
     // Depth 1 selects no nested objects, so `createdBy` is absent from both the
@@ -432,7 +440,7 @@ describe('buildTools outputSchema', () => {
   test('a per-field selectionDepth extension applies to the output schema', () => {
     const { schema } = makeTodoSchema();
     setMcpExtensions(schema, 'Query', 'todo', { selectionDepth: 1 });
-    const todo = buildTools(schema).find((t) => t.name === 'todo');
+    const todo = named(buildTools(schema), 'todo');
     assert.ok(todo);
     assert.notEqual(todo.query.includes('createdBy'), true);
     assert.throws(() => todo.outputSchema.parse({ __typename: 'Todo', createdBy: {} }));
@@ -452,7 +460,7 @@ describe('buildTools deprecation', () => {
   `;
 
   test('a deprecated field says so, right under the summary', () => {
-    const old = buildTools(buildSchema(sdl)).find((t) => t.name === 'old');
+    const old = named(buildTools(buildSchema(sdl)), 'old');
     assert.ok(old);
     assert.match(old.description, /DEPRECATED — Use current instead\./);
     // Loud enough to be seen before the signature, not buried at the end.
@@ -463,7 +471,7 @@ describe('buildTools deprecation', () => {
   });
 
   test('a live field carries no deprecation notice', () => {
-    const current = buildTools(buildSchema(sdl)).find((t) => t.name === 'current');
+    const current = named(buildTools(buildSchema(sdl)), 'current');
     assert.ok(current);
     assert.doesNotMatch(current.description, /DEPRECATED/);
   });
@@ -479,7 +487,7 @@ describe('buildTools deprecation', () => {
   });
 
   test('a deprecated argument is flagged on its own line', () => {
-    const go = buildTools(buildSchema(sdl)).find((t) => t.name === 'go');
+    const go = named(buildTools(buildSchema(sdl)), 'go');
     assert.ok(go);
     assert.match(go.description, /`mode`: `String` \(deprecated: ignored since v2\)/);
   });
@@ -488,10 +496,7 @@ describe('buildTools deprecation', () => {
 /** The rendered JSON Schema properties for a single-field schema's only tool. */
 function renderedArgs(sdl: string): Record<string, { default?: unknown }> {
   const tool = buildTools(buildSchema(sdl))[0];
-  const rendered = listedInputSchema(z.object(tool.inputSchema)) as {
-    properties: Record<string, { default?: unknown }>;
-  };
-  return rendered.properties;
+  return JSON.parse(renderedInput(tool.inputSchema)).properties;
 }
 
 describe('buildTools argument defaults', () => {
@@ -511,7 +516,7 @@ describe('buildTools argument defaults', () => {
     }
   `;
   const description = () => {
-    const list = buildTools(buildSchema(sdl)).find((t) => t.name === 'list');
+    const list = named(buildTools(buildSchema(sdl)), 'list');
     assert.ok(list);
     return list.description;
   };
@@ -533,7 +538,7 @@ describe('buildTools argument defaults', () => {
   // A schema built from introspection, as a server for a remote endpoint has, carries no AST to print.
   test('defaults of a schema built from introspection are GraphQL literals, not JSON', () => {
     const schema = buildClientSchema(introspectionFromSchema(buildSchema(sdl)));
-    const text = buildTools(schema).find((t) => t.name === 'list')?.description ?? '';
+    const text = named(buildTools(schema), 'list').description;
     assert.match(text, /`status`: `Status` \(omit for the default `OPEN`/);
     assert.match(text, /`filter`: `Filter` \(omit for the default `\{ ?tag: "x" ?\}`/);
   });
@@ -545,9 +550,9 @@ describe('buildTools argument defaults', () => {
   });
 
   test("nullBranches: 'never' drops the null caveat, since null can no longer be sent", () => {
-    const list = buildTools(buildSchema(sdl), { nullBranches: 'never' }).find((t) => t.name === 'list');
-    assert.match(list?.description ?? '', /`limit`: `Int` \(omit for the default `10`\)/);
-    assert.doesNotMatch(list?.description ?? '', /explicit `null`/);
+    const list = named(buildTools(buildSchema(sdl), { nullBranches: 'never' }), 'list');
+    assert.match(list.description, /`limit`: `Int` \(omit for the default `10`\)/);
+    assert.doesNotMatch(list.description, /explicit `null`/);
   });
 
   test('the default is advertised in the rendered JSON Schema, not just the prose', () => {
@@ -569,7 +574,7 @@ describe('buildTools argument defaults', () => {
     // value into `variables`, so the server would receive an explicitly-passed
     // 10 and could never apply its own default — two sources of truth, and the
     // wrong one winning the moment the SDL changes.
-    const list = buildTools(buildSchema(sdl)).find((t) => t.name === 'list');
+    const list = named(buildTools(buildSchema(sdl)), 'list');
     assert.ok(list);
     assert.deepEqual(z.object(list.inputSchema).parse({}), {});
   });
@@ -591,9 +596,7 @@ describe('buildTools argument defaults', () => {
       }),
     });
     assert.match(buildTools(schema)[0].description, /`limit`: `Int` \(omit for the default `25`/);
-    const rendered = listedInputSchema(z.object(buildTools(schema)[0].inputSchema)) as {
-      properties: Record<string, { default?: unknown }>;
-    };
+    const rendered = JSON.parse(renderedInput(buildTools(schema)[0].inputSchema));
     assert.equal(rendered.properties.limit?.default, 25);
   });
 });
@@ -605,14 +608,14 @@ describe('buildTools pagination hints', () => {
         feed(first: Int, after: String): [String!]!
       }
     `);
-    const feed = buildTools(schema).find((t) => t.name === 'feed');
-    assert.match(feed?.pageHint ?? '', /pass `first` to cap the page size, then `after`/);
+    const feed = named(buildTools(schema), 'feed');
+    assert.match(feed.pageHint ?? '', /pass `first` to cap the page size, then `after`/);
   });
 
   test('a field with no paging arguments carries no hint', () => {
     const { schema } = makeTodoSchema();
-    const todo = buildTools(schema).find((t) => t.name === 'todo');
-    assert.equal(todo?.pageHint, undefined);
+    const todo = named(buildTools(schema), 'todo');
+    assert.equal(todo.pageHint, undefined);
   });
 
   test('the hint survives decoration like any other descriptor key', () => {
@@ -636,23 +639,21 @@ describe('buildTools per-field selection depth', () => {
   `;
   const schema = buildSchema(sdl);
 
-  const byName = (tools: ReturnType<typeof buildTools>) => new Map(tools.map((t) => [t.name, t]));
-
   test('a descriptor records the depth it was built at', () => {
     assert.equal(buildTools(schema)[0].selectionDepth, 2);
     assert.equal(buildTools(schema, { selectionDepth: 1 })[0].selectionDepth, 1);
   });
 
   test('a callback sets the depth per field', () => {
-    const tools = byName(buildTools(schema, { selectionDepth: (field) => (field.name === 'tasks' ? 1 : 2) }));
+    const tools = buildTools(schema, { selectionDepth: (field) => (field.name === 'tasks' ? 1 : 2) });
 
-    const tasks = tools.get('tasks');
-    const triggers = tools.get('triggers');
-    assert.equal(tasks?.selectionDepth, 1);
-    assert.equal(triggers?.selectionDepth, 2);
+    const tasks = named(tools, 'tasks');
+    const triggers = named(tools, 'triggers');
+    assert.equal(tasks.selectionDepth, 1);
+    assert.equal(triggers.selectionDepth, 2);
     // The shallow one stops at its own leaves; the deep one expands a level.
-    assert.doesNotMatch(tasks?.query ?? '', /runs \{/);
-    assert.match(triggers?.query ?? '', /task \{/);
+    assert.doesNotMatch(tasks.query, /runs \{/);
+    assert.match(triggers.query, /task \{/);
   });
 
   test('the callback sees the field and its kind', () => {
@@ -670,44 +671,42 @@ describe('buildTools per-field selection depth', () => {
   });
 
   test('everything derived from the selection moves with it', () => {
-    const shallow = byName(buildTools(schema, { selectionDepth: 1 })).get('tasks');
-    const deep = byName(buildTools(schema, { selectionDepth: 2 })).get('tasks');
+    const shallow = named(buildTools(schema, { selectionDepth: 1 }), 'tasks');
+    const deep = named(buildTools(schema, { selectionDepth: 2 }), 'tasks');
     const row = { id: '1', name: 'a', __typename: 'Task' };
 
     // The description shows the real selection, so an agent doesn't plan around
     // fields it won't receive...
-    assert.doesNotMatch(shallow?.description ?? '', /runs/);
-    assert.match(deep?.description ?? '', /runs/);
+    assert.doesNotMatch(shallow.description, /runs/);
+    assert.match(deep.description, /runs/);
     // ...and the output schema describes the same rows the query asks for.
-    assert.equal(shallow?.outputSchema.safeParse([row]).success, true);
-    assert.equal(deep?.outputSchema.safeParse([row]).success, false);
+    assert.equal(shallow.outputSchema.safeParse([row]).success, true);
+    assert.equal(deep.outputSchema.safeParse([row]).success, false);
   });
 
   test('extensions.mcp.selectionDepth still beats the option', () => {
     // A fresh schema: setMcpExtensions annotates the field in place.
     const annotated = buildSchema(sdl);
     setMcpExtensions(annotated, 'Query', 'tasks', { selectionDepth: 2 });
-    const tools = byName(buildTools(annotated, { selectionDepth: 1 }));
-    assert.equal(tools.get('tasks')?.selectionDepth, 2);
-    assert.equal(tools.get('triggers')?.selectionDepth, 1);
+    const tools = buildTools(annotated, { selectionDepth: 1 });
+    assert.equal(named(tools, 'tasks').selectionDepth, 2);
+    assert.equal(named(tools, 'triggers').selectionDepth, 1);
   });
 
   test('decorate can set the depth, and the query is rebuilt for it', () => {
-    const tools = byName(
-      buildTools(schema, {
-        selectionDepth: 1,
-        decorate: (d) => (d.name === 'triggers' ? { selectionDepth: 2 } : undefined),
-      }),
-    );
+    const tools = buildTools(schema, {
+      selectionDepth: 1,
+      decorate: (d) => (d.name === 'triggers' ? { selectionDepth: 2 } : undefined),
+    });
 
-    const triggers = tools.get('triggers');
-    assert.equal(triggers?.selectionDepth, 2);
-    assert.match(triggers?.query ?? '', /task \{/);
-    assert.match(triggers?.description ?? '', /task \{/);
-    assert.equal(triggers?.outputSchema.safeParse([{ id: '1', cron: '*', __typename: 'Trigger' }]).success, false);
+    const triggers = named(tools, 'triggers');
+    assert.equal(triggers.selectionDepth, 2);
+    assert.match(triggers.query, /task \{/);
+    assert.match(triggers.description, /task \{/);
+    assert.equal(triggers.outputSchema.safeParse([{ id: '1', cron: '*', __typename: 'Trigger' }]).success, false);
     // The undecorated neighbour is untouched.
-    assert.equal(tools.get('tasks')?.selectionDepth, 1);
-    assert.doesNotMatch(tools.get('tasks')?.query ?? '', /runs \{/);
+    assert.equal(named(tools, 'tasks').selectionDepth, 1);
+    assert.doesNotMatch(named(tools, 'tasks').query, /runs \{/);
   });
 
   test('a query in the same patch still wins over the rebuild', () => {
@@ -750,8 +749,6 @@ describe('buildTools argument shape examples', () => {
   `;
   const schema = buildSchema(sdl);
 
-  const byName = (tools: ReturnType<typeof buildTools>) => new Map(tools.map((t) => [t.name, t]));
-
   /** Every `shape:` line in a description, paired with the argument above it. */
   function examples(description: string): Array<[string, string]> {
     const lines = description.split('\n');
@@ -769,19 +766,16 @@ describe('buildTools argument shape examples', () => {
   }
 
   test('an argument that takes an input object carries a JSON example', () => {
-    const tasks = byName(buildTools(schema)).get('tasks');
-    assert.match(
-      tasks?.description ?? '',
-      /Arguments \(`shape:` shows a minimal JSON example — required fields only\):/,
-    );
-    assert.deepEqual(examples(tasks?.description ?? ''), [
+    const tasks = named(buildTools(schema), 'tasks');
+    assert.match(tasks.description, /Arguments \(`shape:` shows a minimal JSON example — required fields only\):/);
+    assert.deepEqual(examples(tasks.description), [
       ['where', '{"name":{"eq":"string"}}'],
       // The measured failure was `orderBy: { startedAt: "desc" }` against a type
       // that is really a nested object keyed by column — and `ASC`, not `"desc"`.
       ['orderBy', '[{"startedAt":{"direction":"ASC","priority":0}}]'],
     ]);
     // A scalar argument keeps its plain line; there is nothing to show.
-    assert.match(tasks?.description ?? '', /- `limit`: `Int` \(omit for the default `50`/);
+    assert.match(tasks.description, /- `limit`: `Int` \(omit for the default `50`/);
   });
 
   test('every rendered example validates against the tool it appears on', () => {
@@ -801,31 +795,31 @@ describe('buildTools argument shape examples', () => {
   });
 
   test('exampleDepth 0 drops the examples and the caveat with them', () => {
-    const tasks = byName(buildTools(schema, { exampleDepth: 0 })).get('tasks');
-    assert.match(tasks?.description ?? '', /^Arguments:$/m);
-    assert.deepEqual(examples(tasks?.description ?? ''), []);
+    const tasks = named(buildTools(schema, { exampleDepth: 0 }), 'tasks');
+    assert.match(tasks.description, /^Arguments:$/m);
+    assert.deepEqual(examples(tasks.description), []);
   });
 
   test('a callback sets the depth per field', () => {
-    const tools = byName(buildTools(schema, { exampleDepth: (field) => (field.name === 'tasks' ? 0 : 3) }));
-    assert.deepEqual(examples(tools.get('tasks')?.description ?? ''), []);
-    assert.deepEqual(examples(tools.get('create_task')?.description ?? ''), [['input', '{"name":"string"}']]);
+    const tools = buildTools(schema, { exampleDepth: (field) => (field.name === 'tasks' ? 0 : 3) });
+    assert.deepEqual(examples(named(tools, 'tasks').description), []);
+    assert.deepEqual(examples(named(tools, 'create_task').description), [['input', '{"name":"string"}']]);
   });
 
   test('extensions.mcp.exampleDepth beats the option', () => {
     const annotated = buildSchema(sdl);
     setMcpExtensions(annotated, 'Query', 'tasks', { exampleDepth: 0 });
-    const tools = byName(buildTools(annotated, { exampleDepth: 3 }));
-    assert.deepEqual(examples(tools.get('tasks')?.description ?? ''), []);
-    assert.equal(examples(tools.get('create_task')?.description ?? '').length, 1);
+    const tools = buildTools(annotated, { exampleDepth: 3 });
+    assert.deepEqual(examples(named(tools, 'tasks').description), []);
+    assert.equal(examples(named(tools, 'create_task').description).length, 1);
   });
 
   test('nullBranches does not reach the examples', () => {
     // The renderer only ever emits fields it chose to include, so it never emits
     // a null — pinned here because a future change could couple them silently.
-    const always = byName(buildTools(schema)).get('tasks');
-    const never = byName(buildTools(schema, { nullBranches: 'never' })).get('tasks');
-    assert.deepEqual(examples(always?.description ?? ''), examples(never?.description ?? ''));
+    const always = named(buildTools(schema), 'tasks');
+    const never = named(buildTools(schema, { nullBranches: 'never' }), 'tasks');
+    assert.deepEqual(examples(always.description), examples(never.description));
   });
 
   test('a decorate patch replacing the description replaces the examples too', () => {
@@ -854,27 +848,21 @@ describe('buildTools per-field null branches', () => {
   `;
   const schema = buildSchema(sdl);
 
-  const byName = (tools: ReturnType<typeof buildTools>) => new Map(tools.map((t) => [t.name, t]));
-  const render = (tool?: ReturnType<typeof buildTools>[number]) =>
-    JSON.stringify(listedInputSchema(z.object(tool?.inputSchema ?? {})));
-
   test('a descriptor records the setting it was built at', () => {
     assert.equal(buildTools(schema)[0].nullBranches, 'always');
     assert.equal(buildTools(schema, { nullBranches: 'never' })[0].nullBranches, 'never');
   });
 
   test('a callback sets the mode per kind', () => {
-    const tools = byName(
-      buildTools(schema, {
-        nullBranches: (_field, kind) => (kind === 'query' ? 'never' : 'always'),
-      }),
-    );
-    assert.equal(tools.get('tasks')?.nullBranches, 'never');
-    assert.equal(tools.get('update_task')?.nullBranches, 'always');
+    const tools = buildTools(schema, {
+      nullBranches: (_field, kind) => (kind === 'query' ? 'never' : 'always'),
+    });
+    assert.equal(named(tools, 'tasks').nullBranches, 'never');
+    assert.equal(named(tools, 'update_task').nullBranches, 'always');
     // Search the whole rendered schema: v4 hoists the input type into
     // `definitions` and leaves a `$ref`, so `properties` alone would miss it.
-    assert.doesNotMatch(render(tools.get('tasks')), /"null"/);
-    assert.match(render(tools.get('update_task')), /"null"/);
+    assert.doesNotMatch(renderedInput(named(tools, 'tasks').inputSchema), /"null"/);
+    assert.match(renderedInput(named(tools, 'update_task').inputSchema), /"null"/);
   });
 
   test('the callback sees the field and its kind', () => {
@@ -895,35 +883,33 @@ describe('buildTools per-field null branches', () => {
     // `null` advice that describes an impossible call is worse than none: under
     // `'never'` an explicit null is rejected outright. This is the guard that
     // the description and the input schema cannot be built at different modes.
-    const always = byName(buildTools(schema)).get('tasks');
-    const never = byName(buildTools(schema, { nullBranches: 'never' })).get('tasks');
-    assert.match(always?.description ?? '', /an explicit `null` is sent as null/);
-    assert.doesNotMatch(never?.description ?? '', /explicit `null`/);
+    const always = named(buildTools(schema), 'tasks');
+    const never = named(buildTools(schema, { nullBranches: 'never' }), 'tasks');
+    assert.match(always.description, /an explicit `null` is sent as null/);
+    assert.doesNotMatch(never.description, /explicit `null`/);
     // The default itself is still advertised either way.
-    assert.match(never?.description ?? '', /omit for the default `10`/);
+    assert.match(never.description, /omit for the default `10`/);
   });
 
   test('extensions.mcp.nullBranches beats the option', () => {
     const annotated = buildSchema(sdl);
     setMcpExtensions(annotated, 'Query', 'tasks', { nullBranches: 'never' });
-    const tools = byName(buildTools(annotated, { nullBranches: 'always' }));
-    assert.equal(tools.get('tasks')?.nullBranches, 'never');
-    assert.doesNotMatch(render(tools.get('tasks')), /"null"/);
-    assert.equal(tools.get('update_task')?.nullBranches, 'always');
+    const tools = buildTools(annotated, { nullBranches: 'always' });
+    assert.equal(named(tools, 'tasks').nullBranches, 'never');
+    assert.doesNotMatch(renderedInput(named(tools, 'tasks').inputSchema), /"null"/);
+    assert.equal(named(tools, 'update_task').nullBranches, 'always');
   });
 
   test('decorate can set the mode, and both artifacts are rebuilt for it', () => {
-    const tools = byName(
-      buildTools(schema, {
-        decorate: (d) => (d.name === 'tasks' ? { nullBranches: 'never' } : undefined),
-      }),
-    );
-    const tasks = tools.get('tasks');
-    assert.equal(tasks?.nullBranches, 'never');
-    assert.doesNotMatch(render(tasks), /"null"/);
-    assert.doesNotMatch(tasks?.description ?? '', /explicit `null`/);
+    const tools = buildTools(schema, {
+      decorate: (d) => (d.name === 'tasks' ? { nullBranches: 'never' } : undefined),
+    });
+    const tasks = named(tools, 'tasks');
+    assert.equal(tasks.nullBranches, 'never');
+    assert.doesNotMatch(renderedInput(tasks.inputSchema), /"null"/);
+    assert.doesNotMatch(tasks.description, /explicit `null`/);
     // The undecorated neighbour keeps the default.
-    assert.match(render(tools.get('update_task')), /"null"/);
+    assert.match(renderedInput(named(tools, 'update_task').inputSchema), /"null"/);
   });
 
   test('a description in the same patch still wins over the rebuild', () => {
@@ -933,7 +919,7 @@ describe('buildTools per-field null branches', () => {
     });
     assert.equal(tool.description, 'Mine.');
     assert.equal(tool.nullBranches, 'never');
-    assert.doesNotMatch(render(tool), /"null"/);
+    assert.doesNotMatch(renderedInput(tool.inputSchema), /"null"/);
   });
 
   test('a patch that repeats the current mode rebuilds nothing', () => {
@@ -960,7 +946,7 @@ describe('buildTools per-field null branches', () => {
     assert.equal(tool.selectionDepth, 1);
     assert.doesNotMatch(tool.query, /owner \{/);
     assert.equal(tool.nullBranches, 'never');
-    assert.doesNotMatch(render(tool), /"null"/);
+    assert.doesNotMatch(renderedInput(tool.inputSchema), /"null"/);
     assert.doesNotMatch(tool.description, /explicit `null`/);
   });
 
@@ -971,7 +957,7 @@ describe('buildTools per-field null branches', () => {
       decorate: () => ({ nullBranches: 'never' }),
     });
     assert.equal(tool.nullBranches, 'never');
-    assert.doesNotMatch(render(tool), /"null"/);
+    assert.doesNotMatch(renderedInput(tool.inputSchema), /"null"/);
     assert.equal(tool.selectionDepth, 1);
     assert.doesNotMatch(tool.query, /owner \{/);
     assert.doesNotMatch(tool.description, /owner \{/);
@@ -1035,10 +1021,10 @@ describe('mutationHints', () => {
   });
 
   test("'byName' does not touch queries", () => {
-    const tasks = buildTools(schema, { mutationHints: 'byName' }).find((t) => t.name === 'tasks');
-    assert.equal(tasks?.annotations.readOnlyHint, true);
-    assert.equal(tasks?.annotations.destructiveHint, false);
-    assert.equal(tasks?.annotations.idempotentHint, true);
+    const tasks = named(buildTools(schema, { mutationHints: 'byName' }), 'tasks');
+    assert.equal(tasks.annotations.readOnlyHint, true);
+    assert.equal(tasks.annotations.destructiveHint, false);
+    assert.equal(tasks.annotations.idempotentHint, true);
   });
 
   test('the prefix is read from the GraphQL field name, not the tool name', () => {
@@ -1047,8 +1033,8 @@ describe('mutationHints', () => {
       mutationHints: 'byName',
       toolName: (field) => (field.name === 'createTask' ? 'task_write' : field.name),
     });
-    const renamed = tools.find((t) => t.name === 'task_write');
-    assert.equal(renamed?.annotations.destructiveHint, false);
+    const renamed = named(tools, 'task_write');
+    assert.equal(renamed.annotations.destructiveHint, false);
   });
 
   test('extensions and decorate still have the last word', () => {
@@ -1060,17 +1046,15 @@ describe('mutationHints', () => {
     setMcpExtensions(annotated, 'Mutation', 'createTask', {
       annotations: { destructiveHint: true },
     });
-    const tools = new Map(
-      buildTools(annotated, {
-        mutationHints: 'byName',
-        decorate: (d) => (d.name === 'delete_task' ? { annotations: { idempotentHint: false } } : undefined),
-      }).map((t) => [t.name, t]),
-    );
-    assert.equal(tools.get('create_task')?.annotations.destructiveHint, true);
-    assert.equal(tools.get('delete_task')?.annotations.idempotentHint, false);
+    const tools = buildTools(annotated, {
+      mutationHints: 'byName',
+      decorate: (d) => (d.name === 'delete_task' ? { annotations: { idempotentHint: false } } : undefined),
+    });
+    assert.equal(named(tools, 'create_task').annotations.destructiveHint, true);
+    assert.equal(named(tools, 'delete_task').annotations.idempotentHint, false);
     // The rest of the derived annotations survive the override.
-    assert.equal(tools.get('delete_task')?.annotations.destructiveHint, true);
-    assert.equal(tools.get('create_task')?.annotations.title, 'Create Task');
+    assert.equal(named(tools, 'delete_task').annotations.destructiveHint, true);
+    assert.equal(named(tools, 'create_task').annotations.title, 'Create Task');
   });
 });
 
@@ -1085,16 +1069,13 @@ describe('buildTools per-type null branches', () => {
     type Mutation { updateTask(where: TaskFilters, set: TaskInput): Task }
   `;
   const schema = buildSchema(sdl);
-  const byName = (tools: ReturnType<typeof buildTools>) => new Map(tools.map((t) => [t.name, t]));
-  const render = (tool?: ReturnType<typeof buildTools>[number]) =>
-    JSON.stringify(listedInputSchema(z.object(tool?.inputSchema ?? {})));
   const filtersOnly: NullBranchesByType = {
     byType: (type) => (type.name === 'TaskFilters' ? 'never' : 'always'),
   };
 
   test('one mutation drops the filter branch and keeps the patch branch', () => {
-    const update = byName(buildTools(schema, { nullBranches: filtersOnly })).get('update_task');
-    const rendered = render(update);
+    const update = named(buildTools(schema, { nullBranches: filtersOnly }), 'update_task');
+    const rendered = renderedInput(update.inputSchema);
     assert.doesNotMatch(rendered, /"where":\{"anyOf"/);
     // `set: TaskInput` still takes an explicit null, which is how a column is
     // cleared — the whole reason `'never'` is not simply the default.
@@ -1104,9 +1085,9 @@ describe('buildTools per-type null branches', () => {
   test('the same type renders the same way in every tool it appears in', () => {
     // What the per-field callback cannot promise, and what makes this form safe
     // to flatten into one downstream `$defs` namespace.
-    const tools = byName(buildTools(schema, { nullBranches: filtersOnly }));
+    const tools = buildTools(schema, { nullBranches: filtersOnly });
     for (const name of ['tasks', 'update_task']) {
-      assert.doesNotMatch(render(tools.get(name)), /"where":\{"anyOf"/, `${name} disagreed`);
+      assert.doesNotMatch(renderedInput(named(tools, name).inputSchema), /"where":\{"anyOf"/, `${name} disagreed`);
     }
   });
 
@@ -1130,24 +1111,20 @@ describe('buildTools per-type null branches', () => {
   test('a per-field callback may return a per-type setting', () => {
     // How the two compose: pick a policy by kind, then let the policy pick by
     // type.
-    const tools = byName(
-      buildTools(schema, {
-        nullBranches: (_field, kind) => (kind === 'query' ? 'never' : filtersOnly),
-      }),
-    );
-    assert.doesNotMatch(render(tools.get('tasks')), /"null"/);
-    assert.doesNotMatch(render(tools.get('update_task')), /"where":\{"anyOf"/);
-    assert.match(render(tools.get('update_task')), /"set":\{"anyOf"/);
+    const tools = buildTools(schema, {
+      nullBranches: (_field, kind) => (kind === 'query' ? 'never' : filtersOnly),
+    });
+    assert.doesNotMatch(renderedInput(named(tools, 'tasks').inputSchema), /"null"/);
+    assert.doesNotMatch(renderedInput(named(tools, 'update_task').inputSchema), /"where":\{"anyOf"/);
+    assert.match(renderedInput(named(tools, 'update_task').inputSchema), /"set":\{"anyOf"/);
   });
 
   test('decorate can set it, and rebuilds both artifacts for it', () => {
-    const tools = byName(
-      buildTools(schema, {
-        decorate: (d) => (d.name === 'tasks' ? { nullBranches: filtersOnly } : undefined),
-      }),
-    );
-    assert.doesNotMatch(render(tools.get('tasks')), /"where":\{"anyOf"/);
+    const tools = buildTools(schema, {
+      decorate: (d) => (d.name === 'tasks' ? { nullBranches: filtersOnly } : undefined),
+    });
+    assert.doesNotMatch(renderedInput(named(tools, 'tasks').inputSchema), /"where":\{"anyOf"/);
     // The undecorated neighbour keeps the default everywhere.
-    assert.match(render(tools.get('update_task')), /"where":\{"anyOf"/);
+    assert.match(renderedInput(named(tools, 'update_task').inputSchema), /"where":\{"anyOf"/);
   });
 });

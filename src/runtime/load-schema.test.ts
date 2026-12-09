@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { introspectionFromSchema, printSchema } from 'graphql';
-import { makeTodoSchema, TODO_SDL } from '../core/fixtures.test.ts';
+import { fakeFetch, makeTodoSchema, TODO_SDL } from '../core/fixtures.test.ts';
 import { loadSchema } from './load-schema.ts';
 
 let dir = '';
@@ -28,22 +28,6 @@ function file(name: string, text: string): string {
   return path;
 }
 
-/**
- * A `fetch` that answers every request with one JSON body, recording what it was sent.
- *
- * @param body - The body to answer with.
- * @param status - The status to answer with.
- * @returns The fake and the requests it saw.
- */
-function fakeFetch(body: unknown, status = 200): { fetch: typeof fetch; seen: RequestInit[] } {
-  const seen: RequestInit[] = [];
-  const fake = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    seen.push(init ?? {});
-    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  };
-  return { fetch: fake as typeof fetch, seen };
-}
-
 describe('loadSchema', () => {
   const { schema } = makeTodoSchema();
   const sdl = printSchema(schema);
@@ -64,27 +48,26 @@ describe('loadSchema', () => {
   });
 
   test('introspects an endpoint with the given headers', async () => {
-    const { fetch, seen } = fakeFetch({ data: introspectionFromSchema(schema) });
+    const { fetch, seen } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
     const loaded = await loadSchema('https://api.example.com/graphql', { fetch, headers: { authorization: 'x' } });
     assert.equal(printSchema(loaded), sdl);
-    const headers = seen[0]?.headers as Record<string, string>;
-    assert.equal(headers.authorization, 'x');
-    assert.match(String(seen[0]?.body), /__schema/);
+    assert.equal(seen[0]?.headers.get('authorization'), 'x');
+    assert.match((await seen[0]?.text()) ?? '', /__schema/);
   });
 
   test('accepts a URL object', async () => {
-    const { fetch } = fakeFetch({ data: introspectionFromSchema(schema) });
+    const { fetch } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
     const loaded = await loadSchema(new URL('http://localhost/graphql'), { fetch });
     assert.equal(printSchema(loaded), sdl);
   });
 
   test('quotes the endpoint error when introspection is refused', async () => {
-    const { fetch } = fakeFetch({ errors: [{ message: 'introspection is disabled' }] });
+    const { fetch } = fakeFetch(JSON.stringify({ errors: [{ message: 'introspection is disabled' }] }));
     await assert.rejects(loadSchema('https://api.example.com/graphql', { fetch }), /introspection is disabled/);
   });
 
   test('reports a failing status', async () => {
-    const { fetch } = fakeFetch({}, 401);
+    const { fetch } = fakeFetch('{}', 401);
     await assert.rejects(loadSchema('https://api.example.com/graphql', { fetch }), /responded 401/);
   });
 
@@ -103,9 +86,9 @@ describe('loadSchema', () => {
   });
 
   test('names the endpoint whose answer is not JSON', async () => {
-    const html = (async () => new Response('<html>Sign in</html>', { status: 200 })) as typeof fetch;
+    const { fetch } = fakeFetch('<html>Sign in</html>');
 
-    const loading = loadSchema('http://localhost/graphql', { fetch: html });
+    const loading = loadSchema('http://localhost/graphql', { fetch });
 
     await assert.rejects(loading, /graphql-mcp: http:\/\/localhost\/graphql did not give JSON/);
   });

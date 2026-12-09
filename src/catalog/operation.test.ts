@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { buildSchema } from 'graphql';
+import { rootField } from '../core/fixtures.test.ts';
 import { buildOperation } from './operation.ts';
 
 function field(sdl: string, root: 'Query' | 'Mutation', name: string) {
-  const schema = buildSchema(sdl);
-  const type = (root === 'Query' ? schema.getQueryType() : schema.getMutationType()) as GraphQLObjectType | undefined;
-  if (!type) {
-    throw new Error('missing root type');
-  }
-  return type.getFields()[name];
+  return rootField(buildSchema(sdl), name, root);
 }
 
 describe('buildOperation', () => {

@@ -10,8 +10,7 @@ import { describe, test } from 'node:test';
 
 import { buildSchema, parse, Source } from 'graphql';
 import { z } from 'zod';
-import { makeTodoSchema, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/fixtures.test.ts';
-import { listedInputSchema } from '../input/gated-input.ts';
+import { makeTodoSchema, named, renderedInput, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/fixtures.test.ts';
 import { buildOperationTools } from './operations.ts';
 import type { ToolDescriptor } from './tools.ts';
 
@@ -19,13 +18,6 @@ import type { ToolDescriptor } from './tools.ts';
 function todoOperations(options: Parameters<typeof buildOperationTools>[2] = {}): ToolDescriptor[] {
   const { schema } = makeTodoSchema();
   return buildOperationTools(schema, [TODO_OPERATIONS, TODO_FRAGMENTS], options);
-}
-
-/** Finds one descriptor by tool name, failing loudly rather than returning undefined. */
-function named(descriptors: ToolDescriptor[], name: string): ToolDescriptor {
-  const found = descriptors.find((d) => d.name === name);
-  assert.ok(found, `no descriptor named ${name} in ${descriptors.map((d) => d.name).join(', ')}`);
-  return found;
 }
 
 /** A schema with a subscription root, a paging field, and an enum. */
@@ -141,7 +133,7 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(`query listTasks($limit: Int! = 10) { tasks(limit: $limit) { id } }`);
     assert.equal(z.object(tool.inputSchema).safeParse({}).success, true);
     assert.match(tool.description, /omit for the default `10`/);
-    const rendered = JSON.stringify(listedInputSchema(z.object(tool.inputSchema)));
+    const rendered = renderedInput(tool.inputSchema);
     assert.doesNotMatch(rendered, /"required"/);
     assert.match(rendered, /"default":10/);
   });
@@ -156,7 +148,7 @@ describe('buildOperationTools', () => {
       tasks(status: $status) { id }
     }`);
     assert.match(tool.description, /omit for the default `OPEN`/);
-    assert.match(JSON.stringify(listedInputSchema(z.object(tool.inputSchema))), /"default":"OPEN"/);
+    assert.match(renderedInput(tool.inputSchema), /"default":"OPEN"/);
   });
 
   test('nullBranches never drops the explicit-null branch, and the prose with it', () => {
@@ -165,8 +157,8 @@ describe('buildOperationTools', () => {
     }`;
     const [always] = tasks(document);
     const [never] = tasks(document, { nullBranches: 'never' });
-    assert.match(JSON.stringify(listedInputSchema(z.object(always.inputSchema))), /"null"/);
-    assert.doesNotMatch(JSON.stringify(listedInputSchema(z.object(never.inputSchema))), /"null"/);
+    assert.match(renderedInput(always.inputSchema), /"null"/);
+    assert.doesNotMatch(renderedInput(never.inputSchema), /"null"/);
     // The prose has to move with the schema: warning about an explicit `null`
     // that the schema now rejects describes a call nobody can make.
     assert.match(always.description, /an explicit `null` is sent as null/);
@@ -183,7 +175,7 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(document, {
       nullBranches: { byType: (type) => (type.name === 'Status' ? 'never' : 'always') },
     });
-    const rendered = JSON.stringify(listedInputSchema(z.object(tool.inputSchema)));
+    const rendered = renderedInput(tool.inputSchema);
     assert.doesNotMatch(rendered, /"status":\{"anyOf"/);
     assert.match(rendered, /"limit":\{"anyOf"/);
     // The prose is resolved per argument from the same setting.

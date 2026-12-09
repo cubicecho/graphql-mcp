@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildClientSchema, buildSchema, introspectionFromSchema, parse, validate } from 'graphql';
 import { buildSearchIndex } from '../catalog/search-index.ts';
-import { bodyOf, makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
+import { bodyOf, makeTodoSchema, payloadOf, type TextResult } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from './executor.ts';
 import { buildMetaTools, type MetaToolDeps, type MetaToolsOptions } from './meta.ts';
 import type { CustomTool } from './server.ts';
@@ -449,7 +449,7 @@ describe('graphql_execute', () => {
       query: '{ todos { id description } }',
     });
     assert.equal(result.isError, false);
-    const { data } = JSON.parse(bodyOf(result));
+    const { data } = payloadOf(result);
     assert.equal(data.todos.length, 2);
   });
 
@@ -458,7 +458,7 @@ describe('graphql_execute', () => {
       query: 'query One($id: String!) { todo(id: $id) { description } }',
       variables: { id: 'todo-2' },
     });
-    const { data } = JSON.parse(bodyOf(result));
+    const { data } = payloadOf(result);
     assert.equal(data.todo.description, 'read the brief');
   });
 
@@ -467,7 +467,7 @@ describe('graphql_execute', () => {
       query: 'mutation { createTodo(input: { userId: "u1", description: "fresh" }) { description } }',
     });
     assert.equal(result.isError, false);
-    const { data } = JSON.parse(bodyOf(result));
+    const { data } = payloadOf(result);
     assert.equal(data.createTodo.description, 'fresh');
   });
 
@@ -482,7 +482,7 @@ describe('graphql_execute', () => {
     );
     const result = await call(tools, 'graphql_execute', { query: '{ todos { id } }' });
     assert.equal(result.isError, true);
-    assert.ok(JSON.parse(bodyOf(result)).errors);
+    assert.ok(payloadOf(result).errors);
   });
 
   test('rejects a syntax error before touching the executor', async () => {
@@ -510,7 +510,7 @@ describe('graphql_execute', () => {
       query: 'query A { todo(id: "todo-1") { id } } query B { todos { id } }',
       operationName: 'B',
     });
-    const { data } = JSON.parse(bodyOf(result));
+    const { data } = payloadOf(result);
     assert.ok(Array.isArray(data.todos));
   });
 
@@ -669,7 +669,7 @@ describe('meta tool context and truncation', () => {
     // a 30-char budget leaves no room for rows, and saying so costs more than
     // the budget. Validity wins over the budget — a body a client cannot parse
     // is worth nothing, however small.
-    const payload = JSON.parse(bodyOf(result)) as {
+    const payload = payloadOf(result) as {
       data?: unknown;
       truncated?: { advice: string };
     };

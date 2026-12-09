@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { buildSchema } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
-import { fieldType } from '../core/fixtures.test.ts';
+import { fieldType, rootField } from '../core/fixtures.test.ts';
 import { buildSelectionSet, selectionGaps } from './selection.ts';
 
 describe('buildSelectionSet', () => {
@@ -109,7 +109,7 @@ function nodeSchema(count: number) {
     (_, index) => `type T${index} implements Node { id: ID! f${index}: String }`,
   );
   const schema = buildSchema(`interface Node { id: ID! } ${implementations.join(' ')} type Query { node: Node }`);
-  return { schema, type: (schema.getQueryType() as GraphQLObjectType).getFields().node.type };
+  return { schema, type: rootField(schema, 'node').type };
 }
 
 describe('interface expansion', () => {
@@ -121,7 +121,7 @@ describe('interface expansion', () => {
     type Query { node: Node }
   `;
   const schema = buildSchema(sdl);
-  const node = (schema.getQueryType() as GraphQLObjectType).getFields().node.type;
+  const node = rootField(schema, 'node').type;
 
   test('without a schema an interface selects only its own fields', () => {
     assert.equal(buildSelectionSet(node), '{ id __typename }');

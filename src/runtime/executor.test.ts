@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { makeTodoSchema } from '../core/fixtures.test.ts';
+import { fakeFetch, makeTodoSchema } from '../core/fixtures.test.ts';
 import { createHttpExecutor, createLocalExecutor } from './executor.ts';
 
 describe('createLocalExecutor', () => {
@@ -56,21 +56,10 @@ describe('createLocalExecutor', () => {
 
 describe('createHttpExecutor', () => {
   test('POSTs the operation and returns the parsed JSON', async () => {
-    let captured: { url: string; body: unknown; headers: Record<string, string> } | undefined;
-    const fakeFetch = (async (url: string, init: RequestInit) => {
-      captured = {
-        url,
-        body: JSON.parse(init.body as string),
-        headers: init.headers as Record<string, string>,
-      };
-      return {
-        ok: true,
-        json: async () => ({ data: { ping: 'pong' } }),
-      } as Response;
-    }) as unknown as typeof fetch;
+    const { fetch, seen } = fakeFetch(JSON.stringify({ data: { ping: 'pong' } }));
 
     const exec = createHttpExecutor('http://localhost/graphql', {
-      fetch: fakeFetch,
+      fetch,
       headers: (ctx) => ({ authorization: `Bearer ${(ctx as { token: string }).token}` }),
     });
     const result = await exec({
@@ -81,47 +70,42 @@ describe('createHttpExecutor', () => {
     });
 
     assert.deepEqual(result.data, { ping: 'pong' });
-    assert.equal(captured?.url, 'http://localhost/graphql');
-    assert.deepEqual(captured?.body, {
+    assert.equal(seen[0]?.url, 'http://localhost/graphql');
+    assert.deepEqual(await seen[0]?.json(), {
       query: 'query ping { ping }',
       variables: { a: 1 },
       operationName: 'ping',
     });
-    assert.equal(captured?.headers.authorization, 'Bearer abc');
+    assert.equal(seen[0]?.headers.get('authorization'), 'Bearer abc');
   });
 
   test('maps a non-OK HTTP response to a GraphQL error', async () => {
-    const fakeFetch = (async () =>
-      ({
-        ok: false,
-        status: 502,
-        statusText: 'Bad Gateway',
-      }) as Response) as unknown as typeof fetch;
-    const exec = createHttpExecutor('http://localhost/graphql', { fetch: fakeFetch });
+    const { fetch } = fakeFetch('', 502);
+    const exec = createHttpExecutor('http://localhost/graphql', { fetch });
     const result = await exec({ query: '', variables: {}, operationName: 'x' });
     assert.match(result.errors?.[0]?.message ?? '', /502 Bad Gateway/);
   });
 
   for (const body of ['null', '"oops"', '[1]', '{"message":"Unauthorized"}']) {
     test(`reports a 200 body that is not a GraphQL response: ${body}`, async () => {
-      const fakeFetch = (async () => new Response(body, { status: 200 })) as typeof fetch;
-      const exec = createHttpExecutor('http://localhost/graphql', { fetch: fakeFetch });
+      const { fetch } = fakeFetch(body);
+      const exec = createHttpExecutor('http://localhost/graphql', { fetch });
       const result = await exec({ query: '{ ping }', variables: {} });
       assert.match(result.errors?.[0]?.message ?? '', /neither `data` nor `errors`/);
     });
   }
 
   test('reports a 200 body that is not JSON', async () => {
-    const fakeFetch = (async () => new Response('<html>', { status: 200 })) as typeof fetch;
-    const exec = createHttpExecutor('http://localhost/graphql', { fetch: fakeFetch });
+    const { fetch } = fakeFetch('<html>');
+    const exec = createHttpExecutor('http://localhost/graphql', { fetch });
     const result = await exec({ query: '{ ping }', variables: {} });
     assert.match(result.errors?.[0]?.message ?? '', /not JSON/);
   });
 
   test('passes through a body with only `errors`', async () => {
     const body = JSON.stringify({ errors: [{ message: 'nope' }] });
-    const fakeFetch = (async () => new Response(body, { status: 200 })) as typeof fetch;
-    const exec = createHttpExecutor('http://localhost/graphql', { fetch: fakeFetch });
+    const { fetch } = fakeFetch(body);
+    const exec = createHttpExecutor('http://localhost/graphql', { fetch });
     const result = await exec({ query: '{ ping }', variables: {} });
     assert.deepEqual(result, { errors: [{ message: 'nope' }] });
   });

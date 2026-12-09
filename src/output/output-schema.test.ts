@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLObjectType, Kind, parse, type SelectionSetNode } from 'graphql';
+import { buildSchema, Kind, parse, type SelectionSetNode } from 'graphql';
 import { z } from 'zod';
 import { buildTools } from '../catalog/tools.ts';
-import { fieldType, makeTodoSchema } from '../core/fixtures.test.ts';
+import { fieldType, makeTodoSchema, named, rootField } from '../core/fixtures.test.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { createLocalExecutor } from '../runtime/executor.ts';
 import { buildOutputSchema } from './output-schema.ts';
@@ -170,7 +170,7 @@ describe('buildOutputSchema matches real results', () => {
     test(`${tool} results validate against its outputSchema`, async () => {
       const { schema, root } = makeTodoSchema();
       const executor = createLocalExecutor(schema, { rootValue: root });
-      const descriptor = buildTools(schema).find((t) => t.name === tool);
+      const descriptor = named(buildTools(schema), tool);
       assert.ok(descriptor);
 
       const result = await executor({
@@ -191,7 +191,7 @@ describe('buildOutputSchema matches real results', () => {
     const { schema, root } = makeTodoSchema();
     const executor = createLocalExecutor(schema, { rootValue: root });
     // `todo(id): Todo` is nullable, and the fixture returns null for a miss.
-    const descriptor = buildTools(schema).find((t) => t.name === 'todo');
+    const descriptor = named(buildTools(schema), 'todo');
     assert.ok(descriptor);
 
     const result = await executor({
@@ -278,7 +278,7 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
       for (const expanded of [false, true]) {
         const label = expanded ? 'with interfaces expanded' : 'with interfaces as declared';
         test(`${field} at depth ${depth}, ${label}, describes exactly the fields it selects`, () => {
-          const type = (schema.getQueryType() as GraphQLObjectType).getFields()[field].type;
+          const type = rootField(schema, field).type;
           const given = expanded ? schema : undefined;
           const selection = parse(buildSelectionSet(type, depth, given)).definitions[0];
           assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
@@ -292,7 +292,7 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
   }
 
   test('an expanded interface is one object per implementation, told apart by __typename', () => {
-    const type = (schema.getQueryType() as GraphQLObjectType).getFields().node.type;
+    const type = rootField(schema, 'node').type;
     const output = buildOutputSchema(type, 2, undefined, schema);
     const post = { id: '1', status: null, author: { id: '2', name: null, __typename: 'User' }, __typename: 'Post' };
     assert.deepEqual(output.parse(post), post);

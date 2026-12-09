@@ -6,14 +6,14 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildSchema, type GraphQLArgument, type GraphQLObjectType } from 'graphql';
+import { buildSchema, type GraphQLArgument } from 'graphql';
+import { rootField } from '../core/fixtures.test.ts';
 import { detectPagination, paginationHint } from './pagination.ts';
 
 /** The arguments of `Query.field` in a one-field schema with the given argument SDL. */
 function argsOf(argSdl: string): readonly GraphQLArgument[] {
   const schema = buildSchema(`type Query { field${argSdl ? `(${argSdl})` : ''}: [String!]! }`);
-  const query = schema.getQueryType() as GraphQLObjectType;
-  return query.getFields().field.args;
+  return rootField(schema, 'field').args;
 }
 
 describe('detectPagination', () => {

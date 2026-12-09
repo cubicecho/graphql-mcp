@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { Client } from '@modelcontextprotocol/client';
-import { makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
+import { isErrorOf, makeTodoSchema, payloadOf, TODO_TOOL_NAMES } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from '../runtime/executor.ts';
 import { createServerFactory } from '../runtime/server.ts';
 import { createFetchHandler, type McpFetchHandler } from './fetch.ts';
@@ -61,7 +61,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const handler = todoHandler();
         const client = await connect(handler);
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
+        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
         await handler.close();
       });
@@ -69,8 +69,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('runs a tool and returns the JSON envelope', async () => {
         const handler = todoHandler();
         const client = await connect(handler);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        const payload = JSON.parse(result.content[0].text) as { data: { todos: unknown[] } };
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        const payload = payloadOf(result);
         assert.ok(payload.data.todos.length > 0);
         await client.close();
         await handler.close();
@@ -121,7 +121,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           (await reader.listTools()).tools.map((t) => t.name),
           ['todos'],
         );
-        assert.equal((await writer.listTools()).tools.length, 4);
+        assert.equal((await writer.listTools()).tools.length, TODO_TOOL_NAMES.length);
         await reader.close();
         await writer.close();
         await handler.close();
@@ -156,8 +156,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.match(((await response.json()) as { error: { message: string } }).error.message, /exceed 1024 bytes/);
 
         const client = await connect(handler);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        assert.equal(isErrorOf(result), false);
         await client.close();
         await handler.close();
       });

@@ -4,52 +4,12 @@
  */
 
 import assert from 'node:assert/strict';
-import http from 'node:http';
+import type http from 'node:http';
 import { describe, type TestContext, test } from 'node:test';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
-import { graphql } from 'graphql';
-import { bodyOf, makeTodoSchema } from '../core/fixtures.test.ts';
+import { bodyOf, graphqlUpstream, isErrorOf, listenOn, makeTodoSchema, overHttp } from '../core/fixtures.test.ts';
 import { HEADERS_ENV, parseCliArgs } from './args.ts';
 import { ExitCode, type RunningServer, runCli, serverOptions, stopWithin } from './serve.ts';
-
-/** A GraphQL endpoint over the todo fixture that records the headers of each request. */
-async function upstream(): Promise<{ url: string; headers: http.IncomingHttpHeaders[]; close: () => void }> {
-  const { schema, root } = makeTodoSchema();
-  const headers: http.IncomingHttpHeaders[] = [];
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => {
-      raw += chunk;
-    });
-    req.on('end', async () => {
-      headers.push(req.headers);
-      const { query, variables } = JSON.parse(raw) as { query: string; variables?: Record<string, unknown> };
-      const result = await graphql({ schema, source: query, variableValues: variables, rootValue: root });
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}/graphql`, headers, close: () => server.close() };
-}
-
-/**
- * A fetch target that sends each of the client's requests to a real HTTP server.
- *
- * @param url - Where MCP is served.
- * @returns The target for `@cubicecho/mcp-host/testing`'s connectors.
- */
-function overHttp(url: URL): { fetch(request: Request): Promise<Response> } {
-  return {
-    fetch: async (request) =>
-      fetch(url, {
-        method: request.method,
-        headers: request.headers,
-        body: request.method === 'GET' ? undefined : await request.arrayBuffer(),
-        signal: request.signal,
-      }),
-  };
-}
 
 const quiet = { log: () => {} };
 
@@ -78,7 +38,7 @@ async function startFor(
   t: TestContext,
   extra: string[] = [],
 ): Promise<{ headers: http.IncomingHttpHeaders[]; mcpUrl: URL }> {
-  const graphqlServer = await upstream();
+  const graphqlServer = await graphqlUpstream();
   const running = await start(graphqlServer.url, extra);
   t.after(async () => {
     await running.close();
@@ -125,7 +85,7 @@ for (const [era, connect] of BOTH_ERAS) {
           name: 'graphql_execute',
           arguments: { query: 'mutation { setCompleted(id: "todo-1", completed: true) { id } }' },
         });
-        assert.equal((result as { isError?: boolean }).isError, true);
+        assert.equal(isErrorOf(result), true);
         assert.match(bodyOf(result), /mutation/i);
         await client.close();
       });
@@ -164,12 +124,10 @@ describe('runCli', () => {
   });
 
   test('rejects when the endpoint cannot be introspected', async (t) => {
-    const failing = http.createServer((_req, res) => res.writeHead(500).end());
-    await new Promise<void>((resolve) => failing.listen(0, '127.0.0.1', resolve));
+    const failing = await listenOn((_req, res) => res.writeHead(500).end());
     t.after(() => failing.close());
-    const { port } = failing.address() as { port: number };
 
-    await assert.rejects(runCli(['--endpoint', `http://127.0.0.1:${port}/graphql`], {}, quiet), /responded 500/);
+    await assert.rejects(runCli(['--endpoint', `${failing.origin}/graphql`], {}, quiet), /responded 500/);
   });
 });
 

@@ -11,6 +11,7 @@ import { defaultOf } from '../catalog/tools.ts';
 import { defaultJsonOf } from '../input/zod-schema.ts';
 import { buildSelectionSet } from '../output/selection.ts';
 import { declaredDefault, isRequiredArgument } from './declared-default.ts';
+import { rootField } from './fixtures.test.ts';
 
 const SDL = 'enum Order { ASC DESC } type T { a(n: Int! = 3, order: Order! = DESC): Int b: Int } type Query { t: T }';
 
@@ -44,7 +45,7 @@ for (const [built, schema] of SCHEMAS) {
     });
 
     test('selects a field whose only non-null arguments have defaults', () => {
-      const selection = buildSelectionSet((schema.getQueryType() as GraphQLObjectType).getFields().t.type);
+      const selection = buildSelectionSet(rootField(schema, 't').type);
 
       assert.match(selection, /\ba\b/);
     });
@@ -54,7 +55,7 @@ for (const [built, schema] of SCHEMAS) {
 test('finds no default where none is declared', () => {
   const schema = buildSchema('type Query { f(id: ID!): Int }');
 
-  const [id] = (schema.getQueryType() as GraphQLObjectType).getFields().f.args;
+  const [id] = rootField(schema, 'f').args;
 
   assert.equal(declaredDefault(id), undefined);
   assert.equal(isRequiredArgument(id), true);

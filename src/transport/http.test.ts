@@ -6,19 +6,18 @@
  */
 
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, before, describe, type TestContext, test } from 'node:test';
 import type { McpExtension } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { Client } from '@modelcontextprotocol/client';
-import { makeTodoSchema, type TextResult } from '../core/fixtures.test.ts';
+import { isErrorOf, listenOn, makeTodoSchema, overHttp, payloadOf, TODO_TOOL_NAMES } from '../core/fixtures.test.ts';
 import { createLocalExecutor } from '../runtime/executor.ts';
 import { createMcpServer, createServerFactory } from '../runtime/server.ts';
 import { createHttpHandler, type McpHttpHandler, type McpHttpRequest } from './http.ts';
 
 /** Hosts an MCP HTTP handler on an ephemeral port; returns the base URL + closer. */
 async function host(handler: McpHttpHandler): Promise<{ url: URL; close: () => void }> {
-  const server = http.createServer((req, res) => {
+  const { origin, close } = await listenOn((req, res) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
@@ -28,37 +27,15 @@ async function host(handler: McpHttpHandler): Promise<{ url: URL; close: () => v
       void handler(req as McpHttpRequest, res);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, resolve));
-  const { port } = server.address() as { port: number };
-  return { url: new URL(`http://127.0.0.1:${port}/mcp`), close: () => server.close() };
+  return { url: new URL(`${origin}/mcp`), close };
 }
 
 /** The same host, with no body parser at all — `req.body` is never set. */
 async function hostRaw(handler: McpHttpHandler): Promise<{ url: URL; close: () => void }> {
-  const server = http.createServer((req, res) => {
+  const { origin, close } = await listenOn((req, res) => {
     void handler(req as McpHttpRequest, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, resolve));
-  const { port } = server.address() as { port: number };
-  return { url: new URL(`http://127.0.0.1:${port}/mcp`), close: () => server.close() };
-}
-
-/**
- * A fetch target that sends each of the client's requests to a real HTTP server.
- *
- * @param url - Where the handler is hosted.
- * @returns The target for `@cubicecho/mcp-host/testing`'s connectors.
- */
-function overHttp(url: URL): { fetch(request: Request): Promise<Response> } {
-  return {
-    fetch: async (request) =>
-      fetch(url, {
-        method: request.method,
-        headers: request.headers,
-        body: request.method === 'GET' ? undefined : await request.arrayBuffer(),
-        signal: request.signal,
-      }),
-  };
+  return { url: new URL(`${origin}/mcp`), close };
 }
 
 for (const [era, connectEra] of BOTH_ERAS) {
@@ -116,7 +93,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const { url } = await hostRecording(t);
         const client = await connect(url);
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
+        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
       });
 
@@ -127,10 +104,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           name: 'create_todo',
           arguments: { input: { userId: 'u9', description: 'via http' } },
         });
-        assert.equal((created as TextResult).isError, false);
+        assert.equal(isErrorOf(created), false);
 
         const readBack = await client.callTool({ name: 'todo', arguments: { id: 'todo-3' } });
-        const data = JSON.parse((readBack as TextResult).content[0].text).data;
+        const data = payloadOf(readBack).data;
         assert.equal(data.todo.description, 'via http');
         await client.close();
       });
@@ -141,8 +118,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const { url } = await hostRecording(t);
         const client = await connect(url);
         const result = await client.callTool({ name: 'todos' });
-        assert.equal((result as TextResult).isError, false);
-        assert.ok(JSON.parse((result as TextResult).content[0].text).data.todos.length > 0);
+        assert.equal(isErrorOf(result), false);
+        assert.ok(payloadOf(result).data.todos.length > 0);
         await client.close();
       });
 
@@ -192,9 +169,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       ] as const) {
         test(`${tool} answers with the JSON envelope`, async () => {
           const client = await connect(server.url);
-          const result = (await client.callTool({ name: tool, arguments: args })) as TextResult;
-          assert.equal(result.isError, true);
-          assert.deepEqual(JSON.parse(result.content[0].text), { errors: [{ message: 'missing bearer token' }] });
+          const result = await client.callTool({ name: tool, arguments: args });
+          assert.equal(isErrorOf(result), true);
+          assert.deepEqual(payloadOf(result), { errors: [{ message: 'missing bearer token' }] });
           await client.close();
         });
       }
@@ -241,7 +218,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('the generated tools are untouched', async () => {
         const client = await connect(hosted.url);
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), ['create_todo', 'set_completed', 'todo', 'todos']);
+        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
       });
     });
@@ -270,8 +247,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('a tool call round-trips too', async () => {
         const client = await connect(hosted.url);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        const payload = JSON.parse(result.content[0].text) as { data: { todos: unknown[] } };
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        const payload = payloadOf(result);
         assert.ok(payload.data.todos.length > 0);
         await client.close();
       });
@@ -320,12 +297,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const reader = await connectAs(url, 'reader');
         const writer = await connectAs(url, 'writer');
         assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
-        assert.deepEqual((await writer.listTools()).tools.map((t) => t.name).sort(), [
-          'create_todo',
-          'set_completed',
-          'todo',
-          'todos',
-        ]);
+        assert.deepEqual((await writer.listTools()).tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
         await reader.close();
         await writer.close();
@@ -388,8 +360,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
         const { messages } = await reader.getPrompt({ name: 'whoami' });
         assert.deepEqual(messages[0].content, { type: 'text', text: 'You are reader.' });
-        const result = (await reader.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
+        const result = await reader.callTool({ name: 'todos', arguments: {} });
+        assert.equal(isErrorOf(result), false);
         await reader.close();
       });
 
@@ -433,8 +405,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('a body under the cap is read and answered', async () => {
         const client = await connect(hosted.url);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        assert.equal(isErrorOf(result), false);
         await client.close();
       });
 
@@ -509,8 +481,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('its tool middleware runs around a generated tool', async (t) => {
         const { url, calls } = await hostAudited(t);
         const client = await connect(url);
-        const result = (await client.callTool({ name: 'todos', arguments: {} })) as TextResult;
-        assert.equal(result.isError, false);
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual(calls, ['todos']);
         await client.close();
       });

@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { CallToolResult } from '@cubicecho/mcp-host';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
-import { bodyOf } from '../core/fixtures.test.ts';
+import { bodyOf, payloadOf } from '../core/fixtures.test.ts';
 import { clamp, invalidDocumentResult, runExecutor, type TruncationRecord, text, toCallToolResult } from './result.ts';
-
-function payloadOf(result: CallToolResult) {
-  return JSON.parse(bodyOf(result));
-}
 
 describe('toCallToolResult failure signalling', () => {
   test('a clean result is not an error and carries no errors key', () => {
@@ -203,7 +198,7 @@ describe('a clamped result keeps its diagnostics', () => {
     // may produce a body a client cannot read.
     for (const budget of [80, 200, 500, 1_000, 5_000, 20_000]) {
       const result = toCallToolResult({ data: { rows: rows() } }, budget);
-      assert.doesNotThrow(() => JSON.parse(bodyOf(result)), `budget ${budget} produced unparseable JSON`);
+      assert.doesNotThrow(() => payloadOf(result), `budget ${budget} produced unparseable JSON`);
     }
   });
 
