@@ -41,8 +41,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // Two handlers, one behaviour: the same assertion http.test.ts makes. The hook
       // has to run before the server is connected or the capability is never
       // advertised, and nothing about that is transport-specific.
-      test('a decorateServer prompt is advertised and round-trips', async () => {
-        const handler = todoHandler({
+      /** A handler whose decorateServer hook registers a `triage` prompt. */
+      function promptHandler(): McpFetchHandler {
+        return todoHandler({
           decorateServer: (server) =>
             server.registerPrompt(
               'triage',
@@ -50,11 +51,25 @@ for (const [era, connectEra] of BOTH_ERAS) {
               () => ({ messages: [{ role: 'user', content: { type: 'text', text: 'Triage it.' } }] }),
             ),
         });
+      }
+
+      test('a decorateServer prompt is advertised', async () => {
+        const handler = promptHandler();
 
         const client = await connect(handler);
 
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
-        assert.equal((await client.getPrompt({ name: 'triage' })).messages.length, 1);
+        await client.close();
+        await handler.close();
+      });
+
+      test('round-trips a decorateServer prompt', async () => {
+        const handler = promptHandler();
+        const client = await connect(handler);
+
+        const prompt = await client.getPrompt({ name: 'triage' });
+
+        assert.equal(prompt.messages.length, 1);
         await client.close();
         await handler.close();
       });
@@ -117,22 +132,36 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return connect(handler, { 'x-role': role });
       }
 
-      test('toolsFor lists each caller the tools chosen for it', async () => {
-        const handler = todoHandler({
+      /** A handler that gives a writer every tool and anyone else only `todos`. */
+      function roleHandler(): McpFetchHandler {
+        return todoHandler({
           contextFromRequest: (request) => ({ role: request.headers.get('x-role') }),
           toolsFor: (_request, context) =>
             (context as { role: string | null }).role === 'writer' ? undefined : { include: ['todos'] },
         });
+      }
+
+      test('toolsFor lists each caller the tools chosen for it', async () => {
+        const handler = roleHandler();
         const reader = await connectAs(handler, 'reader');
 
-        const writer = await connectAs(handler, 'writer');
+        const { tools } = await reader.listTools();
 
         assert.deepEqual(
-          (await reader.listTools()).tools.map((t) => t.name),
+          tools.map((t) => t.name),
           ['todos'],
         );
-        assert.equal((await writer.listTools()).tools.length, TODO_TOOL_NAMES.length);
         await reader.close();
+        await handler.close();
+      });
+
+      test('lists every tool to a caller toolsFor leaves unrestricted', async () => {
+        const handler = roleHandler();
+        const writer = await connectAs(handler, 'writer');
+
+        const { tools } = await writer.listTools();
+
+        assert.equal(tools.length, TODO_TOOL_NAMES.length);
         await writer.close();
         await handler.close();
       });
@@ -146,17 +175,20 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const client = await connect(handler);
 
+        const { tools } = await client.listTools();
+
         assert.deepEqual(
-          (await client.listTools()).tools.map((t) => t.name),
+          tools.map((t) => t.name),
           ['todos'],
         );
         await client.close();
         await handler.close();
       });
 
-      test('maxBodyBytes refuses a larger body with 413, and passes a smaller one on', async () => {
+      test('maxBodyBytes refuses a larger body with 413', async () => {
         const handler = todoHandler({ maxBodyBytes: 1024 });
         const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } });
+
         const response = await handler(
           new Request(BASE, {
             method: 'POST',
@@ -164,11 +196,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
             body: big,
           }),
         );
+
         assert.equal(response.status, 413);
         assert.match(((await response.json()) as { error: { message: string } }).error.message, /exceed 1024 bytes/);
+        await handler.close();
+      });
 
+      test('passes a body under maxBodyBytes on', async () => {
+        const handler = todoHandler({ maxBodyBytes: 1024 });
         const client = await connect(handler);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
+
         assert.equal(isErrorOf(result), false);
         await client.close();
         await handler.close();
@@ -179,6 +218,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
 describe('createFetchHandler options', () => {
   test('the removed sessions option is refused, not ignored', () => {
-    assert.throws(() => todoHandler({ ...({ sessions: true } as object) }), /sessions option was removed in 4\.0/);
+    const make = () => todoHandler({ ...({ sessions: true } as object) });
+
+    assert.throws(make, /sessions option was removed in 4\.0/);
   });
 });

@@ -102,13 +102,16 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('calls a mutation then reads it back over HTTP', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
+
         const created = await client.callTool({
           name: 'create_todo',
           arguments: { input: { userId: 'u9', description: 'via http' } },
         });
+
         assert.equal(isErrorOf(created), false);
 
         const readBack = await client.callTool({ name: 'todo', arguments: { id: 'todo-3' } });
+
         const data = payloadOf(readBack).data;
         assert.equal(data.todo.description, 'via http');
         await client.close();
@@ -314,12 +317,19 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('each caller is listed the tools chosen for it, whoever asked first', async (t) => {
         const { url } = await hostByRole(t);
         const reader = await connectAs(url, 'reader');
-
         const writer = await connectAs(url, 'writer');
 
-        assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
-        assert.deepEqual((await writer.listTools()).tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
-        assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
+        const readerFirst = await reader.listTools();
+
+        assert.deepEqual(readerFirst.tools.map((t) => t.name).sort(), ['todo', 'todos']);
+
+        const writerAfter = await writer.listTools();
+
+        assert.deepEqual(writerAfter.tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
+
+        const readerAgain = await reader.listTools();
+
+        assert.deepEqual(readerAgain.tools.map((t) => t.name).sort(), ['todo', 'todos']);
         await reader.close();
         await writer.close();
       });
@@ -336,14 +346,24 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await reader.close();
       });
 
-      test('the context is resolved once per request and is the one the call runs with', async (t) => {
-        const { url, resolved, seenByCalls } = await hostByRole(t);
+      test('the context is resolved once per request', async (t) => {
+        const { url, resolved } = await hostByRole(t);
         const writer = await connectAs(url, 'writer');
         resolved.length = 0;
 
         await writer.callTool({ name: 'todos', arguments: {} });
 
         assert.equal(resolved.length, 1);
+        await writer.close();
+      });
+
+      test('runs the call with the context it resolved for the request', async (t) => {
+        const { url, resolved, seenByCalls } = await hostByRole(t);
+        const writer = await connectAs(url, 'writer');
+        resolved.length = 0;
+
+        await writer.callTool({ name: 'todos', arguments: {} });
+
         assert.deepEqual(seenByCalls, resolved);
         assert.equal(seenByCalls[0], resolved[0]);
         await writer.close();
@@ -377,22 +397,39 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       after(() => hosted.close());
 
-      test('the host’s server answers, prompts and tools as it built them', async () => {
+      test('lists the tools the host’s server was built with', async () => {
         const reader = await connectAs(hosted.url, 'reader');
 
+        const { tools } = await reader.listTools();
+
         assert.deepEqual(
-          (await reader.listTools()).tools.map((t) => t.name),
+          tools.map((t) => t.name),
           ['todos'],
         );
+        await reader.close();
+      });
+
+      test('answers a prompt the host’s server registered', async () => {
+        const reader = await connectAs(hosted.url, 'reader');
+
         const { messages } = await reader.getPrompt({ name: 'whoami' });
+
         assert.deepEqual(messages[0].content, { type: 'text', text: 'You are reader.' });
+        await reader.close();
+      });
+
+      test('runs a tool on the host’s server', async () => {
+        const reader = await connectAs(hosted.url, 'reader');
+
         const result = await reader.callTool({ name: 'todos', arguments: {} });
+
         assert.equal(isErrorOf(result), false);
         await reader.close();
       });
 
       test('serverFor and extensions together are refused when the handler is made', () => {
         const { schema } = makeTodoSchema();
+
         assert.throws(
           () => createHttpHandler({ schema, extensions: [audit([])], serverFor: () => createMcpServer({ schema }) }),
           /extensions cannot be combined with serverFor/,
@@ -401,6 +438,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('toolsFor and serverFor together are refused when the handler is made', () => {
         const { schema } = makeTodoSchema();
+
         assert.throws(
           () => createHttpHandler({ schema, toolsFor: () => undefined, serverFor: () => createMcpServer({ schema }) }),
           /toolsFor and serverFor cannot be combined/,
@@ -438,12 +476,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a body over the cap is refused with 413 and a JSON-RPC error', async () => {
-        const response = await post(
-          JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } }),
-        );
+      /** A ping padded past the 1,024-byte cap. */
+      const overCap = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } });
+
+      test('a body over the cap is refused with 413', async () => {
+        const response = await post(overCap);
 
         assert.equal(response.status, 413);
+      });
+
+      test('answers a body over the cap with a JSON-RPC error', async () => {
+        const response = await post(overCap);
+
         const body = (await response.json()) as { jsonrpc: string; id: null; error: { code: number; message: string } };
         assert.equal(body.jsonrpc, '2.0');
         assert.equal(body.id, null);
@@ -453,10 +497,12 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('a body over the cap is refused without a Content-Length too', async () => {
         const chunk = new TextEncoder().encode('x'.repeat(512));
         const stream = new ReadableStream<Uint8Array>({
+          // Four chunks of 512 bytes: the cap is crossed partway through the stream.
           start(controller) {
-            for (let index = 0; index < 4; index++) {
-              controller.enqueue(chunk);
-            }
+            controller.enqueue(chunk);
+            controller.enqueue(chunk);
+            controller.enqueue(chunk);
+            controller.enqueue(chunk);
             controller.close();
           },
         });
@@ -529,20 +575,38 @@ for (const [era, connectEra] of BOTH_ERAS) {
 describe('createHttpHandler options', () => {
   test('the removed sessions option is refused, not ignored', () => {
     const { schema } = makeTodoSchema();
+
     assert.throws(
       () => createHttpHandler({ schema, ...({ sessions: true } as object) }),
       /sessions option was removed in 4\.0/,
     );
   });
 
-  test('the handler carries fetch, notify and close', async () => {
+  test('carries fetch', async (t) => {
     const { schema } = makeTodoSchema();
 
     const handler = createHttpHandler({ schema });
+    t.after(() => handler.close());
 
     assert.equal(typeof handler.fetch, 'function');
+  });
+
+  test('carries notify', async (t) => {
+    const { schema } = makeTodoSchema();
+
+    const handler = createHttpHandler({ schema });
+    t.after(() => handler.close());
+
     assert.ok(handler.notify);
-    await handler.close();
+  });
+
+  test('closes cleanly', async () => {
+    const { schema } = makeTodoSchema();
+    const handler = createHttpHandler({ schema });
+
+    const closing = handler.close();
+
+    await assert.doesNotReject(closing);
   });
 
   for (const [era, connectEra] of BOTH_ERAS) {

@@ -32,6 +32,7 @@ import {
   createMcpServerFactory,
   createServerFactory,
   registerGraphqlTools,
+  type ToolSelection,
 } from './server.ts';
 
 for (const [era, connectEra] of BOTH_ERAS) {
@@ -47,27 +48,47 @@ for (const [era, connectEra] of BOTH_ERAS) {
     }
 
     describe('createMcpServer', () => {
-      test('exposes every root field as a listable tool', async () => {
-        const { schema, root } = makeTodoSchema();
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-        });
-        const client = await connect(server);
+      /**
+       * Connects a client to the todos fixture on the local executor.
+       *
+       * @param options - Server options on top of the fixture's schema and executor.
+       * @returns The connected client and the fixture's store.
+       */
+      async function connectTodos(options: Partial<CreateMcpServerOptions> = {}) {
+        const { schema, root, store } = makeTodoSchema();
+        const client = await connect(
+          createMcpServer({ schema, executor: createLocalExecutor(schema, { rootValue: root }), ...options }),
+        );
+        return { client, store };
+      }
+
+      test('lists every root field as a tool', async (t) => {
+        const { client } = await connectTodos();
+        t.after(() => client.close());
 
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
+
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), TODO_TOOL_NAMES);
+      });
+
+      test("advertises a tool's arguments as JSON Schema", async (t) => {
+        const { client } = await connectTodos();
+        t.after(() => client.close());
+
+        const { tools } = await client.listTools();
+
         const createTodo = named(tools, 'create_todo');
         // The input schema reached the client as JSON Schema derived from the args.
         assert.equal(createTodo.inputSchema.type, 'object');
         assert.ok((createTodo.inputSchema.properties as Record<string, unknown>).input);
-        await client.close();
       });
 
-      test('an unknown key is rejected at both levels, naming the field', async () => {
-        // The tool listing advertises `additionalProperties: false`; a call has to be
-        // held to that. An agent that misspells an argument needs an error it can
-        // correct, not a success payload with its typo quietly dropped.
+      /**
+       * Connects a client to the todos fixture whose executor records the variables of every call it runs.
+       *
+       * @returns The connected client, the recorded variables and the fixture's store.
+       */
+      async function connectRecorded() {
         const { schema, root, store } = makeTodoSchema();
         const seen: Array<Record<string, unknown> | undefined> = [];
         const local = createLocalExecutor(schema, { rootValue: root });
@@ -79,32 +100,54 @@ for (const [era, connectEra] of BOTH_ERAS) {
           },
         });
         const client = await connect(server);
+        return { client, seen, store };
+      }
 
-        const nested = await client.callTool({
+      // The tool listing advertises `additionalProperties: false`; a call has to be
+      // held to that. An agent that misspells an argument needs an error it can
+      // correct, not a success payload with its typo quietly dropped.
+      const UNKNOWN_KEY_ROWS = [
+        {
+          where: 'inside an input object',
           name: 'create_todo',
           arguments: { input: { userId: 'u1', description: 'real', descriptoin: 'typo' } },
+          key: /descriptoin/,
+        },
+        { where: 'at the top level', name: 'todo', arguments: { id: 'todo-1', nope: 'typo' }, key: /nope/ },
+      ];
+
+      for (const row of UNKNOWN_KEY_ROWS) {
+        test(`refuses an unknown key ${row.where}, naming it`, async (t) => {
+          const { client } = await connectRecorded();
+          t.after(() => client.close());
+
+          const result = await client.callTool({ name: row.name, arguments: row.arguments });
+
+          assert.equal(isErrorOf(result), true);
+          assert.match(bodyOf(result), row.key);
+          // ...and says so in the envelope every other outcome uses.
+          assert.equal((payloadOf(result).errors as Array<unknown>).length, 1);
         });
-        assert.equal(isErrorOf(nested), true);
-        assert.match(bodyOf(nested), /descriptoin/);
-        // ...and says so in the envelope every other outcome uses.
-        assert.equal((payloadOf(nested).errors as Array<unknown>).length, 1);
 
-        const topLevel = await client.callTool({
-          name: 'todo',
-          arguments: { id: 'todo-1', nope: 'typo' },
+        test(`does not run a call with an unknown key ${row.where}`, async (t) => {
+          const { client, seen, store } = await connectRecorded();
+          t.after(() => client.close());
+
+          await client.callTool({ name: row.name, arguments: row.arguments });
+
+          // The call did not reach GraphQL, and wrote nothing.
+          assert.deepEqual(seen, []);
+          assert.equal(store.length, 2);
         });
-        assert.equal(isErrorOf(topLevel), true);
-        assert.match(bodyOf(topLevel), /nope/);
-        assert.equal((payloadOf(topLevel).errors as Array<unknown>).length, 1);
+      }
 
-        // Neither call reached GraphQL, and neither wrote anything.
-        assert.deepEqual(seen, []);
-        assert.equal(store.length, 2);
+      test('runs the call once the stray key is left out', async (t) => {
+        const { client } = await connectRecorded();
+        t.after(() => client.close());
 
-        // The same calls without the stray key still work.
         const ok = await client.callTool({ name: 'todo', arguments: { id: 'todo-1' } });
+
         assert.equal(isErrorOf(ok), false);
-        await client.close();
       });
 
       test('passes the MCP request signal to the executor', async () => {
@@ -149,14 +192,14 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
         const client = await connect(server);
 
-        const before = store.length;
         const result = await client.callTool({
           name: 'create_todo',
           arguments: { input: { userId: 'user-2', description: 'new task' } },
         });
         const { data } = payloadOf(result);
         assert.equal((data as { createTodo: { description: string } }).createTodo.description, 'new task');
-        assert.equal(store.length, before + 1);
+        // The fixture seeds two todos.
+        assert.equal(store.length, 3);
         await client.close();
       });
 
@@ -390,35 +433,44 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a custom tool overrides a generated one by name', async () => {
-        const { schema, root } = makeTodoSchema();
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-          tools: [
-            {
-              name: 'todo',
-              description: 'Overridden todo tool',
-              handler: async () => ({ content: [{ type: 'text', text: 'custom!' }] }),
-            },
-          ],
-        });
-        const client = await connect(server);
+      /** The todos fixture with its generated `todo` tool overridden by a custom one. */
+      const OVERRIDES_TODO: Partial<CreateMcpServerOptions> = {
+        tools: [
+          {
+            name: 'todo',
+            description: 'Overridden todo tool',
+            handler: async () => ({ content: [{ type: 'text', text: 'custom!' }] }),
+          },
+        ],
+      };
+
+      test('lists a custom tool in place of the generated one of the same name', async (t) => {
+        const { client } = await connectTodos(OVERRIDES_TODO);
+        t.after(() => client.close());
 
         const { tools } = await client.listTools();
-        const todo = named(tools, 'todo');
-        assert.equal(todo.description, 'Overridden todo tool');
+
+        assert.equal(named(tools, 'todo').description, 'Overridden todo tool');
         // still only four tools — the custom one replaced, not added
         assert.equal(tools.length, TODO_TOOL_NAMES.length);
-
-        const result = await client.callTool({ name: 'todo', arguments: {} });
-        assert.equal(bodyOf(result), 'custom!');
-        await client.close();
       });
 
-      test('a custom tool without inputSchema is called with ({}, extra), like one with an empty shape', async () => {
-        // SDK 1 called a tool without an input schema as (extra), so args held the request context (#38).
-        const { schema, root } = makeTodoSchema();
+      test('runs a custom tool in place of the generated one of the same name', async (t) => {
+        const { client } = await connectTodos(OVERRIDES_TODO);
+        t.after(() => client.close());
+
+        const result = await client.callTool({ name: 'todo', arguments: {} });
+
+        assert.equal(bodyOf(result), 'custom!');
+      });
+
+      /**
+       * Connects a client to the todos fixture with two recording custom tools: `none` has no inputSchema and
+       * `empty` has an empty one.
+       *
+       * @returns The connected client and, by tool name, the arguments and `extra` each was called with.
+       */
+      async function connectRecorders() {
         const calls: Record<string, { args: unknown; extra: unknown }> = {};
         const recorder =
           (name: string) =>
@@ -426,24 +478,34 @@ for (const [era, connectEra] of BOTH_ERAS) {
             calls[name] = { args, extra };
             return { content: [{ type: 'text', text: 'ok' }] };
           };
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
+        const { client } = await connectTodos({
           tools: [
             { name: 'none', description: 'no inputSchema', handler: recorder('none') },
             { name: 'empty', description: 'an empty inputSchema', inputSchema: {}, handler: recorder('empty') },
           ],
         });
-        const client = await connect(server);
+        return { client, calls };
+      }
 
-        for (const name of ['none', 'empty']) {
-          assert.equal(bodyOf(await client.callTool({ name })), 'ok');
-          assert.deepEqual(calls[name].args, {});
-          const extra = calls[name].extra as { mcpReq?: { signal?: unknown } };
-          assert.ok(extra.mcpReq?.signal instanceof AbortSignal, `${name}: extra carries the request's signal`);
-        }
-        await client.close();
-      });
+      // SDK 1 called a tool without an input schema as (extra), so args held the request context (#38).
+      const INPUT_SCHEMA_ROWS = [
+        { name: 'none', inputSchema: 'no inputSchema' },
+        { name: 'empty', inputSchema: 'an empty inputSchema' },
+      ];
+
+      for (const row of INPUT_SCHEMA_ROWS) {
+        test(`calls a custom tool with ${row.inputSchema} as ({}, extra)`, async (t) => {
+          const { client, calls } = await connectRecorders();
+          t.after(() => client.close());
+
+          const result = await client.callTool({ name: row.name });
+
+          assert.equal(bodyOf(result), 'ok');
+          assert.deepEqual(calls[row.name].args, {});
+          const extra = calls[row.name].extra as { mcpReq?: { signal?: unknown } };
+          assert.ok(extra.mcpReq?.signal instanceof AbortSignal, `${row.name}: extra carries the request's signal`);
+        });
+      }
 
       test('a renamed tool still executes its operation', async () => {
         const { schema, root } = makeTodoSchema();
@@ -461,7 +523,12 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('extend adds MCP-only fields served by the default local executor', async () => {
+      /**
+       * Connects a client to the todos fixture extended with an MCP-only `usageGuide` field, on the default executor.
+       *
+       * @returns The connected client.
+       */
+      function connectExtended(): Promise<Client> {
         const { schema } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -477,16 +544,27 @@ for (const [era, connectEra] of BOTH_ERAS) {
             },
           },
         });
-        const client = await connect(server);
+        return connect(server);
+      }
+
+      test('lists a field extend adds as a tool', async (t) => {
+        const client = await connectExtended();
+        t.after(() => client.close());
 
         const { tools } = await client.listTools();
-        assert.ok(tools.some((t) => t.name === 'usage_guide'));
+
+        assert.ok(tools.some((tool) => tool.name === 'usage_guide'));
+      });
+
+      test('serves a field extend adds from the default local executor', async (t) => {
+        const client = await connectExtended();
+        t.after(() => client.close());
 
         const result = await client.callTool({ name: 'usage_guide', arguments: {} });
+
         const { data } = payloadOf(result);
         assert.equal(isErrorOf(result), false);
         assert.equal((data as { usageGuide: string }).usageGuide, 'call todos first');
-        await client.close();
       });
 
       test('metaTools: true adds the four schema-exploration tools alongside generated ones', async () => {
@@ -532,61 +610,75 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('the execute meta tool inherits the server exclude rules', async () => {
-        const { schema, root } = makeTodoSchema();
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-          exclude: ['Mutation.*'],
-          metaTools: true,
-        });
-        const client = await connect(server);
+      const EXCLUDES_MUTATIONS: Partial<CreateMcpServerOptions> = { exclude: ['Mutation.*'], metaTools: true };
 
-        // The generated mutation tools are gone…
+      test('leaves mutations the server excludes out of the listing', async (t) => {
+        const { client } = await connectTodos(EXCLUDES_MUTATIONS);
+        t.after(() => client.close());
+
         const { tools } = await client.listTools();
-        assert.notEqual(
-          tools.some((t) => t.name === 'create_todo'),
-          true,
-        );
 
-        // …and the raw-document path can't reach them either.
+        assert.ok(!tools.some((tool) => tool.name === 'create_todo'));
+      });
+
+      test('refuses a mutation the server excludes through the execute meta tool', async (t) => {
+        const { client } = await connectTodos(EXCLUDES_MUTATIONS);
+        t.after(() => client.close());
+
+        // The generated tool is gone, and the raw-document path can't reach it either.
         const result = await client.callTool({
           name: 'graphql_execute',
           arguments: {
             query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }',
           },
         });
+
         assert.equal(isErrorOf(result), true);
         assert.match(bodyOf(result), /Not permitted: `createTodo`/);
-        await client.close();
       });
 
-      test('the execute meta tool refuses a field the server filter drops', async () => {
-        const { schema, root } = makeTodoSchema();
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-          filter: (field) => field.name !== 'todo',
-          metaTools: true,
-        });
-        const client = await connect(server);
+      const DROPS_TODO: Partial<CreateMcpServerOptions> = {
+        filter: (field) => field.name !== 'todo',
+        metaTools: true,
+      };
+
+      test('refuses a field the server filter drops through the execute meta tool', async (t) => {
+        const { client } = await connectTodos(DROPS_TODO);
+        t.after(() => client.close());
 
         const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
         });
+
         assert.equal(isErrorOf(denied), true);
         assert.match(bodyOf(denied), /Not permitted: `todo`/);
-
-        const ok = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ todos { id } }' } });
-        assert.equal(isErrorOf(ok), false);
-
-        const overview = await client.callTool({ name: 'graphql_introspect', arguments: {} });
-        assert.doesNotMatch(bodyOf(overview), /^ {2}todo\(/m);
-        await client.close();
       });
 
-      test('the execute meta tool refuses a field marked extensions.mcp.hidden', async () => {
+      test('runs a field the server filter keeps through the execute meta tool', async (t) => {
+        const { client } = await connectTodos(DROPS_TODO);
+        t.after(() => client.close());
+
+        const ok = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ todos { id } }' } });
+
+        assert.equal(isErrorOf(ok), false);
+      });
+
+      test('leaves a field the server filter drops out of the introspect overview', async (t) => {
+        const { client } = await connectTodos(DROPS_TODO);
+        t.after(() => client.close());
+
+        const overview = await client.callTool({ name: 'graphql_introspect', arguments: {} });
+
+        assert.doesNotMatch(bodyOf(overview), /^ {2}todo\(/m);
+      });
+
+      /**
+       * Connects a client to the todos fixture, with meta tools, where `createTodo` is marked `extensions.mcp.hidden`.
+       *
+       * @returns The connected client.
+       */
+      function connectHidden(): Promise<Client> {
         const { schema, root } = makeTodoSchema();
         setMcpExtensions(schema, 'Mutation', 'createTodo', { hidden: true });
         const server = createMcpServer({
@@ -594,48 +686,69 @@ for (const [era, connectEra] of BOTH_ERAS) {
           executor: createLocalExecutor(schema, { rootValue: root }),
           metaTools: true,
         });
-        const client = await connect(server);
+        return connect(server);
+      }
+
+      test('refuses a field marked extensions.mcp.hidden through the execute meta tool', async (t) => {
+        const client = await connectHidden();
+        t.after(() => client.close());
 
         const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }' },
         });
+
         assert.equal(isErrorOf(denied), true);
         assert.match(bodyOf(denied), /Not permitted: `createTodo`/);
+      });
+
+      test('leaves a field marked extensions.mcp.hidden out of search results', async (t) => {
+        const client = await connectHidden();
+        t.after(() => client.close());
 
         const search = await client.callTool({
           name: 'graphql_search',
           arguments: { query: 'createTodo' },
         });
+
         assert.doesNotMatch(bodyOf(search), /Mutation\.createTodo/);
-        await client.close();
       });
 
-      test('metaTools.filter overrides the server filter for execute', async () => {
-        const { schema, root } = makeTodoSchema();
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-          filter: (field) => field.name !== 'todo',
-          metaTools: { filter: (field) => field.name !== 'todos' },
-        });
-        const client = await connect(server);
+      const META_FILTER_OVERRIDES: Partial<CreateMcpServerOptions> = {
+        filter: (field) => field.name !== 'todo',
+        metaTools: { filter: (field) => field.name !== 'todos' },
+      };
+
+      test('runs a field the server filter drops when metaTools.filter keeps it', async (t) => {
+        const { client } = await connectTodos(META_FILTER_OVERRIDES);
+        t.after(() => client.close());
 
         const ok = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
         });
+
         assert.equal(isErrorOf(ok), false);
+      });
+
+      test('refuses a field metaTools.filter drops when the server filter keeps it', async (t) => {
+        const { client } = await connectTodos(META_FILTER_OVERRIDES);
+        t.after(() => client.close());
 
         const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todos { id } }' },
         });
+
         assert.match(bodyOf(denied), /Not permitted: `todos`/);
-        await client.close();
       });
 
-      test('includeDeprecated: false limits the listing, not the execute meta tool', async () => {
+      /**
+       * Connects a client to a server with a deprecated `old` field, `includeDeprecated: false` and meta tools.
+       *
+       * @returns The connected client.
+       */
+      function connectWithoutDeprecated(): Promise<Client> {
         const schema = buildSchema(`
           type Query {
             ok: String
@@ -648,51 +761,71 @@ for (const [era, connectEra] of BOTH_ERAS) {
           includeDeprecated: false,
           metaTools: true,
         });
-        const client = await connect(server);
+        return connect(server);
+      }
+
+      test('leaves a deprecated field out of the listing with includeDeprecated: false', async (t) => {
+        const client = await connectWithoutDeprecated();
+        t.after(() => client.close());
 
         const { tools } = await client.listTools();
-        assert.notEqual(
-          tools.some((t) => t.name === 'old'),
-          true,
-        );
+
+        assert.ok(!tools.some((tool) => tool.name === 'old'));
+      });
+
+      test('still runs a deprecated field through the execute meta tool with includeDeprecated: false', async (t) => {
+        const client = await connectWithoutDeprecated();
+        t.after(() => client.close());
+
         const result = await client.callTool({ name: 'graphql_execute', arguments: { query: '{ old }' } });
+
         const { data } = payloadOf(result);
         assert.equal(isErrorOf(result), false);
         assert.deepEqual(data, { old: 'still' });
-        await client.close();
       });
 
-      test('metaTools rules override the server rules when given explicitly', async () => {
-        const { schema, root } = makeTodoSchema();
-        const server = createMcpServer({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-          // No generated tools at all — the meta tools are the whole surface.
-          includeQueries: false,
-          includeMutations: false,
-          metaTools: { tools: ['execute'], prefix: 'gql_', include: ['todos'] },
-        });
-        const client = await connect(server);
+      const META_RULES_OVERRIDE: Partial<CreateMcpServerOptions> = {
+        // No generated tools at all — the meta tools are the whole surface.
+        includeQueries: false,
+        includeMutations: false,
+        metaTools: { tools: ['execute'], prefix: 'gql_', include: ['todos'] },
+      };
+
+      test('lists only the meta tools metaTools.tools names, under its prefix', async (t) => {
+        const { client } = await connectTodos(META_RULES_OVERRIDE);
+        t.after(() => client.close());
 
         const { tools } = await client.listTools();
+
         assert.deepEqual(
-          tools.map((t) => t.name),
+          tools.map((tool) => tool.name),
           ['gql_execute'],
         );
+      });
+
+      test('runs a field metaTools.include allows through execute', async (t) => {
+        const { client } = await connectTodos(META_RULES_OVERRIDE);
+        t.after(() => client.close());
 
         const ok = await client.callTool({
           name: 'gql_execute',
           arguments: { query: '{ todos { id } }' },
         });
+
         assert.equal(isErrorOf(ok), false);
+      });
+
+      test('refuses a field outside metaTools.include through execute', async (t) => {
+        const { client } = await connectTodos(META_RULES_OVERRIDE);
+        t.after(() => client.close());
 
         const denied = await client.callTool({
           name: 'gql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
         });
+
         assert.equal(isErrorOf(denied), true);
         assert.match(bodyOf(denied), /Not permitted: `todo`/);
-        await client.close();
       });
 
       test('a custom tool overrides a meta tool by name', async () => {
@@ -830,7 +963,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'schedule' });
 
-        assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
+        assert.ok(!isErrorOf(result), JSON.stringify(result));
         assert.deepEqual(payloadOf(result).data, { schedule: null });
       });
 
@@ -840,7 +973,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'tasks' });
 
-        assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
+        assert.ok(!isErrorOf(result), JSON.stringify(result));
         assert.deepEqual(payloadOf(result).data, { tasks: null });
       });
 
@@ -850,7 +983,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'tasks', arguments: { limit: 3 } });
 
-        assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
+        assert.ok(!isErrorOf(result), JSON.stringify(result));
       });
 
       test('a request that is not a tool call passes through untouched', async (t) => {
@@ -912,17 +1045,26 @@ for (const [era, connectEra] of BOTH_ERAS) {
         }),
       };
 
-      test("a flat argument reaches the executor in the operation's shape", async () => {
-        const { server, seen } = spied(flatten);
+      test('advertises the flat inputSchema decorate gives', async (t) => {
+        const { server } = spied(flatten);
         const client = await connect(server);
+        t.after(() => client.close());
+
         const tools = await client.listTools();
+
         // The advertised schema is the flat one, and it is also what the pre-call
         // guard checks — the two are the same object by construction.
         assert.deepEqual(Object.keys(tools.tools[0].inputSchema.properties ?? {}), ['id']);
+      });
+
+      test("maps a flat argument to the operation's shape before the executor sees it", async (t) => {
+        const { server, seen } = spied(flatten);
+        const client = await connect(server);
+        t.after(() => client.close());
 
         await client.callTool({ name: 'tasks', arguments: { id: 't1' } });
+
         assert.deepEqual(seen[0].variables, { where: { id: { eq: 't1' } } });
-        await client.close();
       });
 
       test('without a mapper the pluck is unchanged', async () => {
@@ -935,23 +1077,45 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('an async mapper is awaited and sees `extra`', async () => {
-        const { server, seen } = spied({
+      /**
+       * A server whose `tasks` tool has an async mapper that records the `extra` it is handed.
+       *
+       * @returns The server, the variables its executor saw and the `extra` of each mapper call.
+       */
+      function asyncMapped() {
+        const extras: unknown[] = [];
+        const spy = spied({
           decorate: () => ({
             inputSchema: { id: z.string() },
             description: 'Fetch one task by id.',
             mapArgs: async (args: Record<string, unknown>, extra: unknown) => {
-              assert.ok(extra && typeof extra === 'object', 'the mapper got no `extra`');
+              extras.push(extra);
               return { where: { id: { eq: args.id } }, limit: 1 };
             },
           }),
         });
+        return { ...spy, extras };
+      }
+
+      test('awaits an async mapper', async (t) => {
+        const { server, seen } = asyncMapped();
         const client = await connect(server);
+        t.after(() => client.close());
 
         await client.callTool({ name: 'tasks', arguments: { id: 't2' } });
 
         assert.deepEqual(seen[0].variables, { where: { id: { eq: 't2' } }, limit: 1 });
-        await client.close();
+      });
+
+      test('hands the mapper the call’s `extra`', async (t) => {
+        const { server, extras } = asyncMapped();
+        const client = await connect(server);
+        t.after(() => client.close());
+
+        await client.callTool({ name: 'tasks', arguments: { id: 't2' } });
+
+        assert.ok(extras[0], 'the mapper got no `extra`');
+        assert.equal(typeof extras[0], 'object');
       });
 
       test('an undefined value is still dropped rather than sent', async () => {
@@ -959,7 +1123,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           decorate: () => ({
             inputSchema: { id: z.string().optional() },
             description: 'Fetch tasks.',
-            mapArgs: (args: Record<string, unknown>) => ({ where: undefined, limit: args.id ? 1 : 2 }),
+            mapArgs: () => ({ where: undefined, limit: 2 }),
           }),
         });
         const client = await connect(server);
@@ -1138,21 +1302,48 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
       });
 
-      test('the hook runs once per server the factory mints', async (t) => {
-        let calls = 0;
+      /**
+       * Connects clients to two servers minted by one factory whose hook adds the prompt and counts its runs.
+       *
+       * @returns The two clients and the hook's run count.
+       */
+      async function mintTwo() {
+        const hook = { calls: 0 };
         const build = factory((server) => {
-          calls += 1;
+          hook.calls += 1;
           addPrompt(server);
         });
         const first = await connect(build());
-        t.after(() => first.close());
         const second = await connect(build());
+        return { first, second, hook };
+      }
 
+      test('runs the hook once per server the factory mints', async (t) => {
+        const { first, second, hook } = await mintTwo();
+        t.after(() => first.close());
         t.after(() => second.close());
 
-        assert.equal(calls, 2);
-        assert.equal((await first.listPrompts()).prompts.length, 1);
-        assert.equal((await second.listPrompts()).prompts.length, 1);
+        assert.equal(hook.calls, 2);
+      });
+
+      test('keeps the prompt on the first server after the factory mints a second', async (t) => {
+        const { first, second } = await mintTwo();
+        t.after(() => first.close());
+        t.after(() => second.close());
+
+        const { prompts } = await first.listPrompts();
+
+        assert.equal(prompts.length, 1);
+      });
+
+      test('registers the prompt on the second server the factory mints', async (t) => {
+        const { first, second } = await mintTwo();
+        t.after(() => first.close());
+        t.after(() => second.close());
+
+        const { prompts } = await second.listPrompts();
+
+        assert.equal(prompts.length, 1);
       });
 
       const registerTool = (server: McpServer, name: string) =>
@@ -1292,11 +1483,13 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const advertised = named(tools, 'tasks').inputSchema as Record<string, unknown>;
 
         assert.doesNotMatch(JSON.stringify(advertised), /__schema\d/);
-        const declared = ['StringFilter', 'TaskFilters', 'RunFilters', 'StepFilters', 'TriggerFilters'];
-        const hoisted = (advertised.definitions ?? advertised.$defs ?? {}) as Record<string, unknown>;
-        for (const name of Object.keys(hoisted)) {
-          assert.ok(declared.includes(name), `definitions.${name} is not a GraphQL type name`);
-        }
+        assert.deepEqual(Object.keys(advertised.$defs as Record<string, unknown>).sort(), [
+          'RunFilters',
+          'StepFilters',
+          'StringFilter',
+          'TaskFilters',
+          'TriggerFilters',
+        ]);
       });
     });
 
@@ -1337,32 +1530,43 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test("nullBranches: 'never' cuts the listing further, end to end", async () => {
-        // Sharing the type was the first half; not stating optionality twice is the
-        // second. On a filter-per-column schema the null branches are most of what
-        // is left, and one of them — `anyOf: [{$ref}, {type: null}]` — has no legal
-        // draft-07 rendering at all, so a downstream consumer can neither keep it
-        // nor collapse it.
-        const listing = async (options: Partial<Parameters<typeof createMcpServer>[0]>) => {
-          const client = await connect(
-            createMcpServer({
-              schema,
-              executor: createLocalExecutor(schema),
-              name: 't',
-              version: '0',
-              ...options,
-            }),
-          );
-          const { tools } = await client.listTools();
-          const advertised = JSON.stringify(tools[0]?.inputSchema);
-          await client.close();
-          return advertised;
-        };
+      // Sharing the type was the first half; not stating optionality twice is the
+      // second. On a filter-per-column schema the null branches are most of what
+      // is left, and one of them — `anyOf: [{$ref}, {type: null}]` — has no legal
+      // draft-07 rendering at all, so a downstream consumer can neither keep it
+      // nor collapse it.
+      const listing = async (options: Partial<Parameters<typeof createMcpServer>[0]>) => {
+        const client = await connect(
+          createMcpServer({
+            schema,
+            executor: createLocalExecutor(schema),
+            name: 't',
+            version: '0',
+            ...options,
+          }),
+        );
+        const { tools } = await client.listTools();
+        const advertised = JSON.stringify(tools[0]?.inputSchema);
+        await client.close();
+        return advertised;
+      };
 
+      test('keeps the null branches by default', async () => {
+        const withBranches = await listing({});
+
+        assert.match(withBranches, /"null"/);
+      });
+
+      test("drops the null branches with nullBranches: 'never'", async () => {
+        const without = await listing({ nullBranches: 'never' });
+
+        assert.doesNotMatch(without, /"null"/);
+      });
+
+      test("cuts the listing by more than 15% with nullBranches: 'never', end to end", async () => {
         const withBranches = await listing({});
         const without = await listing({ nullBranches: 'never' });
-        assert.match(withBranches, /"null"/);
-        assert.doesNotMatch(without, /"null"/);
+
         assert.ok(
           without.length < withBranches.length * 0.85,
           `expected a real cut, got ${withBranches.length} → ${without.length}`,
@@ -1386,33 +1590,46 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await second.close();
       });
 
-      test('a tool added to one server does not reach its siblings', async () => {
+      const todoFactory = () => {
         const { schema, root } = makeTodoSchema();
-        const factory = createServerFactory({
-          schema,
-          executor: createLocalExecutor(schema, { rootValue: root }),
-        });
-        const mutated = factory();
-        const client = await connect(mutated);
-        assert.notEqual(
-          (await client.listTools()).tools.some((t) => t.name === 'late'),
-          true,
-        );
+        return createServerFactory({ schema, executor: createLocalExecutor(schema, { rootValue: root }) });
+      };
 
-        mutated.registerTool('late', { description: 'registered after the first listing' }, () => ({
+      const registerLate = (server: McpServer) =>
+        server.registerTool('late', { description: 'registered after the first listing' }, () => ({
           content: [{ type: 'text' as const, text: 'ok' }],
         }));
 
-        // The server that changed reports the new tool...
-        assert.ok((await client.listTools()).tools.some((t) => t.name === 'late'));
-        // ...and a sibling that never had it does not inherit a stale listing.
+      test('lists a tool registered on a server after its first listing', async (t) => {
+        const mutated = todoFactory()();
+        const client = await connect(mutated);
+        t.after(() => client.close());
+
+        const before = await client.listTools();
+
+        assert.ok(!before.tools.some((tool) => tool.name === 'late'));
+
+        registerLate(mutated);
+        const after = await client.listTools();
+
+        // The server that changed reports the new tool.
+        assert.ok(after.tools.some((tool) => tool.name === 'late'));
+      });
+
+      test('does not hand a sibling server a tool registered on another', async (t) => {
+        const factory = todoFactory();
+        const mutated = factory();
+        const client = await connect(mutated);
+        t.after(() => client.close());
+        await client.listTools();
+        registerLate(mutated);
         const sibling = await connect(factory());
-        assert.notEqual(
-          (await sibling.listTools()).tools.some((t) => t.name === 'late'),
-          true,
-        );
-        await client.close();
-        await sibling.close();
+        t.after(() => sibling.close());
+
+        const { tools } = await sibling.listTools();
+
+        // A sibling that never had it does not inherit a stale listing.
+        assert.ok(!tools.some((tool) => tool.name === 'late'));
       });
     });
 
@@ -1426,22 +1643,34 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         return listed;
       }
 
-      test('include and exclude choose tools by their final name', async () => {
-        const { schema } = makeTodoSchema();
+      const SELECTION_ROWS: Array<{ label: string; selection: ToolSelection; expected: string[] }> = [
+        {
+          label: 'include',
+          selection: { include: ['todo', 'todos', 'create_todo'] },
+          expected: ['create_todo', 'todo', 'todos'],
+        },
+        {
+          label: 'exclude',
+          selection: { exclude: new Set(['create_todo', 'set_completed']) },
+          expected: ['todo', 'todos'],
+        },
+        {
+          label: 'include and exclude',
+          selection: { include: ['todos', 'todo'], exclude: ['todo'] },
+          expected: ['todos'],
+        },
+      ];
 
-        const factory = createServerFactory({ schema });
+      for (const row of SELECTION_ROWS) {
+        test(`chooses tools by their final name with ${row.label}`, async () => {
+          const { schema } = makeTodoSchema();
+          const factory = createServerFactory({ schema });
 
-        assert.deepEqual(await names(factory(undefined, { include: ['todo', 'todos', 'create_todo'] })), [
-          'create_todo',
-          'todo',
-          'todos',
-        ]);
-        assert.deepEqual(await names(factory(undefined, { exclude: new Set(['create_todo', 'set_completed']) })), [
-          'todo',
-          'todos',
-        ]);
-        assert.deepEqual(await names(factory(undefined, { include: ['todos', 'todo'], exclude: ['todo'] })), ['todos']);
-      });
+          const listed = await names(factory(undefined, row.selection));
+
+          assert.deepEqual(listed, row.expected);
+        });
+      }
 
       test('an empty include offers no tools at all', async () => {
         const { schema } = makeTodoSchema();
@@ -1453,26 +1682,37 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('a selection reaches custom, meta and operation tools, which field rules cannot', async () => {
+      /** A factory with a custom tool, a meta tool and curated operations on top of the generated tools. */
+      const mixedFactory = () => {
         const { schema } = makeTodoSchema();
-        const factory = createServerFactory({
+        return createServerFactory({
           schema,
           metaTools: { tools: ['search'] },
           operations: [TODO_OPERATIONS, TODO_FRAGMENTS],
           tools: [{ name: 'ping', description: 'Answers pong.', handler: () => ({ content: [] }) }],
         });
-        const left = ['ping', 'graphql_search', 'list_todos'];
+      };
 
-        const every = await names(factory());
+      test('offers custom, meta and operation tools when nothing is selected', async () => {
+        const listed = await names(mixedFactory()());
 
-        assert.deepEqual(
-          left.filter((name) => every.includes(name)),
-          left,
-        );
-        assert.deepEqual(
-          await names(factory(undefined, { exclude: left })),
-          every.filter((name) => !left.includes(name)),
-        );
+        assert.deepEqual(listed, [
+          'add_todo',
+          'create_todo',
+          'graphql_search',
+          'list_todos',
+          'one_todo',
+          'ping',
+          'set_completed',
+          'todo',
+          'todos',
+        ]);
+      });
+
+      test('excludes custom, meta and operation tools by name, which field rules cannot', async () => {
+        const listed = await names(mixedFactory()(undefined, { exclude: ['ping', 'graphql_search', 'list_todos'] }));
+
+        assert.deepEqual(listed, ['add_todo', 'create_todo', 'one_todo', 'set_completed', 'todo', 'todos']);
       });
 
       test('a call to a tool left out is answered as one to a tool that does not exist', async () => {
@@ -1532,23 +1772,26 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         };
       }
 
-      const malformed: Array<[string, Record<string, unknown>]> = [
-        ['a wrong scalar type', { limit: 'ten' }],
-        ['an unknown key', { limit: 1, order: 'asc' }],
-        ['a bad enum member', { filter: { title: 't', priority: 'URGENT' } }],
-        ['a missing required subfield', { filter: { title: 't', steps: [{ name: 'a' }] } }],
+      const MALFORMED_ROWS: Array<{ label: string; args: Record<string, unknown> }> = [
+        { label: 'a wrong scalar type', args: { limit: 'ten' } },
+        { label: 'an unknown key', args: { limit: 1, order: 'asc' } },
+        { label: 'a bad enum member', args: { filter: { title: 't', priority: 'URGENT' } } },
+        { label: 'a missing required subfield', args: { filter: { title: 't', steps: [{ name: 'a' }] } } },
       ];
 
-      for (const [label, args] of malformed) {
-        test(`${label} comes back as parseable JSON`, async () => {
-          const { isError, errors } = await callTasks(args);
+      for (const row of MALFORMED_ROWS) {
+        test(`${row.label} comes back as parseable JSON`, async () => {
+          const { isError, errors } = await callTasks(row.args);
 
           assert.equal(isError, true);
-          assert.ok(errors.length >= 1);
-          for (const error of errors) {
-            assert.equal(error.extensions?.code, BAD_INPUT);
-            assert.equal(typeof error.message, 'string');
-          }
+          assert.deepEqual(
+            errors.map((error) => error.extensions?.code),
+            [BAD_INPUT],
+          );
+          assert.deepEqual(
+            errors.map((error) => typeof error.message),
+            ['string'],
+          );
         });
       }
 
@@ -1592,7 +1835,12 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('a custom tool is checked the same way, and a no-argument one still runs', async () => {
+      /**
+       * Connects a client to a server with two custom tools: `ping` takes no arguments, `echo` takes a count.
+       *
+       * @returns The connected client.
+       */
+      function connectCustom(): Promise<Client> {
         const server = createMcpServer({
           schema,
           executor: async () => ({ data: { tasks: [] } }),
@@ -1610,18 +1858,29 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             },
           ],
         });
-        const client = await connect(server);
+        return connect(server);
+      }
 
-        const pong = await client.callTool({ name: 'ping', arguments: {} });
-        assert.equal(bodyOf(pong), 'pong');
+      test('refuses a malformed argument to a custom tool the same way', async (t) => {
+        const client = await connectCustom();
+        t.after(() => client.close());
 
         const bad = await client.callTool({
           name: 'echo',
           arguments: { count: 'two' },
         });
+
         assert.equal(isErrorOf(bad), true);
         assert.equal((JSON.parse(bodyOf(bad)).errors as InputError[])[0].extensions?.code, BAD_INPUT);
-        await client.close();
+      });
+
+      test('still runs a custom tool that takes no arguments', async (t) => {
+        const client = await connectCustom();
+        t.after(() => client.close());
+
+        const pong = await client.callTool({ name: 'ping', arguments: {} });
+
+        assert.equal(bodyOf(pong), 'pong');
       });
 
       test('an unknown tool is still the SDK’s answer to give', async () => {
@@ -1688,16 +1947,6 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       });
 
       test('a curated tool replaces the generated one of the same name, keeping its slot', async () => {
-        const { schema, root } = makeTodoSchema();
-        const generatedOrder = (await (async () => {
-          const client = await connect(
-            createMcpServer({ schema, executor: createLocalExecutor(schema, { rootValue: root }) }),
-          );
-          const names = (await client.listTools()).tools.map((t) => t.name);
-          await client.close();
-          return names;
-        })()) as string[];
-
         const client = await connect(
           curated({
             operations: [
@@ -1707,13 +1956,15 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           }),
         );
         const { tools } = await client.listTools();
+
         // One entry, not two, carrying the curated description — and in the place
         // the generated tool held, because swapping an implementation should not
         // reshuffle a listing an agent may already have read.
         assert.equal(tools.filter((t) => t.name === 'todos').length, 1);
+        // The generated tools' own order.
         assert.deepEqual(
           tools.map((t) => t.name),
-          generatedOrder,
+          ['todo', 'todos', 'create_todo', 'set_completed'],
         );
         assert.match(named(tools, 'todos').description ?? '', /Only the open ones/);
         await client.close();
@@ -1749,21 +2000,34 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('operations and metaTools coexist, and execute still enforces include', async () => {
-        const client = await connect(curated({ include: ['todos'], includeMutations: false, metaTools: true }));
+      const CURATED_WITH_META: Partial<CreateMcpServerOptions> = {
+        include: ['todos'],
+        includeMutations: false,
+        metaTools: true,
+      };
+
+      test('lists curated and meta tools side by side', async (t) => {
+        const client = await connect(curated(CURATED_WITH_META));
+        t.after(() => client.close());
 
         const { tools } = await client.listTools();
-        const names = tools.map((t) => t.name);
 
+        const names = tools.map((tool) => tool.name);
         assert.ok(names.includes('list_todos'), 'the curated tool is missing');
         assert.ok(names.includes('graphql_execute'), 'the meta tools are missing');
+      });
+
+      test('still refuses a field outside include through execute when operations are given', async (t) => {
+        const client = await connect(curated(CURATED_WITH_META));
+        t.after(() => client.close());
+
         const denied = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { id } }' },
         });
+
         assert.equal(isErrorOf(denied), true);
         assert.match(bodyOf(denied), /todo/);
-        await client.close();
       });
 
       test('a document that does not validate is a boot failure, not a call failure', async () => {
@@ -1810,7 +2074,12 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         },
       });
 
-      test('installs extensions on every server it mints, around generated tools', async () => {
+      /**
+       * Connects a client through a factory that installs the audit extension on the todos fixture.
+       *
+       * @returns The connected client and the tool names the extension saw called.
+       */
+      async function connectAudited() {
         const { schema, root } = makeTodoSchema();
         const calls: string[] = [];
         const factory = createMcpServerFactory({
@@ -1819,17 +2088,35 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           extensions: [audit(calls)],
         });
         const client = await connectEra(createMcpHttpHandler(factory));
+        return { client, calls };
+      }
+
+      test('advertises the extensions it installs on the servers it mints', async (t) => {
+        const { client } = await connectAudited();
+        t.after(() => client.close());
 
         const extensions = (client.getServerCapabilities() as { extensions?: Record<string, unknown> }).extensions;
 
         assert.ok(extensions?.['com.example/audit']);
-        const result = await client.callTool({ name: 'todos', arguments: {} });
-        assert.equal(isErrorOf(result), false);
-        assert.deepEqual(calls, ['todos']);
-        await client.close();
       });
 
-      test('scopes each server from the request it answers', async () => {
+      test('runs generated tools through the extensions it installs', async (t) => {
+        const { client, calls } = await connectAudited();
+        t.after(() => client.close());
+
+        const result = await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(isErrorOf(result), false);
+        assert.deepEqual(calls, ['todos']);
+      });
+
+      /**
+       * Connects a client, as user `u3`, through a factory that scopes each server's context and selection from the
+       * request.
+       *
+       * @returns The connected client and the contexts the executor was handed.
+       */
+      async function connectScoped() {
         const { schema, root } = makeTodoSchema();
         const seen: unknown[] = [];
         const local = createLocalExecutor(schema, { rootValue: root });
@@ -1846,16 +2133,29 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             selection: { include: ['todos'] },
           }),
         );
-
         const client = await connectEra(createMcpHttpHandler(factory), { headers: { 'x-user': 'u3' } });
+        return { client, seen };
+      }
+
+      test('narrows each server to the selection scoped from its request', async (t) => {
+        const { client } = await connectScoped();
+        t.after(() => client.close());
+
+        const { tools } = await client.listTools();
 
         assert.deepEqual(
-          (await client.listTools()).tools.map((tool) => tool.name),
+          tools.map((tool) => tool.name),
           ['todos'],
         );
+      });
+
+      test('hands the executor the context scoped from the request', async (t) => {
+        const { client, seen } = await connectScoped();
+        t.after(() => client.close());
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         assert.deepEqual(seen, [{ user: 'u3' }]);
-        await client.close();
       });
 
       test('a plain server factory refuses extensions rather than dropping them', () => {

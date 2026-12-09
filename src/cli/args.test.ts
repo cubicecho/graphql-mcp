@@ -64,22 +64,33 @@ describe('parseCliArgs', () => {
     assert.equal(config.host, '0.0.0.0');
   });
 
-  test('asks for the usage with --help or -h', () => {
-    assert.deepEqual(parseCliArgs(['--help'], {}), { kind: 'help' });
-    assert.deepEqual(parseCliArgs(['-h'], {}), { kind: 'help' });
-  });
+  for (const flag of ['--help', '-h']) {
+    test(`asks for the usage with ${flag}`, () => {
+      const command = parseCliArgs([flag], {});
+
+      assert.deepEqual(command, { kind: 'help' });
+    });
+  }
 
   test('requires --endpoint', () => {
     assert.throws(() => parseCliArgs([], {}), /--endpoint is required/);
   });
 
-  test('refuses an unknown option, surface, transport or port', () => {
-    assert.throws(() => parseCliArgs(['--endpoint', ENDPOINT, '--nope'], {}), /nope/);
-    assert.throws(() => configOf(['--endpoint', ENDPOINT, '--surface', 'all']), /--surface must be one of/);
-    assert.throws(() => configOf(['--endpoint', ENDPOINT, '--transport', 'sse']), /--transport must be one of/);
-    assert.throws(() => configOf(['--endpoint', ENDPOINT, '--port', 'x']), /--port must be/);
-    assert.throws(() => configOf(['--endpoint', ENDPOINT, '--port', '70000']), /--port must be/);
-  });
+  const REFUSED = [
+    { label: 'an unknown option', argv: ['--nope'], error: /nope/ },
+    { label: 'an unknown surface', argv: ['--surface', 'all'], error: /--surface must be one of/ },
+    { label: 'an unknown transport', argv: ['--transport', 'sse'], error: /--transport must be one of/ },
+    { label: 'a port that is not a number', argv: ['--port', 'x'], error: /--port must be/ },
+    { label: 'a port out of range', argv: ['--port', '70000'], error: /--port must be/ },
+  ];
+
+  for (const { label, argv, error } of REFUSED) {
+    test(`refuses ${label}: ${argv.join(' ')}`, () => {
+      const parse = () => parseCliArgs(['--endpoint', ENDPOINT, ...argv], {});
+
+      assert.throws(parse, error);
+    });
+  }
 
   test('merges headers from the file, the environment and the flags, later winning', () => {
     const config = configOf(
@@ -87,6 +98,7 @@ describe('parseCliArgs', () => {
       { [HEADERS_FILE_ENV]: '/secrets/headers', [HEADERS_ENV]: 'x-env=2\nx-file=from-env' },
       { '/secrets/headers': 'authorization=Bearer file\nx-file=1\n' },
     );
+
     assert.deepEqual(config.headers, {
       authorization: 'Bearer flag',
       'x-file': 'from-env',
@@ -101,8 +113,16 @@ describe('parseHeaderLines', () => {
     assert.deepEqual(parseHeaderLines('a=b=c\nB: x:y\n\n  \nc=', 'test'), { a: 'b=c', b: 'x:y', c: '' });
   });
 
-  test('refuses a line with no separator or no name', () => {
-    assert.throws(() => parseHeaderLines('nothing', 'here'), /here: "nothing" is not a header/);
-    assert.throws(() => parseHeaderLines('=value', 'here'), /is not a header/);
-  });
+  const REFUSED_LINES = [
+    { label: 'no separator', text: 'nothing', error: /here: "nothing" is not a header/ },
+    { label: 'no name', text: '=value', error: /is not a header/ },
+  ];
+
+  for (const { label, text, error } of REFUSED_LINES) {
+    test(`refuses a line with ${label}: ${text}`, () => {
+      const parse = () => parseHeaderLines(text, 'here');
+
+      assert.throws(parse, error);
+    });
+  }
 });

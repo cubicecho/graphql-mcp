@@ -37,24 +37,47 @@ describe('loadSchema', () => {
     assert.equal(printSchema(loaded), sdl);
   });
 
-  test('reads introspection JSON from a file, with or without the data wrapper', async () => {
-    const result = introspectionFromSchema(schema);
+  test('reads bare introspection JSON from a file', async () => {
+    const path = file('bare.json', JSON.stringify(introspectionFromSchema(schema)));
 
-    assert.equal(printSchema(await loadSchema(file('bare.json', JSON.stringify(result)))), sdl);
-    assert.equal(printSchema(await loadSchema(file('wrapped.JSON', JSON.stringify({ data: result })))), sdl);
+    const loaded = await loadSchema(path);
+
+    assert.equal(printSchema(loaded), sdl);
+  });
+
+  test('reads introspection JSON wrapped in `data` from a file', async () => {
+    const path = file('wrapped.JSON', JSON.stringify({ data: introspectionFromSchema(schema) }));
+
+    const loaded = await loadSchema(path);
+
+    assert.equal(printSchema(loaded), sdl);
   });
 
   test('refuses a JSON file with no __schema', async () => {
     await assert.rejects(loadSchema(file('empty.json', '{}')), /gave no introspection result/);
   });
 
-  test('introspects an endpoint with the given headers', async () => {
-    const { fetch, seen } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
+  test("builds the schema from an endpoint's introspection result", async () => {
+    const { fetch } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
 
     const loaded = await loadSchema('https://api.example.com/graphql', { fetch, headers: { authorization: 'x' } });
 
     assert.equal(printSchema(loaded), sdl);
+  });
+
+  test('sends the given headers to the endpoint', async () => {
+    const { fetch, seen } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
+
+    await loadSchema('https://api.example.com/graphql', { fetch, headers: { authorization: 'x' } });
+
     assert.equal(seen[0]?.headers.get('authorization'), 'x');
+  });
+
+  test('sends an introspection query to the endpoint', async () => {
+    const { fetch, seen } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
+
+    await loadSchema('https://api.example.com/graphql', { fetch, headers: { authorization: 'x' } });
+
     assert.match((await seen[0]?.text()) ?? '', /__schema/);
   });
 

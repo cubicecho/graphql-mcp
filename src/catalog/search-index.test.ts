@@ -4,21 +4,27 @@ import { buildSchema } from 'graphql';
 import { buildSearchIndex, searchWords } from './search-index.ts';
 
 describe('searchWords', () => {
-  test('splits camelCase, PascalCase, acronyms and snake_case', () => {
-    assert.deepEqual(searchWords('totalTokens'), ['total', 'token']);
-    assert.deepEqual(searchWords('HTTPServer'), ['http', 'server']);
-    assert.deepEqual(searchWords('run_steps_aggregate'), ['run', 'step', 'aggregate']);
-  });
+  const ROWS: Array<{ behaviour: string; text: string | undefined; expected: string[] }> = [
+    { behaviour: 'splits camelCase', text: 'totalTokens', expected: ['total', 'token'] },
+    { behaviour: 'splits PascalCase with an acronym', text: 'HTTPServer', expected: ['http', 'server'] },
+    { behaviour: 'splits snake_case', text: 'run_steps_aggregate', expected: ['run', 'step', 'aggregate'] },
+    {
+      behaviour: 'drops noise words and one-letter words',
+      text: 'How much is the AI spending on a run?',
+      expected: ['much', 'ai', 'spending', 'run'],
+    },
+    { behaviour: 'folds a plural s', text: 'loans address', expected: ['loan', 'address'] },
+    { behaviour: 'returns nothing for no input', text: undefined, expected: [] },
+    { behaviour: 'returns nothing for input of only noise words', text: 'the of', expected: [] },
+  ];
 
-  test('drops noise words and one-letter words, and folds a plural s', () => {
-    assert.deepEqual(searchWords('How much is the AI spending on a run?'), ['much', 'ai', 'spending', 'run']);
-    assert.deepEqual(searchWords('loans address'), ['loan', 'address']);
-  });
+  for (const { behaviour, text, expected } of ROWS) {
+    test(`${behaviour}: ${String(text)}`, () => {
+      const words = searchWords(text);
 
-  test('returns nothing for empty input', () => {
-    assert.deepEqual(searchWords(undefined), []);
-    assert.deepEqual(searchWords('the of'), []);
-  });
+      assert.deepEqual(words, expected);
+    });
+  }
 });
 
 describe('buildSearchIndex', () => {
@@ -51,7 +57,7 @@ describe('buildSearchIndex', () => {
     assert.equal(index.search(['schema', 'directive']).length, 0);
   });
 
-  test('credits an enum value and a nested input field to the fields that take them', () => {
+  describe('crediting values to the fields that take them', () => {
     const taken = buildSearchIndex(
       buildSchema(/* GraphQL */ `
         enum Sort {
@@ -71,15 +77,21 @@ describe('buildSearchIndex', () => {
       `),
     );
 
-    const newest = taken.search(['newest']).find((hit) => hit.id === 'Sort.NEWEST');
+    test('credits an enum value to the fields that take it', () => {
+      const newest = taken.search(['newest']).find((hit) => hit.id === 'Sort.NEWEST');
 
-    assert.deepEqual(newest?.usedBy, [
-      { type: 'Query', field: 'items', argument: 'filter' },
-      { type: 'Query', field: 'ordered', argument: 'sort' },
-    ]);
-    const after = taken.search(['after']).find((hit) => hit.id === 'Range.after');
-    assert.deepEqual(after?.usedBy, [{ type: 'Query', field: 'items', argument: 'filter' }]);
-    assert.equal(after?.kind, 'inputField');
+      assert.deepEqual(newest?.usedBy, [
+        { type: 'Query', field: 'items', argument: 'filter' },
+        { type: 'Query', field: 'ordered', argument: 'sort' },
+      ]);
+    });
+
+    test('credits a nested input field to the field that takes it', () => {
+      const after = taken.search(['after']).find((hit) => hit.id === 'Range.after');
+
+      assert.deepEqual(after?.usedBy, [{ type: 'Query', field: 'items', argument: 'filter' }]);
+      assert.equal(after?.kind, 'inputField');
+    });
   });
 
   test('indexes an argument under its own name', () => {

@@ -54,6 +54,7 @@ describe('buildOutputSchema leaf types', () => {
 
   test('an unmapped custom scalar falls back to a described any', () => {
     const schema = buildOutputSchema(fieldType('scalar JSON type Query { j: JSON! }', 'j'));
+
     assert.deepEqual(schema.parse({ any: 'thing' }), { any: 'thing' });
   });
 
@@ -68,7 +69,7 @@ describe('buildOutputSchema leaf types', () => {
 });
 
 describe('buildOutputSchema object types', () => {
-  test('scalar leaves are typed and __typename is a literal', () => {
+  test('scalar leaves are typed', () => {
     const schema = buildOutputSchema(fieldType('type T { a: String b: Int! } type Query { t: T! }', 't'));
 
     const shape = unwrap(schema).shape;
@@ -76,6 +77,13 @@ describe('buildOutputSchema object types', () => {
     assert.equal(shape.a.parse('hello'), 'hello');
     assert.equal(shape.b.parse(42), 42);
     assert.throws(() => shape.b.parse('nope'));
+  });
+
+  test('types __typename as the literal type name', () => {
+    const schema = buildOutputSchema(fieldType('type T { a: String b: Int! } type Query { t: T! }', 't'));
+
+    const shape = unwrap(schema).shape;
+
     assert.equal(shape.__typename.parse('T'), 'T');
     assert.throws(() => shape.__typename.parse('Other'));
   });
@@ -140,9 +148,9 @@ describe('buildOutputSchema object types', () => {
 
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 'user'), 10)).shape;
 
-    assert.ok(shape.id);
     // `friends` expands once, and the User inside it drops its own `friends`.
     const friend = unwrap(shape.friends).shape;
+    assert.ok(shape.id);
     assert.ok(friend.id);
     assert.equal(friend.friends, undefined);
   });
@@ -164,7 +172,7 @@ describe('buildOutputSchema abstract types', () => {
     assert.equal(shape.__typename.parse('T'), 'T');
   });
 
-  test('a union accepts any member shape', () => {
+  describe('a union', () => {
     const sdl = `
       type A { x: String! }
       type B { y: Int! }
@@ -172,12 +180,21 @@ describe('buildOutputSchema abstract types', () => {
       type Query { r: R! }
     `;
 
-    const schema = buildOutputSchema(fieldType(sdl, 'r'));
+    test('a union accepts any member shape', () => {
+      const schema = buildOutputSchema(fieldType(sdl, 'r'));
 
-    assert.deepEqual(schema.parse({ x: 'hi', __typename: 'A' }), { x: 'hi', __typename: 'A' });
-    assert.deepEqual(schema.parse({ y: 1, __typename: 'B' }), { y: 1, __typename: 'B' });
-    // `x` belongs to A, so claiming to be B with A's shape fails.
-    assert.throws(() => schema.parse({ x: 'hi', __typename: 'B' }));
+      assert.deepEqual(schema.parse({ x: 'hi', __typename: 'A' }), { x: 'hi', __typename: 'A' });
+      assert.deepEqual(schema.parse({ y: 1, __typename: 'B' }), { y: 1, __typename: 'B' });
+    });
+
+    test("refuses one member's shape under another member's __typename", () => {
+      // `x` belongs to A, so claiming to be B with A's shape fails.
+      const schema = buildOutputSchema(fieldType(sdl, 'r'));
+
+      const parse = () => schema.parse({ x: 'hi', __typename: 'B' });
+
+      assert.throws(parse);
+    });
   });
 });
 
@@ -202,6 +219,7 @@ describe('buildOutputSchema matches real results', () => {
         variables,
         operationName: descriptor.operationName,
       });
+
       assert.equal(result.errors, undefined);
 
       // Keyed by the GraphQL field name (`operationName`), not the tool name —
@@ -223,6 +241,7 @@ describe('buildOutputSchema matches real results', () => {
       variables: { id: 'does-not-exist' },
       operationName: descriptor.operationName,
     });
+
     const data = result.data as Record<string, unknown>;
     assert.equal(data.todo, null);
     assert.equal(descriptor.outputSchema.parse(data.todo), null);
@@ -242,6 +261,7 @@ describe('buildOutputSchema scalar descriptions', () => {
 
   test('an undocumented scalar falls back to its name alone', () => {
     const schema = buildOutputSchema(fieldType('scalar Blob type Query { b: Blob! }', 'b'));
+
     assert.equal(schema.description, 'Custom scalar Blob');
   });
 });
@@ -296,22 +316,23 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
     union Hit = User | Post | Tag
     type Query { user: User node: Node hits: [Hit!]! }
   `;
-  const depths = [1, 2, 3, 4];
-
   const schema = buildSchema(sdl);
+  const MODES = [
+    { label: 'with interfaces as declared', given: undefined },
+    { label: 'with interfaces expanded', given: schema },
+  ];
+
   for (const field of ['user', 'node', 'hits']) {
-    for (const depth of depths) {
-      for (const expanded of [false, true]) {
-        const label = expanded ? 'with interfaces expanded' : 'with interfaces as declared';
+    for (const depth of [1, 2, 3, 4]) {
+      for (const { label, given } of MODES) {
         test(`${field} at depth ${depth}, ${label}, describes exactly the fields it selects`, () => {
           const type = rootField(schema, field).type;
-          const given = expanded ? schema : undefined;
 
           const selection = parse(buildSelectionSet(type, depth, given)).definitions[0];
+          const described = new Set(describedPaths(buildOutputSchema(type, depth, undefined, given)));
 
           assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
           const selected = new Set(selectedPaths(selection.selectionSet));
-          const described = new Set(describedPaths(buildOutputSchema(type, depth, undefined, given)));
           assert.deepEqual([...described].sort(), [...selected].sort());
           assert.ok(selected.size > 0);
         });
@@ -319,13 +340,21 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
     }
   }
 
-  test('an expanded interface is one object per implementation, told apart by __typename', () => {
-    const type = rootField(schema, 'node').type;
-    const output = buildOutputSchema(type, 2, undefined, schema);
+  describe('an expanded interface', () => {
+    const output = buildOutputSchema(rootField(schema, 'node').type, 2, undefined, schema);
 
-    const post = { id: '1', status: null, author: { id: '2', name: null, __typename: 'User' }, __typename: 'Post' };
+    test('an expanded interface is one object per implementation', () => {
+      const post = { id: '1', status: null, author: { id: '2', name: null, __typename: 'User' }, __typename: 'Post' };
 
-    assert.deepEqual(output.parse(post), post);
-    assert.equal(output.safeParse({ id: '1', __typename: 'Nope' }).success, false);
+      const parsed = output.parse(post);
+
+      assert.deepEqual(parsed, post);
+    });
+
+    test('tells the implementations apart by __typename, refusing an unknown one', () => {
+      const result = output.safeParse({ id: '1', __typename: 'Nope' });
+
+      assert.equal(result.success, false);
+    });
   });
 });

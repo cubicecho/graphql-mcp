@@ -80,16 +80,25 @@ function valid(document: string): boolean {
 }
 
 describe('exampleFor', () => {
-  test('follows the path, passes matched arguments and fills an enum value that matched', () => {
-    const example = exampleFor(
-      schema,
-      group(['Query.Page', 'Page.media'], {
-        arguments: ['sort'],
-        evidence: ['Media.averageScore', 'MediaSort.SCORE_DESC'],
-      }),
-    );
+  test('follows the path and passes the matched argument', () => {
+    const matched = group(['Query.Page', 'Page.media'], {
+      arguments: ['sort'],
+      evidence: ['Media.averageScore', 'MediaSort.SCORE_DESC'],
+    });
+
+    const example = exampleFor(schema, matched);
 
     assert.equal(example?.document, 'query($sort: [MediaSort]) { Page { media(sort: $sort) { averageScore id } } }');
+  });
+
+  test('fills an enum value that matched into the variables', () => {
+    const matched = group(['Query.Page', 'Page.media'], {
+      arguments: ['sort'],
+      evidence: ['Media.averageScore', 'MediaSort.SCORE_DESC'],
+    });
+
+    const example = exampleFor(schema, matched);
+
     assert.deepEqual(example?.variables, { sort: ['SCORE_DESC'] });
   });
 
@@ -129,11 +138,19 @@ describe('exampleFor', () => {
     assert.equal(exampleFor(schema, group(['Query.count']))?.document, 'query { count }');
   });
 
-  test('gives nothing for a group no root field reaches, or a path the schema lacks', () => {
-    assert.equal(exampleFor(schema, group([], { owner: 'Media' })), undefined);
-    assert.equal(exampleFor(schema, group(['Query.missing'])), undefined);
-    assert.equal(exampleFor(schema, group(['Media.averageScore'])), undefined);
-  });
+  const UNREACHABLE: Array<{ behaviour: string; matched: SearchGroup }> = [
+    { behaviour: 'a group no root field reaches', matched: group([], { owner: 'Media' }) },
+    { behaviour: 'a root field the schema lacks', matched: group(['Query.missing']) },
+    { behaviour: 'a path that does not start at a root', matched: group(['Media.averageScore']) },
+  ];
+
+  for (const { behaviour, matched } of UNREACHABLE) {
+    test(`gives nothing for ${behaviour}`, () => {
+      const example = exampleFor(schema, matched);
+
+      assert.equal(example, undefined);
+    });
+  }
 
   test('numbers a variable whose name an outer step already took', () => {
     const nested = buildSchema(/* GraphQL */ `

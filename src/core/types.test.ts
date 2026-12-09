@@ -3,19 +3,28 @@ import { describe, test } from 'node:test';
 import { MutationHints, NameCase, NullBranches, OperationKind } from '../index.ts';
 
 describe('closed-set objects', () => {
-  test('each key holds the string an option accepts', () => {
-    assert.deepEqual(OperationKind, { query: 'query', mutation: 'mutation' });
-    assert.deepEqual(NullBranches, { always: 'always', never: 'never' });
-    assert.deepEqual(NameCase, { snake: 'snake', preserve: 'preserve' });
-    assert.deepEqual(MutationHints, { uniform: 'uniform', byName: 'byName' });
-  });
+  const SETS = [
+    { name: 'OperationKind', set: OperationKind, expected: { query: 'query', mutation: 'mutation' } },
+    { name: 'NullBranches', set: NullBranches, expected: { always: 'always', never: 'never' } },
+    { name: 'NameCase', set: NameCase, expected: { snake: 'snake', preserve: 'preserve' } },
+    { name: 'MutationHints', set: MutationHints, expected: { uniform: 'uniform', byName: 'byName' } },
+  ];
 
-  test('a member is assignable where the literal is', () => {
+  for (const { name, set, expected } of SETS) {
+    test(`${name}: each key holds the string an option accepts`, () => {
+      assert.deepEqual(set, expected);
+    });
+  }
+
+  test('accepts a member where the literal is expected', () => {
     const kind: OperationKind = OperationKind.mutation;
 
+    assert.equal(kind, 'mutation');
+  });
+
+  test('accepts the literal where the member is expected', () => {
     const branches: NullBranches = 'never';
 
-    assert.equal(kind, 'mutation');
     assert.equal(branches, NullBranches.never);
   });
 });

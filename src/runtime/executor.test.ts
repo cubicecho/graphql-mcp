@@ -61,9 +61,13 @@ describe('createLocalExecutor', () => {
 });
 
 describe('createHttpExecutor', () => {
-  test('POSTs the operation and returns the parsed JSON', async () => {
+  /**
+   * Runs the `ping` operation through an HTTP executor on a fake fetch, with a token in the call context.
+   *
+   * @returns The executor's result and the requests the fake fetch saw.
+   */
+  async function postPing() {
     const { fetch, seen } = fakeFetch(JSON.stringify({ data: { ping: 'pong' } }));
-
     const exec = createHttpExecutor('http://localhost/graphql', {
       fetch,
       headers: (ctx) => ({ authorization: `Bearer ${(ctx as { token: string }).token}` }),
@@ -74,14 +78,29 @@ describe('createHttpExecutor', () => {
       operationName: 'ping',
       context: { token: 'abc' },
     });
+    return { result, seen };
+  }
+
+  test('returns the parsed JSON of the response', async () => {
+    const { result } = await postPing();
 
     assert.deepEqual(result.data, { ping: 'pong' });
+  });
+
+  test('POSTs the operation to the endpoint', async () => {
+    const { seen } = await postPing();
+
     assert.equal(seen[0]?.url, 'http://localhost/graphql');
     assert.deepEqual(await seen[0]?.json(), {
       query: 'query ping { ping }',
       variables: { a: 1 },
       operationName: 'ping',
     });
+  });
+
+  test('sends the headers built from the call context', async () => {
+    const { seen } = await postPing();
+
     assert.equal(seen[0]?.headers.get('authorization'), 'Bearer abc');
   });
 

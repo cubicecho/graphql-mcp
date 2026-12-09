@@ -167,50 +167,82 @@ describe('buildArgExample', () => {
     assert.equal(buildArgExample(args('created').get('cyclic') as GraphQLArgument), undefined);
   });
 
-  test('depth bounds optional expansion only', () => {
+  test('reaches an optional field within the depth budget', () => {
     const where = args('filtered').get('where') as GraphQLArgument;
 
+    const example = buildArgExample(where, 2);
+
+    assert.equal(example, '{"name":{"eq":"string"}}');
+  });
+
+  test('drops an optional example the depth budget cannot see inside', () => {
     // `where` is optional all the way down, so one level of budget reaches
     // `name` but cannot look inside it — and `{"name":{}}` names a key while
     // showing nothing, so the example is dropped rather than half-built.
-    assert.equal(buildArgExample(where, 2), '{"name":{"eq":"string"}}');
-    assert.equal(buildArgExample(where, 1), undefined);
+    const where = args('filtered').get('where') as GraphQLArgument;
+
+    const example = buildArgExample(where, 1);
+
+    assert.equal(example, undefined);
+  });
+
+  test('expands required fields past the depth budget', () => {
     // Required fields are unaffected by the budget: this one is three deep.
-    assert.equal(
-      buildArgExample(args('created').get('input') as GraphQLArgument, 1),
-      '{"name":"string","done":true,"ratio":0,"id":"string","due":"<DateTime>","tags":["string"]}',
-    );
+    const input = args('created').get('input') as GraphQLArgument;
+
+    const example = buildArgExample(input, 1);
+
+    assert.equal(example, '{"name":"string","done":true,"ratio":0,"id":"string","due":"<DateTime>","tags":["string"]}');
   });
 
   test('depth 0 turns the example off', () => {
     assert.equal(buildArgExample(args('filtered').get('where') as GraphQLArgument, 0), undefined);
   });
 
-  test('a scalar or enum argument gets no example', () => {
-    // The argument line already carries `\`limit\`: \`Int\``; a bare `0` under it
-    // is noise.
-    assert.equal(buildArgExample(args('filtered').get('limit') as GraphQLArgument), undefined);
-    assert.equal(buildArgExample(args('filtered').get('when') as GraphQLArgument), undefined);
+  // The argument line already carries `\`limit\`: \`Int\``; a bare `0` under it
+  // is noise.
+  for (const name of ['limit', 'when']) {
+    test(`gives the scalar argument ${name} no example`, () => {
+      const arg = args('filtered').get(name) as GraphQLArgument;
+
+      const example = buildArgExample(arg);
+
+      assert.equal(example, undefined);
+    });
+  }
+
+  // The description prints that default as a GraphQL literal one line up, and
+  // two literals in two syntaxes read as one.
+  for (const { label, name } of [
+    { label: 'an object', name: 'where' },
+    { label: 'a list', name: 'tags' },
+  ]) {
+    test(`gives an argument with ${label} default no example: ${name}`, () => {
+      const arg = args('prefilled').get(name) as GraphQLArgument;
+
+      const example = buildArgExample(arg);
+
+      assert.equal(example, undefined);
+    });
+  }
+
+  test('drops an example that outgrows the budget rather than truncating it', () => {
+    const wide = args('created').get('wide') as GraphQLArgument;
+
+    const example = buildArgExample(wide);
+
+    assert.equal(example, undefined);
   });
 
-  test('an argument with an object or list default gets no example', () => {
-    // The description prints that default as a GraphQL literal one line up, and
-    // two literals in two syntaxes read as one.
-    const prefilled = args('prefilled');
-
-    assert.equal(buildArgExample(prefilled.get('where') as GraphQLArgument), undefined);
-    assert.equal(buildArgExample(prefilled.get('tags') as GraphQLArgument), undefined);
-  });
-
-  test('an example that outgrows the budget is dropped, not truncated', () => {
-    const created = args('created');
-
-    assert.equal(buildArgExample(created.get('wide') as GraphQLArgument), undefined);
+  test('renders the same shape when it is narrow enough', () => {
     // The same shape renders fine narrower, so it is the length that
-    // disqualified it and not a rendering failure.
-    const narrow = buildArgExample(created.get('narrow') as GraphQLArgument);
-    assert.equal(narrow, '{"a":{"eq":"string"}}');
-    assert.ok((narrow as string).length < TOOL_DEFAULTS.maxExampleChars);
+    // disqualified the wide one and not a rendering failure.
+    const narrow = args('created').get('narrow') as GraphQLArgument;
+
+    const example = buildArgExample(narrow);
+
+    assert.equal(example, '{"a":{"eq":"string"}}');
+    assert.ok((example as string).length < TOOL_DEFAULTS.maxExampleChars);
   });
 });
 

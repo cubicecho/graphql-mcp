@@ -5,14 +5,28 @@ import { bodyOf, payloadOf } from '../core/fixtures.test.ts';
 import { clamp, invalidDocumentResult, runExecutor, type TruncationRecord, text, toCallToolResult } from './result.ts';
 
 describe('toCallToolResult failure signalling', () => {
-  test('a clean result is not an error and carries no errors key', () => {
+  test('a clean result is not an error', () => {
     const result = toCallToolResult({ data: { todo: { id: '1' } } });
 
     assert.equal(result.isError, false);
-    const payload = payloadOf(result);
-    assert.deepEqual(payload.data, { todo: { id: '1' } });
-    assert.equal('errors' in payload, false);
-    assert.equal('note' in payload, false);
+  });
+
+  test("passes a clean result's data through", () => {
+    const result = toCallToolResult({ data: { todo: { id: '1' } } });
+
+    assert.deepEqual(payloadOf(result).data, { todo: { id: '1' } });
+  });
+
+  test('gives a clean result no errors key', () => {
+    const result = toCallToolResult({ data: { todo: { id: '1' } } });
+
+    assert.equal('errors' in payloadOf(result), false);
+  });
+
+  test('gives a clean result no note', () => {
+    const result = toCallToolResult({ data: { todo: { id: '1' } } });
+
+    assert.equal('note' in payloadOf(result), false);
   });
 
   test('errors with no data are a real failure', () => {
@@ -63,6 +77,7 @@ describe('toCallToolResult failure signalling', () => {
 
   test('data present with no errors gets no partial note', () => {
     const result = toCallToolResult({ data: { a: 1 } });
+
     assert.equal('note' in payloadOf(result), false);
   });
 });
@@ -83,16 +98,23 @@ describe('toCallToolResult error condensing', () => {
 
   test('drops locations, which point into a query the agent cannot see', () => {
     const error = payloadOf(toCallToolResult(raw)).errors[0];
+
     assert.equal('locations' in error, false);
   });
 
-  test('keeps message, path, and extensions', () => {
-    const error = payloadOf(toCallToolResult(raw)).errors[0];
+  const KEPT = [
+    { key: 'message', expected: 'Unauthorized' },
+    { key: 'path', expected: ['viewer'] },
+    { key: 'extensions', expected: { code: 'UNAUTHENTICATED' } },
+  ];
 
-    assert.equal(error.message, 'Unauthorized');
-    assert.deepEqual(error.path, ['viewer']);
-    assert.deepEqual(error.extensions, { code: 'UNAUTHENTICATED' });
-  });
+  for (const { key, expected } of KEPT) {
+    test(`keeps the ${key}`, () => {
+      const error = payloadOf(toCallToolResult(raw)).errors[0];
+
+      assert.deepEqual(error[key], expected);
+    });
+  }
 
   test('drops an empty extensions object, which graphql-js sets on every error', () => {
     // A real `GraphQLError` from the local executor always carries `extensions`,
@@ -103,40 +125,77 @@ describe('toCallToolResult error condensing', () => {
         errors: [{ message: 'kaboom', path: ['boom'], extensions: {} }],
       }),
     ).errors[0];
+
     assert.deepEqual(error, { message: 'kaboom', path: ['boom'] });
   });
 
   test('drops an empty path array too', () => {
     const error = payloadOf(toCallToolResult({ data: null, errors: [{ message: 'kaboom', path: [] }] })).errors[0];
+
     assert.deepEqual(error, { message: 'kaboom' });
   });
 
   test('omits path and extensions when absent rather than emitting nulls', () => {
     const error = payloadOf(toCallToolResult({ data: null, errors: [{ message: 'plain' }] })).errors[0];
+
     assert.deepEqual(error, { message: 'plain' });
   });
 });
 
 describe('toCallToolResult size clamping', () => {
-  test('a large result drops rows and says how many, and still parses', () => {
-    const rows = Array.from({ length: 500 }, (_, i) => ({ id: `row-${i}`, blob: 'x'.repeat(100) }));
-    const result = toCallToolResult({ data: { rows } }, 2_000);
+  describe('a large result', () => {
+    /** Five hundred rows of about a hundred characters each, clamped to 2,000 characters. */
+    const clampedRows = () => {
+      const rows = Array.from({ length: 500 }, (_, i) => ({ id: `row-${i}`, blob: 'x'.repeat(100) }));
+      return toCallToolResult({ data: { rows } }, 2_000);
+    };
+    const payloadOfRows = (result: ReturnType<typeof clampedRows>) =>
+      payloadOf(result) as { data: { rows: unknown[] }; truncated: TruncationRecord };
 
-    const body = bodyOf(result);
+    test('fits the body inside the budget', () => {
+      const result = clampedRows();
 
-    assert.ok(body.length <= 2_000, `expected a body inside the budget, got ${body.length}`);
-    // The point of the whole exercise: a client can still parse it. Slicing the
-    // serialization cut mid-token, so the body a `JSON.parse` client got back
-    // was a `SyntaxError` rather than either the rows or the advice.
-    const payload = payloadOf(result) as { data: { rows: unknown[] }; truncated: TruncationRecord };
-    assert.ok(payload.data.rows.length > 0, 'kept no rows at all');
-    assert.ok(payload.data.rows.length < 500, 'dropped nothing');
-    // Counted, not just flagged: an agent needs the scale to judge whether to
-    // page or to narrow, and every row it did get is a whole row.
-    assert.equal(payload.truncated.droppedItems, 500 - payload.data.rows.length);
-    assert.equal(payload.truncated.totalItems, 500);
-    assert.deepEqual(payload.data.rows[0], { id: 'row-0', blob: 'x'.repeat(100) });
-    assert.equal(result.isError, false);
+      const body = bodyOf(result);
+
+      assert.ok(body.length <= 2_000, `expected a body inside the budget, got ${body.length}`);
+    });
+
+    test('drops rows but keeps some, in a body that still parses', () => {
+      // The point of the whole exercise: a client can still parse it. Slicing the
+      // serialization cut mid-token, so the body a `JSON.parse` client got back
+      // was a `SyntaxError` rather than either the rows or the advice.
+      const result = clampedRows();
+
+      const payload = payloadOfRows(result);
+
+      assert.ok(payload.data.rows.length > 0, 'kept no rows at all');
+      assert.ok(payload.data.rows.length < 500, 'dropped nothing');
+    });
+
+    test('counts the rows it dropped against the total', () => {
+      // Counted, not just flagged: an agent needs the scale to judge whether to
+      // page or to narrow.
+      const result = clampedRows();
+
+      const payload = payloadOfRows(result);
+
+      assert.equal(payload.truncated.droppedItems, 500 - payload.data.rows.length);
+      assert.equal(payload.truncated.totalItems, 500);
+    });
+
+    test('keeps every row it returns whole', () => {
+      const result = clampedRows();
+
+      const payload = payloadOfRows(result);
+
+      assert.deepEqual(payload.data.rows[0], { id: 'row-0', blob: 'x'.repeat(100) });
+    });
+
+    test('does not flag a clamped result as an error', () => {
+      const result = clampedRows();
+
+      assert.equal(result.isError, false);
+    });
   });
 
   test('rows are dropped evenly, so the result keeps its shape', () => {
@@ -147,7 +206,8 @@ describe('toCallToolResult size clamping', () => {
 
     const data = (payloadOf(result) as { data: { tasks: unknown[]; runs: unknown[] } }).data;
 
-    assert.ok(data.tasks.length > 0 && data.runs.length > 0);
+    assert.ok(data.tasks.length > 0);
+    assert.ok(data.runs.length > 0);
     assert.equal(data.tasks.length, data.runs.length);
   });
 
@@ -162,10 +222,15 @@ describe('toCallToolResult size clamping', () => {
     assert.match(payload.truncated.advice, /narrow the query/);
   });
 
-  test('a result within budget is left untouched and stays parseable', () => {
+  test('a result within budget is left untouched', () => {
     const result = toCallToolResult({ data: { a: 1 } }, RESULT_DEFAULTS.maxChars);
 
     assert.deepEqual(payloadOf(result).data, { a: 1 });
+  });
+
+  test('adds no truncation record to a result within budget', () => {
+    const result = toCallToolResult({ data: { a: 1 } }, RESULT_DEFAULTS.maxChars);
+
     assert.equal((payloadOf(result) as { truncated?: unknown }).truncated, undefined);
   });
 });
@@ -173,52 +238,85 @@ describe('toCallToolResult size clamping', () => {
 describe('a clamped result keeps its diagnostics', () => {
   const rows = () => Array.from({ length: 400 }, (_, i) => ({ id: `row-${i}`, blob: 'y'.repeat(80) }));
 
-  test('errors survive a clamp, and so does the failure flag', () => {
+  describe('a failure clamped to 2,000 characters', () => {
     // `errors` serializes after `data`, so a clamp that sliced the string threw
     // away the whole reason the call failed and left `isError` pointing at a
     // body that no longer said anything about it.
-    const result = toCallToolResult(
-      { data: null, errors: [{ message: 'permission denied', extensions: { code: 'FORBIDDEN' } }] },
-      2_000,
-    );
+    const clampedFailure = () =>
+      toCallToolResult(
+        { data: null, errors: [{ message: 'permission denied', extensions: { code: 'FORBIDDEN' } }] },
+        2_000,
+      );
 
-    const payload = payloadOf(result) as { errors: Array<Record<string, unknown>> };
+    test('errors survive a clamp', () => {
+      const result = clampedFailure();
 
-    assert.equal(result.isError, true);
-    assert.equal(payload.errors[0].message, 'permission denied');
-    assert.deepEqual(payload.errors[0].extensions, { code: 'FORBIDDEN' });
+      const payload = payloadOf(result) as { errors: Array<Record<string, unknown>> };
+
+      assert.equal(payload.errors[0].message, 'permission denied');
+      assert.deepEqual(payload.errors[0].extensions, { code: 'FORBIDDEN' });
+    });
+
+    test('keeps the failure flag', () => {
+      const result = clampedFailure();
+
+      assert.equal(result.isError, true);
+    });
   });
 
-  test('a partial result keeps both its note and its errors after clamping', () => {
-    const result = toCallToolResult(
-      { data: { rows: rows() }, errors: [{ message: 'owner resolver failed', path: ['rows', 3] }] },
-      2_000,
-    );
+  describe('a partial result clamped to 2,000 characters', () => {
+    const clampedPartial = () =>
+      toCallToolResult(
+        { data: { rows: rows() }, errors: [{ message: 'owner resolver failed', path: ['rows', 3] }] },
+        2_000,
+      );
+    const partialPayloadOf = (result: ReturnType<typeof clampedPartial>) =>
+      payloadOf(result) as {
+        data: { rows: unknown[] };
+        errors: unknown[];
+        note: string;
+        truncated: TruncationRecord;
+      };
 
-    const payload = payloadOf(result) as {
-      data: { rows: unknown[] };
-      errors: unknown[];
-      note: string;
-      truncated: TruncationRecord;
-    };
+    test('is still not a failure', () => {
+      // Partial success: rows came back, so this is not a failure — but the agent
+      // has to be told the nulls it sees are failures and not absent data.
+      const result = clampedPartial();
 
-    // Partial success: rows came back, so this is not a failure — but the agent
-    // has to be told the nulls it sees are failures and not absent data.
-    assert.equal(result.isError, false);
-    assert.match(payload.note, /Partial result/);
-    assert.equal(payload.errors.length, 1);
-    assert.ok(payload.data.rows.length > 0);
-    assert.equal(payload.truncated.totalItems, 400);
+      assert.equal(result.isError, false);
+    });
+
+    test('keeps its note', () => {
+      const result = clampedPartial();
+
+      assert.match(partialPayloadOf(result).note, /Partial result/);
+    });
+
+    test('keeps its errors', () => {
+      const result = clampedPartial();
+
+      assert.equal(partialPayloadOf(result).errors.length, 1);
+    });
+
+    test('keeps some of its rows and counts them all', () => {
+      const result = clampedPartial();
+
+      const payload = partialPayloadOf(result);
+
+      assert.ok(payload.data.rows.length > 0);
+      assert.equal(payload.truncated.totalItems, 400);
+    });
   });
 
-  test('every clamped body parses, across a range of budgets', () => {
-    // The bisection lands on a different row count at each budget; none of them
-    // may produce a body a client cannot read.
-    for (const budget of [80, 200, 500, 1_000, 5_000, 20_000]) {
+  // The bisection lands on a different row count at each budget; none of them
+  // may produce a body a client cannot read.
+  for (const budget of [80, 200, 500, 1_000, 5_000, 20_000]) {
+    test(`every clamped body parses, across a range of budgets: ${budget}`, () => {
       const result = toCallToolResult({ data: { rows: rows() } }, budget);
+
       assert.doesNotThrow(() => payloadOf(result), `budget ${budget} produced unparseable JSON`);
-    }
-  });
+    });
+  }
 
   test('a clamp rewrites objects but leaves non-plain values alone', () => {
     // A `Date` (or any class instance) walked field-by-field would come back as
@@ -253,6 +351,7 @@ describe('runExecutor', () => {
 
   test('passes a successful result straight through', async () => {
     const result = await runExecutor(async () => ({ data: { a: 1 } }), request);
+
     assert.deepEqual(result, { data: { a: 1 } });
   });
 
@@ -262,8 +361,10 @@ describe('runExecutor', () => {
     }, request);
 
     assert.deepEqual(result, { errors: [{ message: 'ECONNREFUSED 127.0.0.1:4000' }] });
+
     // The whole point: this still round-trips through the normal formatter.
     const body = bodyOf(toCallToolResult(result));
+
     assert.equal(JSON.parse(body).errors[0].message, 'ECONNREFUSED 127.0.0.1:4000');
   });
 
@@ -271,6 +372,7 @@ describe('runExecutor', () => {
     const result = await runExecutor(async () => {
       throw 'gateway timeout';
     }, request);
+
     assert.deepEqual(result, { errors: [{ message: 'gateway timeout' }] });
   });
 
@@ -278,6 +380,7 @@ describe('runExecutor', () => {
     const result = await runExecutor(async () => {
       throw {};
     }, request);
+
     assert.match((result.errors ?? [])[0].message, /executor failed/);
   });
 });
@@ -320,6 +423,7 @@ describe('runExecutor request shaping', () => {
 describe('truncation hints', () => {
   test('clamp appends a hint to the note', () => {
     const clamped = clamp('a'.repeat(30), 10, 'This field paginates: pass `first`.');
+
     assert.match(clamped, /narrow the query or request fewer fields\. This field paginates/);
   });
 
@@ -337,15 +441,21 @@ describe('truncation hints', () => {
 
   test('a result inside the budget carries no note and so no hint', () => {
     const result = toCallToolResult({ data: { ok: true } }, 10_000, 'This field paginates.');
+
     assert.doesNotMatch(bodyOf(result), /paginates/);
   });
 });
 
 describe('invalidDocumentResult', () => {
-  test('lists the messages, and no heading when no type is involved', () => {
+  test('marks an invalid document as an error', () => {
     const result = invalidDocumentResult(['Bad.', 'Worse.'], [], 'Look it up.');
 
     assert.equal(result.isError, true);
+  });
+
+  test('lists the messages, and no heading when no type is involved', () => {
+    const result = invalidDocumentResult(['Bad.', 'Worse.'], [], 'Look it up.');
+
     assert.equal(bodyOf(result), 'Invalid document:\n- Bad.\n- Worse.');
   });
 
