@@ -278,6 +278,18 @@ that touch a change before making it, and keep them true. What always holds is l
   only the *function* form and leaves the object for `branchesAt`, and
   `withOperations`' `typeof === 'function'` test drops the field callback while
   passing the object through on purpose.
+- **`{ byParent }` keys on the input object a field sits in (`branchesAt`, issue
+  #29).** `{ byType }` cannot reach a filter's leaves: `StringFilter.eq` is a
+  `String` position, and a rule on `String` hits every input type alike. Keying
+  by the parent is the "pure function of the containing input type" named
+  above, so it is memo- and id-safe: `baseToZod` passes the type it is building
+  as `parent`, the leaf wrapper is part of that type's one memoized body, and
+  nothing else varies it. Root arguments have no parent, so they fall to a
+  `byType` given beside `byParent` (it decides *only* root arguments there,
+  never input fields), then to the default; a per-field callback returning
+  different objects is how they vary by field or kind. The two forms are
+  combined rather than exclusive because that `byType` is the only per-type
+  answer a root argument can have; `'byParent' in setting` is the switch.
 - **`inputField` prunes during the walk, not after it (`zod-schema.ts`).** The
   cost `nullBranches` compresses is sometimes a field that should not be
   advertised at all: a generated CRUD schema emits a relation filter per foreign

@@ -230,6 +230,21 @@ describe('buildOperationTools', () => {
     assert.doesNotMatch(tool.description, /`OPEN`; an explicit `null`/);
   });
 
+  test('carries a per-parent mode over, deciding variables by its byType', () => {
+    // A variable sits in no input object, so only the `byType` beside `byParent` reaches it.
+    const document = `query listTasks($status: Status, $limit: Int) {
+      tasks(status: $status, limit: $limit) { id }
+    }`;
+    const [tool] = tasks(document, {
+      nullBranches: { byParent: () => 'never', byType: (type) => (type.name === 'Status' ? 'never' : 'always') },
+    });
+
+    const rendered = renderedInput(tool.inputSchema);
+
+    assert.doesNotMatch(rendered, /"status":\{"anyOf"/);
+    assert.match(rendered, /"limit":\{"anyOf"/);
+  });
+
   test('gives a paging operation the same truncation hint a field would get', () => {
     const document = `query listTasks($limit: Int, $offset: Int) {
       tasks(limit: $limit, offset: $offset) { id }
