@@ -23,7 +23,7 @@ import type { GraphqlError, GraphqlExecutor, GraphqlRequest, GraphqlResult } fro
  *
  * @param value - The text to clamp.
  * @param maxChars - Character budget.
- * @param hint - Optional extra advice appended to the note — {@link paginationHint}
+ * @param [hint] - Optional extra advice appended to the note — {@link paginationHint}
  *   supplies one naming the field's paging argument.
  * @returns `value` unchanged when it fits, otherwise its first `maxChars` characters followed by the note.
  */
@@ -137,7 +137,7 @@ const PARTIAL_NOTE = 'Partial result: some fields failed and are null in `data`;
  *
  * @param result - The executor's GraphQL result.
  * @param maxChars - Character budget before truncation.
- * @param hint - Optional advice added to the `truncated` record — {@link paginationHint}
+ * @param [hint] - Optional advice added to the `truncated` record — {@link paginationHint}
  *   supplies one naming the field's paging argument.
  * @returns A tool result whose one text block is the JSON envelope, with `isError` set as described above.
  */

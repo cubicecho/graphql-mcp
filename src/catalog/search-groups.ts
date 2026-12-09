@@ -40,6 +40,7 @@ export interface SearchGroup {
    * what a document reads, then input fields and enum values, each best first.
    */
   evidence: string[];
+  /** The group's rank: its hits' scores, weighted, less a penalty for depth. Only the order means anything. */
   score: number;
 }
 

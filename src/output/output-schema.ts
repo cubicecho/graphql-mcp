@@ -43,7 +43,7 @@ import { implementationFields, implementationsOf, type ReturnedField, returnedFi
  * @param maxDepth - How many object levels deep to describe. `1` = leaf fields of
  *   the return type only; `2` (default) also expands one level of nested objects.
  *   Pass the same value used for the selection set.
- * @param scalars - Optional scalar mapping, so custom scalars are typed on the
+ * @param [scalars] - Optional scalar mapping, so custom scalars are typed on the
  *   output side the same way they are on the input side.
  * @param [schema] - The schema `type` belongs to; pass the one the selection set was built with, so an interface is
  *   described per implementation exactly when it was selected that way.

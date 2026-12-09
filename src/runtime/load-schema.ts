@@ -38,7 +38,7 @@ export interface LoadSchemaOptions {
  * wrapper; any other path is read as SDL.
  *
  * @param source - The endpoint URL, or the path of a `.graphql` or `.json` file.
- * @param options - Headers, `fetch`, the cancel signal and the time limit for the introspection request.
+ * @param [options] - Headers, `fetch`, the cancel signal and the time limit for the introspection request.
  * @returns The schema, without resolvers.
  * @throws When the endpoint fails or refuses introspection, or the file is not a schema.
  */

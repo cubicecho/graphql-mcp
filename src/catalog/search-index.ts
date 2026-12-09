@@ -29,6 +29,7 @@ export type SearchHitKind = 'type' | 'field' | 'argument' | 'inputField' | 'enum
 export interface FieldUse {
   /** The object or interface type that holds the field. */
   type: string;
+  /** The field's name. */
   field: string;
   /** The argument through which the field takes the match, for an argument, input field or enum value. */
   argument?: string;
@@ -38,6 +39,7 @@ export interface FieldUse {
 export interface SearchHit {
   /** `Type`, `Type.field`, `Type.field(argument)` or `Enum.VALUE`. */
   id: string;
+  /** What the hit names: a type, field, argument, input field or enum value. */
   kind: SearchHitKind;
   /** The type the member belongs to. */
   type: string;

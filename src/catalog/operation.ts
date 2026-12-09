@@ -38,7 +38,7 @@ export interface BuiltOperation {
  *
  * @param kind - `'query'` or `'mutation'` — becomes the operation keyword.
  * @param field - The root field to wrap.
- * @param selectionDepth - Passed through to {@link buildSelectionSet} (default `2`).
+ * @param [selectionDepth] - Passed through to {@link buildSelectionSet}; `TOOL_DEFAULTS.selectionDepth` when absent.
  * @param [schema] - Passed through to {@link buildSelectionSet}, so an interface return type selects each
  *   implementation's fields.
  * @returns The {@link BuiltOperation}.

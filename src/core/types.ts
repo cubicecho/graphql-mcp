@@ -23,7 +23,9 @@ export type OperationKind = (typeof OperationKind)[keyof typeof OperationKind];
 
 /** A single GraphQL error, mirroring the spec's error shape. */
 export interface GraphqlError {
+  /** What went wrong, for a person or a model to read. */
   message: string;
+  /** The response path of the field that failed, when one did. */
   path?: ReadonlyArray<string | number>;
   // biome-ignore lint/suspicious/noExplicitAny: GraphQL errors carry arbitrary extensions
   [key: string]: any;
@@ -31,7 +33,9 @@ export interface GraphqlError {
 
 /** A GraphQL execution result, mirroring the spec's `{ data, errors }` envelope. */
 export interface GraphqlResult {
+  /** The fields that resolved; `null` when execution could not start. */
   data?: Record<string, unknown> | null;
+  /** Errors from parsing, validation or resolvers. */
   errors?: ReadonlyArray<GraphqlError>;
 }
 
@@ -72,10 +76,15 @@ export type GraphqlExecutor = (request: GraphqlRequest) => Promise<GraphqlResult
  * the type helpers don't depend on SDK internals); all fields are optional.
  */
 export interface ToolAnnotations {
+  /** A display name for the tool. */
   title?: string;
+  /** The tool changes nothing. */
   readOnlyHint?: boolean;
+  /** The tool may delete or overwrite data; meaningful only when it is not read-only. */
   destructiveHint?: boolean;
+  /** Calling it again with the same arguments changes nothing more; meaningful only when it is not read-only. */
   idempotentHint?: boolean;
+  /** The tool reaches entities outside a closed set, such as the web. */
   openWorldHint?: boolean;
 }
 

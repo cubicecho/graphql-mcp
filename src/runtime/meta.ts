@@ -62,26 +62,45 @@ export type MetaToolName = (typeof META_TOOL_NAMES)[number];
 
 /** Options for {@link buildMetaTools}. */
 export interface MetaToolsOptions {
-  /** Which meta tools to expose. Default: all four. */
+  /**
+   * Which meta tools to expose.
+   *
+   * @defaultValue all four
+   */
   tools?: MetaToolName[];
-  /** Prefix for the tool names. Default `'graphql_'`. */
+  /**
+   * Prefix for the tool names.
+   *
+   * @defaultValue `META_DEFAULTS.prefix`
+   */
   prefix?: string;
   /**
-   * Restrict which root fields `execute` may call, in `compileRules` syntax.
-   * Defaults to the server's own `include`/`exclude` so the raw-document path
-   * can't reach past the generated tool surface.
+   * Restrict which root fields `execute` may call, in `compileRules` syntax, so the raw-document path can't reach
+   * past the generated tool surface.
+   *
+   * @defaultValue the server's own `include`/`exclude`
    */
   include?: string[];
   /** Root fields `execute` must refuse. Wins over `include` and `filter`. */
   exclude?: string[];
   /**
-   * Let `execute` call a root field only when this returns `true`. Defaults to the
-   * server's own `filter`. A field marked `extensions.mcp.hidden` is refused either way.
+   * Let `execute` call a root field only when this returns `true`. A field marked `extensions.mcp.hidden` is
+   * refused either way.
+   *
+   * @defaultValue the server's own `filter`
    */
   filter?: (field: AnyGraphQLField, kind: OperationKind) => boolean;
-  /** Let `execute` run mutations. Defaults to the server's `includeMutations`. */
+  /**
+   * Let `execute` run mutations.
+   *
+   * @defaultValue the server's `includeMutations`, else `META_DEFAULTS.allowMutations`
+   */
   allowMutations?: boolean;
-  /** Character budget for a meta-tool result before truncation. Default `50_000`. */
+  /**
+   * Character budget for a meta-tool result before truncation.
+   *
+   * @defaultValue `RESULT_DEFAULTS.maxChars`
+   */
   maxChars?: number;
 }
 
@@ -105,7 +124,7 @@ export interface MetaToolDeps {
  * register alongside (or instead of) the generated per-field tools.
  *
  * @param deps - Schema, executor, and context resolution.
- * @param options - Which tools, naming, and the rules `execute` enforces.
+ * @param [options] - Which tools, naming, and the rules `execute` enforces.
  * @returns One {@link CustomTool} per requested meta tool.
  */
 export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {}): CustomTool[] {

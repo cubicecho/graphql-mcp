@@ -76,11 +76,19 @@ export type OperationsInput = OperationSource | ReadonlyArray<OperationSource>;
  * document instead of decorating it.
  */
 export interface BuildOperationToolsOptions {
-  /** Tool naming from the operation name. Default `'snake'` (`listTodos` → `list_todos`). */
+  /**
+   * Tool naming from the operation name (`listTodos` → `list_todos`).
+   *
+   * @defaultValue `'snake'`
+   */
   nameCase?: NameCase;
   /** Zod schemas for GraphQL scalars, keyed by scalar name (or a resolver). */
   scalars?: ScalarMapping;
-  /** Whether nullable variables advertise an explicit `null` branch. Default `'always'`. */
+  /**
+   * Whether nullable variables advertise an explicit `null` branch.
+   *
+   * @defaultValue `TOOL_DEFAULTS.nullBranches`
+   */
   nullBranches?: NullBranchesSetting;
   /**
    * Prune fields from the input types these tools advertise. Return `false` to
@@ -93,7 +101,11 @@ export interface BuildOperationToolsOptions {
    * ways across the listing.
    */
   inputField?: InputFieldFilter;
-  /** How a mutation's write hints are derived. Default `'uniform'`. */
+  /**
+   * How a mutation's write hints are derived.
+   *
+   * @defaultValue `'uniform'`
+   */
   mutationHints?: MutationHints;
   /**
    * How deep a variable's `shape:` example expands, `0` to omit them. Default

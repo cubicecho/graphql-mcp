@@ -50,11 +50,17 @@ export type ToolHandler = (args: Record<string, unknown>, extra: unknown) => Cal
  * tool; otherwise it's added. Omit `inputSchema` for a no-argument tool.
  */
 export interface CustomTool {
+  /** The tool's name; a generated tool with this name is replaced. */
   name: string;
+  /** A display name for the tool. */
   title?: string;
+  /** What the tool does, written for the model that picks it. */
   description: string;
+  /** The arguments, as a Zod shape; leave it out for a tool that takes none. */
   inputSchema?: ZodShape;
+  /** Behaviour hints such as `readOnlyHint`. */
   annotations?: ToolAnnotations;
+  /** Answers a call with the validated arguments and the SDK's per-request context. */
   handler: ToolHandler;
 }
 
@@ -73,13 +79,22 @@ export type ServerDecorator = (server: McpServer) => void;
 export interface CreateMcpServerOptions extends BuildToolsOptions {
   /** The GraphQL schema to expose. */
   schema: GraphQLSchema;
-  /** MCP server name advertised to clients. Default `'graphql-mcp-server'`. */
+  /**
+   * MCP server name advertised to clients.
+   *
+   * @defaultValue `SERVER_DEFAULTS.name`
+   */
   name?: string;
-  /** MCP server version advertised to clients. Default: this package's version. */
+  /**
+   * MCP server version advertised to clients.
+   *
+   * @defaultValue this package's version
+   */
   version?: string;
   /**
-   * Where tool operations run. Default: {@link createLocalExecutor} against
-   * `schema`. Swap in {@link createHttpExecutor} to forward to a separate server.
+   * Where tool operations run. Swap in {@link createHttpExecutor} to forward to a separate server.
+   *
+   * @defaultValue {@link createLocalExecutor} against `schema`
    */
   executor?: GraphqlExecutor;
   /**
@@ -121,8 +136,9 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
   /**
    * Character budget for a tool result before it is truncated (with a note
    * saying how much was cut). Guards an agent's context against a field that
-   * returns a large collection. Default `50_000`; also the default for
-   * {@link MetaToolsOptions.maxChars}.
+   * returns a large collection. Also the default for {@link MetaToolsOptions.maxChars}.
+   *
+   * @defaultValue `RESULT_DEFAULTS.maxChars`
    */
   maxChars?: number;
   /**
@@ -239,7 +255,7 @@ export type ScopeForRequest = (
  * ```
  *
  * @param options - Schema, executor, context, tool options and extensions.
- * @param scopeFor - Chooses each server's context and tools; omitted, every server gets the options' context and
+ * @param [scopeFor] - Chooses each server's context and tools; omitted, every server gets the options' context and
  *   every tool.
  * @returns A factory for `serveStdio` or `createMcpHttpHandler`.
  */
