@@ -175,6 +175,31 @@ export function toCallToolResult(
 }
 
 /**
+ * {@link toCallToolResult} with the envelope also attached as `structuredContent`, for a tool that registers
+ * `resultEnvelopeSchema` as its output schema. A failed result (`isError`) gets none, as the SDK does not validate it.
+ *
+ * `structuredContent` is parsed back from the text body, so the two never disagree, truncation included, and a
+ * value JSON would rewrite (a `Date`, a class instance) arrives as the JSON the text carries.
+ *
+ * @param result - The executor's GraphQL result.
+ * @param maxChars - Character budget before truncation.
+ * @param [hint] - Optional advice added to the `truncated` record, as for {@link toCallToolResult}.
+ * @returns The tool result, with `structuredContent` unless `isError` is set.
+ */
+export function toStructuredResult(
+  result: GraphqlResult,
+  maxChars = RESULT_DEFAULTS.maxChars,
+  hint?: string,
+): CallToolResult {
+  const plain = toCallToolResult(result, maxChars, hint);
+  const [block] = plain.content;
+  if (plain.isError || block?.type !== 'text') {
+    return plain;
+  }
+  return { ...plain, structuredContent: JSON.parse(block.text) };
+}
+
+/**
  * Fits the envelope into `maxChars` by dropping array elements from `data`. Every array is capped at the same length,
  * found by bisection, so the result keeps the shape that was asked for instead of showing one full collection and one
  * empty one. If even an empty `data` does not fit, `data` is left out and the errors stay attached. If the diagnostics

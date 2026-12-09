@@ -4,8 +4,8 @@
  * the query does not fetch.
  *
  * A list becomes `z.array(...)`, and a nullable field becomes `.nullable()` because GraphQL returns a selected nullable
- * field as `null` instead of leaving it out. The schema is a structural hint for descriptor introspection, not a
- * validator the server runs (see issue #15).
+ * field as `null` instead of leaving it out. It describes a complete result; the server registers it with the SDK only
+ * under the `structuredContent` option, deep-nullable and inside the result envelope (`result-schema.ts`).
  */
 
 import {
