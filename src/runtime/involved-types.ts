@@ -12,13 +12,13 @@ import {
   type GraphQLNamedType,
   type GraphQLSchema,
   getNamedType,
-  isIntrospectionType,
   isSpecifiedScalarType,
   Kind,
   TypeInfo,
   visit,
   visitWithTypeInfo,
 } from 'graphql';
+import { isHiddenType } from '../core/type-kinds.ts';
 
 /** A quoted name in an error message, such as `"Country"`, or the type half of `"Country.name"`. */
 const QUOTED_NAME_RE = /"(\w+)(?:\.\w+)?"/g;
@@ -130,6 +130,6 @@ function typesInScope(node: ASTNode, typeInfo: TypeInfo): GraphQLNamedType[] {
  * @returns `false` for introspection types and the built-in scalars.
  */
 function isApiType(type: GraphQLNamedType): boolean {
-  const isGraphqlOwn = isIntrospectionType(type) || isSpecifiedScalarType(type) || type.name.startsWith('__');
+  const isGraphqlOwn = isHiddenType(type) || isSpecifiedScalarType(type);
   return !isGraphqlOwn;
 }

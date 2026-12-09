@@ -14,7 +14,8 @@ import {
   isObjectType,
   isUnionType,
 } from 'graphql';
-import { hasOutputFields } from '../core/type-kinds.ts';
+import { operationRoots } from '../core/schema-roots.ts';
+import { hasOutputFields, outputFieldOf } from '../core/type-kinds.ts';
 import type { FieldUse, SearchHit } from './search-index.ts';
 
 /** Several hits on one field, ranked as one answer. */
@@ -180,11 +181,7 @@ function shownArguments(args: Set<string>): string[] {
  * @returns The named type, or `undefined` when the schema has no such field.
  */
 function returnTypeOf(schema: GraphQLSchema, use: FieldUse): GraphQLNamedType | undefined {
-  const type = schema.getType(use.type);
-  if (!hasOutputFields(type)) {
-    return undefined;
-  }
-  const field = type.getFields()[use.field];
+  const field = outputFieldOf(schema.getType(use.type), use.field);
   return field ? getNamedType(field.type) : undefined;
 }
 
@@ -198,11 +195,9 @@ function returnTypeOf(schema: GraphQLSchema, use: FieldUse): GraphQLNamedType | 
 function entryPaths(schema: GraphQLSchema, allowed: RootFieldAllowed): Map<string, FieldUse[]> {
   const paths = new Map<string, FieldUse[]>();
   const queue: GraphQLNamedType[] = [];
-  for (const root of [schema.getQueryType(), schema.getMutationType()]) {
-    if (root) {
-      paths.set(root.name, []);
-      queue.push(root);
-    }
+  for (const [root] of operationRoots(schema)) {
+    paths.set(root.name, []);
+    queue.push(root);
   }
   for (let i = 0; i < queue.length; i += 1) {
     const type = queue[i];

@@ -13,6 +13,7 @@ import {
 } from 'graphql';
 import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
+import { isRecord } from '../core/values.ts';
 import { isTimeout, postJson } from './executor.ts';
 
 /** Options for {@link loadSchema}. */
@@ -118,14 +119,4 @@ function introspectionIn(body: unknown, where: string): IntrospectionQuery {
   const errors = Array.isArray(record.errors) ? record.errors : [];
   const first = isRecord(errors[0]) && typeof errors[0].message === 'string' ? `: ${errors[0].message}` : '.';
   throw packageError(`${where} gave no introspection result (no \`__schema\`)${first}`);
-}
-
-/**
- * Whether a value is a non-null object.
- *
- * @param value - Anything.
- * @returns `true` for an object that is not `null`.
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

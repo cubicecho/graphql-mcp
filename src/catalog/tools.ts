@@ -9,11 +9,12 @@
  * them to an executor and an `McpServer`.
  */
 
-import type { GraphQLArgument, GraphQLObjectType, GraphQLSchema } from 'graphql';
+import type { GraphQLArgument, GraphQLSchema } from 'graphql';
 import { astFromValue, isNonNullType, print } from 'graphql';
 import { declaredDefault } from '../core/declared-default.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
+import { operationRoots } from '../core/schema-roots.ts';
 import { type AnyGraphQLField, NullBranches, OperationKind, type ToolAnnotations } from '../core/types.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { buildArgExample } from '../input/arg-example.ts';
@@ -341,10 +342,8 @@ export interface BuildToolsOptions {
 export function buildTools(schema: GraphQLSchema, options: BuildToolsOptions = {}): ToolDescriptor[] {
   const { includeQueries = true, includeMutations = true } = options;
   const isExposed = exposureOf(options);
-  const roots: ReadonlyArray<[GraphQLObjectType | null | undefined, OperationKind]> = [
-    [includeQueries ? schema.getQueryType() : undefined, OperationKind.query],
-    [includeMutations ? schema.getMutationType() : undefined, OperationKind.mutation],
-  ];
+  const included = { [OperationKind.query]: includeQueries, [OperationKind.mutation]: includeMutations };
+  const roots = operationRoots(schema).filter(([, kind]) => included[kind]);
   const descriptors: ToolDescriptor[] = [];
   const seen = new Set<string>();
   for (const [root, kind] of roots) {

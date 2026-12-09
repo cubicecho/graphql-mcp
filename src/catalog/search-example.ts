@@ -22,8 +22,11 @@ import {
   validate,
 } from 'graphql';
 import { isRequiredArgument } from '../core/declared-default.ts';
+import { rootKindsOf } from '../core/schema-roots.ts';
+import { outputFieldOf } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 import type { SearchGroup } from './search-groups.ts';
+import { parseMemberId } from './search-index.ts';
 
 /** A document that answers one search group, and the variables that make it answer the words. */
 export interface SearchExample {
@@ -54,8 +57,8 @@ export function exampleFor(schema: GraphQLSchema, group: SearchGroup): SearchExa
   if (!first) {
     return undefined;
   }
-  const operation = first.type === schema.getMutationType()?.name ? 'mutation' : 'query';
-  if (operation === 'query' && first.type !== schema.getQueryType()?.name) {
+  const operation = rootKindsOf(schema).get(first.type);
+  if (operation === undefined) {
     return undefined;
   }
   const declared: string[] = [];
@@ -151,7 +154,7 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
   const nested = new Map<string, string[]>();
   const fields = type.getFields();
   for (const id of evidence) {
-    const [owner, member] = id.split('.');
+    const { owner, member } = parseMemberId(id);
     if (owner === type.name && fields[member] && !fields[member].args.some(isRequiredArgument)) {
       const sub = getNamedType(fields[member].type);
       const leaves = isLeafType(sub) ? [] : selectableNames(sub);
@@ -165,8 +168,9 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
       (field) => getNamedType(field.type).name === owner && !field.args.some(isRequiredArgument),
     );
     const child = via && getNamedType(via.type);
-    if (via && (isObjectType(child) || isInterfaceType(child)) && child.getFields()[member]) {
-      if (isLeafType(getNamedType(child.getFields()[member].type))) {
+    const nestedField = outputFieldOf(child, member);
+    if (via && nestedField) {
+      if (isLeafType(getNamedType(nestedField.type))) {
         nested.set(via.name, [...(nested.get(via.name) ?? []), member]);
       }
     }
@@ -217,8 +221,7 @@ function leafNames(type: GraphQLObjectType | GraphQLInterfaceType): string[] {
  * @returns The field, or `undefined` when there is none.
  */
 function fieldOf(schema: GraphQLSchema, type: string, field: string): AnyGraphQLField | undefined {
-  const named = schema.getType(type);
-  return isObjectType(named) || isInterfaceType(named) ? named.getFields()[field] : undefined;
+  return outputFieldOf(schema.getType(type), field);
 }
 
 /**
@@ -246,8 +249,8 @@ function matchedValue(schema: GraphQLSchema, group: SearchGroup, arg: GraphQLArg
     return undefined;
   }
   const value = group.evidence
-    .map((id) => id.split('.'))
-    .find(([owner, member]) => owner === named.name && schema.getType(owner) && named.getValue(member))?.[1];
+    .map(parseMemberId)
+    .find(({ owner, member }) => owner === named.name && schema.getType(owner) && named.getValue(member))?.member;
   if (value === undefined) {
     return undefined;
   }

@@ -10,11 +10,11 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createMcpHttpHandler, currentNodeRequest, type McpHostHandler } from '@cubicecho/mcp-host';
+import { currentNodeRequest, type McpHostHandler } from '@cubicecho/mcp-host';
 import { packageError } from '../core/errors.ts';
 import type { CreateMcpServerOptions } from '../runtime/server.ts';
-import { type HttpSettings, refuseSessions } from './http-settings.ts';
-import { requestServers, type ServerForRequest, type ToolsForRequest } from './request-server.ts';
+import type { HttpSettings } from './http-settings.ts';
+import { hostRequests, type ServerForRequest, type ToolsForRequest } from './request-server.ts';
 
 /** A request, optionally with a parsed JSON body attached (as `express.json()` provides). */
 export type McpHttpRequest = IncomingMessage & { body?: unknown };
@@ -83,9 +83,7 @@ export interface HttpHandlerOptions extends CreateMcpServerOptions {
  * @throws When `sessions` is given: stateful sessions are gone in 4.0, as the 2026-07-28 protocol has none.
  */
 export function createHttpHandler(options: HttpHandlerOptions): McpHttpHandler {
-  refuseSessions(options);
-  const { contextFromRequest, toolsFor, serverFor, maxBodyBytes, http, onerror, ...serverOptions } = options;
-  const factory = requestServers({ contextFromRequest, toolsFor, serverFor }, serverOptions, () => {
+  const host = hostRequests(options, () => {
     // Cast: mcp-host types the request it keeps structurally; it is the one the framework passed to `serve`.
     const request = currentNodeRequest() as McpHttpRequest | undefined;
     if (request === undefined) {
@@ -93,11 +91,6 @@ export function createHttpHandler(options: HttpHandlerOptions): McpHttpHandler {
     }
     return request;
   });
-  const host = createMcpHttpHandler(
-    factory,
-    { ...http, ...(maxBodyBytes === undefined ? {} : { maxRequestBodyBytes: maxBodyBytes }) },
-    onerror,
-  );
   const serve = (req: McpHttpRequest, res: ServerResponse): Promise<void> => host(req, res);
   return Object.assign(serve, { fetch: host.fetch, notify: host.notify, close: host.close });
 }

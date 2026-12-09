@@ -44,8 +44,10 @@ import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
-import { hasFields } from '../core/type-kinds.ts';
+import { operationRoots, rootFieldOf, rootKindsOf } from '../core/schema-roots.ts';
+import { hasFields, isHiddenType, outputFieldOf } from '../core/type-kinds.ts';
 import { type AnyGraphQLField, type GraphqlExecutor, OperationKind } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 import { exampleForType } from '../input/arg-example.ts';
 import { type InvolvedType, invalidDocumentResult, runWithContext, text, toCallToolResult } from '../output/result.ts';
 import { involvedTypes } from './involved-types.ts';
@@ -119,8 +121,7 @@ export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {
   const isExposed = exposureOf({ include: options.include, exclude: options.exclude, filter: options.filter });
   const allowMutations = options.allowMutations ?? true;
   const allows = (name: string, kind: OperationKind) => {
-    const root = kind === OperationKind.mutation ? deps.schema.getMutationType() : deps.schema.getQueryType();
-    const field = root?.getFields()[name];
+    const field = rootFieldOf(deps.schema, kind, name);
     return field !== undefined && isExposed(field, kind);
   };
   const rootKinds = rootKindsOf(deps.schema);
@@ -593,8 +594,8 @@ function tryParse(query: string): { document: DocumentNode } | { error: string }
  */
 function overview(schema: GraphQLSchema, shows: RootFieldAllowed): string {
   const lines: string[] = [];
-  for (const root of [schema.getQueryType(), schema.getMutationType()]) {
-    const sdl = root && rootSdl(root, shows);
+  for (const [root] of operationRoots(schema)) {
+    const sdl = rootSdl(root, shows);
     if (sdl) {
       lines.push(sdl, '');
     }
@@ -683,8 +684,8 @@ function groupLine(schema: GraphQLSchema, group: SearchGroup): string {
       group.field !== undefined && group.arguments.length
         ? `(${group.arguments.slice(0, ARGUMENTS_PER_LINE).join(', ')})`
         : '';
-    const type = schema.getType(last.type);
-    const returns = isObjectType(type) || isInterfaceType(type) ? `: ${type.getFields()[last.field]?.type}` : '';
+    const returnsType = outputFieldOf(schema.getType(last.type), last.field)?.type;
+    const returns = returnsType ? `: ${returnsType}` : '';
     head = `${group.path.map((use) => `${use.type}.${use.field}`).join(' → ')}${args}${returns}`;
   } else {
     head = group.field === undefined ? group.owner : `${group.owner}.${group.field}`;
@@ -931,43 +932,4 @@ function rootSdl(root: GraphQLObjectType, shows: RootFieldAllowed): string | und
 function requestSignal(extra: unknown): AbortSignal | undefined {
   const request = isRecord(extra) && isRecord(extra.mcpReq) ? extra.mcpReq : undefined;
   return request?.signal instanceof AbortSignal ? request.signal : undefined;
-}
-
-/**
- * Tells whether a value is a non-null object.
- *
- * @param value - Anything.
- * @returns `true` for an object that is not `null`.
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-/**
- * Maps each operation root type's name to its kind.
- *
- * @param schema - The schema.
- * @returns `Query` and `Mutation` (by their names in this schema), when the schema has them.
- */
-function rootKindsOf(schema: GraphQLSchema): Map<string, OperationKind> {
-  const kinds = new Map<string, OperationKind>();
-  for (const [root, kind] of [
-    [schema.getQueryType(), OperationKind.query],
-    [schema.getMutationType(), OperationKind.mutation],
-  ] as const) {
-    if (root) {
-      kinds.set(root.name, kind);
-    }
-  }
-  return kinds;
-}
-
-/**
- * Whether a type is GraphQL's own machinery rather than part of the API.
- *
- * @param type - A type from the schema's type map.
- * @returns `true` for introspection types and anything named `__…`.
- */
-function isHiddenType(type: GraphQLNamedType): boolean {
-  return isIntrospectionType(type) || type.name.startsWith('__');
 }

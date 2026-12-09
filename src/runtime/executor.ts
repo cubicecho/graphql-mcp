@@ -13,6 +13,7 @@ import { execute, type GraphQLSchema, parse } from 'graphql';
 import { MS_PER_SECOND } from '../core/consts.ts';
 import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
 import type { GraphqlExecutor, GraphqlResult } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 
 /** Options for {@link createLocalExecutor}. */
 export interface LocalExecutorOptions {
@@ -169,5 +170,5 @@ function failure(message: string): GraphqlResult {
  * @returns `true` when the body is an object with a `data` or an `errors` key.
  */
 function isGraphqlResult(body: unknown): body is GraphqlResult {
-  return typeof body === 'object' && body !== null && ('data' in body || 'errors' in body);
+  return isRecord(body) && ('data' in body || 'errors' in body);
 }

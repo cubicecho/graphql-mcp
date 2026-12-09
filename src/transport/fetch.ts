@@ -5,17 +5,17 @@
  * platforms. It imports nothing from `node:`.
  */
 
-import { createMcpHttpHandler, type McpRequestContext } from '@cubicecho/mcp-host';
+import type { McpHostHandler, McpRequestContext } from '@cubicecho/mcp-host';
 import { packageError } from '../core/errors.ts';
 import type { CreateMcpServerOptions } from '../runtime/server.ts';
-import { type HttpSettings, refuseSessions } from './http-settings.ts';
-import { requestServers, type ServerForRequest, type ToolsForRequest } from './request-server.ts';
+import type { HttpSettings } from './http-settings.ts';
+import { hostRequests, type ServerForRequest, type ToolsForRequest } from './request-server.ts';
 
 /** A fetch-style handler: web `Request` in, `Response` out. */
 export interface McpFetchHandler {
   (request: Request): Promise<Response>;
   /** Publishes list and resource changes to open `subscriptions/listen` streams. */
-  notify: ReturnType<typeof createMcpHttpHandler>['notify'];
+  notify: McpHostHandler['notify'];
   /** Ends in-flight 2026-era exchanges. Call it on shutdown. */
   close(): Promise<void>;
 }
@@ -49,14 +49,7 @@ export interface FetchHandlerOptions extends CreateMcpServerOptions {
  * @throws When `sessions` is given: stateful sessions are gone in 4.0, as the 2026-07-28 protocol has none.
  */
 export function createFetchHandler(options: FetchHandlerOptions): McpFetchHandler {
-  refuseSessions(options);
-  const { contextFromRequest, toolsFor, serverFor, maxBodyBytes, http, onerror, ...serverOptions } = options;
-  const factory = requestServers({ contextFromRequest, toolsFor, serverFor }, serverOptions, requestOf);
-  const host = createMcpHttpHandler(
-    factory,
-    { ...http, ...(maxBodyBytes === undefined ? {} : { maxRequestBodyBytes: maxBodyBytes }) },
-    onerror,
-  );
+  const host = hostRequests(options, requestOf);
   const serve = (request: Request): Promise<Response> => host.fetch(request);
   return Object.assign(serve, { notify: host.notify, close: host.close });
 }

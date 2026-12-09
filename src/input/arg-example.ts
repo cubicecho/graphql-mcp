@@ -9,6 +9,7 @@
 import type { GraphQLArgument, GraphQLInputField, GraphQLInputType, GraphQLNamedType } from 'graphql';
 import { getNamedType, isEnumType, isInputObjectType, isListType, isNonNullType } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { isRecord } from '../core/values.ts';
 import { defaultJsonOf } from './zod-schema.ts';
 
 /**
@@ -157,22 +158,12 @@ function renderNamed(
     const value = renderField(first, depth - 1, nextPath);
     // Drop a fallback that rendered empty, so the example is suppressed instead of shipped half-built. A scalar is
     // dropped only at the top level, where it names one arbitrary key, and deeper down it is the nesting being shown.
-    const worthShowing = !top || isStructural(value);
+    const worthShowing = !top || isRecord(value);
     if (value !== ABANDON && worthShowing && !isEmptyShape(value)) {
       shape[first.name] = value;
     }
   }
   return shape;
-}
-
-/**
- * An object or a list — a value with an inside worth showing.
- *
- * @param value - A rendered example value.
- * @returns `true` for an object or an array, `false` for a scalar or `null`.
- */
-function isStructural(value: unknown): boolean {
-  return typeof value === 'object' && value !== null;
 }
 
 /**

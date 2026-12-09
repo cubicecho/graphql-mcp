@@ -6,9 +6,16 @@
  * because the caller has to be known before the server is chosen.
  */
 
-import type { McpRequestContext, McpServer, McpServerFactory } from '@cubicecho/mcp-host';
+import {
+  createMcpHttpHandler,
+  type McpHostHandler,
+  type McpRequestContext,
+  type McpServer,
+  type McpServerFactory,
+} from '@cubicecho/mcp-host';
 import { packageError } from '../core/errors.ts';
 import { type CreateMcpServerOptions, createMcpServerFactory, type ToolSelection } from '../runtime/server.ts';
+import { type HttpSettings, refuseSessions } from './http-settings.ts';
 
 /** Chooses the tools one request's server offers, from the request and its resolved context. */
 export type ToolsForRequest<R> = (
@@ -27,6 +34,36 @@ export interface RequestServerOptions<R> {
   toolsFor?: ToolsForRequest<R>;
   /** Replaces the handler's own server per request. */
   serverFor?: ServerForRequest<R>;
+}
+
+/** What the Node and fetch handlers both take: server options, per-request hooks, and the door's settings. */
+export interface RequestHostOptions<R> extends CreateMcpServerOptions, RequestServerOptions<R> {
+  /** Refuses a larger request body with a `413`. */
+  maxBodyBytes?: number;
+  /** Settings passed through to the HTTP host. */
+  http?: HttpSettings;
+  /** Receives errors the host handles without an answer to send. */
+  onerror?: (error: Error) => void;
+}
+
+/**
+ * Builds the HTTP host both handlers wrap: refuses stateful sessions, then serves a fresh server per request.
+ *
+ * @typeParam R - The request shape the handler receives.
+ * @param options - The handler's options.
+ * @param requestOf - Finds the handler's request for the SDK's request context.
+ * @returns The host, answering web requests through `fetch` and Node requests when called.
+ * @throws When `sessions` is given, or the hooks conflict (see {@link requestServers}).
+ */
+export function hostRequests<R>(
+  options: RequestHostOptions<R>,
+  requestOf: (context: McpRequestContext) => R,
+): McpHostHandler {
+  refuseSessions(options);
+  const { contextFromRequest, toolsFor, serverFor, maxBodyBytes, http, onerror, ...serverOptions } = options;
+  const factory = requestServers({ contextFromRequest, toolsFor, serverFor }, serverOptions, requestOf);
+  const limits = maxBodyBytes === undefined ? {} : { maxRequestBodyBytes: maxBodyBytes };
+  return createMcpHttpHandler(factory, { ...http, ...limits }, onerror);
 }
 
 /**
