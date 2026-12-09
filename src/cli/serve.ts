@@ -29,6 +29,9 @@ export interface CliIo {
 }
 
 /** A running server, for shutdown. */
+/** The HTTP statuses the command answers with itself. */
+const HttpStatus = { notFound: 404, internalError: 500 } as const;
+
 /** Seconds a stop may take before the command gives up on it. */
 export const STOP_TIMEOUT_SECONDS = 10;
 
@@ -144,13 +147,13 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
   });
   const server = http.createServer((req, res) => {
     if (new URL(req.url ?? '/', 'http://localhost').pathname !== MCP_PATH) {
-      res.writeHead(404, { 'content-type': 'text/plain' }).end(`MCP is served at ${MCP_PATH}\n`);
+      res.writeHead(HttpStatus.notFound, { 'content-type': 'text/plain' }).end(`MCP is served at ${MCP_PATH}\n`);
       return;
     }
     mcp(req, res).catch((error: unknown) => {
       console.error(`graphql-mcp: ${messageOf(error, 'the request failed')}`);
       if (!res.headersSent) {
-        res.writeHead(500);
+        res.writeHead(HttpStatus.internalError);
       }
       res.end();
     });

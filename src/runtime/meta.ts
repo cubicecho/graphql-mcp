@@ -44,6 +44,7 @@ import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
+import { hasFields } from '../core/type-kinds.ts';
 import { type AnyGraphQLField, type GraphqlExecutor, OperationKind } from '../core/types.ts';
 import { exampleForType } from '../input/arg-example.ts';
 import { type InvolvedType, invalidDocumentResult, runWithContext, text, toCallToolResult } from '../output/result.ts';
@@ -719,7 +720,7 @@ function* substringMatches(schema: GraphQLSchema, needle: string): Generator<Sch
     if (matches(type.name, type.description)) {
       yield { type: type.name };
     }
-    if (!(isObjectType(type) || isInterfaceType(type) || isInputObjectType(type))) {
+    if (!hasFields(type)) {
       continue;
     }
     for (const field of Object.values(type.getFields())) {
@@ -745,7 +746,7 @@ function memberLine(schema: GraphQLSchema, { type: typeName, field: fieldName }:
   if (fieldName === undefined) {
     return `${kindWord(type)} ${type.name}${describeSuffix(type.description)}`;
   }
-  if (!(isObjectType(type) || isInterfaceType(type) || isInputObjectType(type))) {
+  if (!hasFields(type)) {
     return undefined;
   }
   const field = type.getFields()[fieldName];
@@ -822,6 +823,12 @@ function typeNames(schema: GraphQLSchema): string[] {
     .map((type) => type.name);
 }
 
+/** Leading letters a suggested name must share with the name given, when it does not contain it. */
+const SUGGEST_PREFIX = 3;
+
+/** Names a suggestion lists at most. */
+const MAX_SUGGESTIONS = 3;
+
 /**
  * `'Toodo'` → `" Did you mean 'Todo'?"` — a cheap prefix/substring nudge.
  *
@@ -832,11 +839,11 @@ function typeNames(schema: GraphQLSchema): string[] {
 function suggest(input: string, candidates: string[]): string {
   const lower = input.toLowerCase();
   const near = candidates.filter(
-    (name) => name.toLowerCase().startsWith(lower.slice(0, 3)) || name.toLowerCase().includes(lower),
+    (name) => name.toLowerCase().startsWith(lower.slice(0, SUGGEST_PREFIX)) || name.toLowerCase().includes(lower),
   );
   return near.length
     ? ` Did you mean ${near
-        .slice(0, 3)
+        .slice(0, MAX_SUGGESTIONS)
         .map((n) => `'${n}'`)
         .join(', ')}?`
     : '';

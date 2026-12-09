@@ -19,6 +19,7 @@ import {
   isObjectType,
 } from 'graphql';
 import MiniSearch from 'minisearch';
+import { hasOutputFields } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 
 /** What kind of schema member a hit is. */
@@ -87,6 +88,9 @@ const CASE_BREAK_RE = /([a-z0-9])([A-Z])|([A-Z]+)([A-Z][a-z])/g;
 /** Anything that is not a letter or digit separates words. */
 const SEPARATOR_RE = /[^a-z0-9]+/;
 
+/** Words shorter than this keep a trailing `s`: `bus`, `gas`, `yes`. */
+const SHORTEST_PLURAL = 4;
+
 /**
  * Splits names and prose into the words the index holds.
  *
@@ -99,7 +103,9 @@ export function searchWords(text: string | null | undefined): string[] {
     .toLowerCase()
     .split(SEPARATOR_RE)
     .filter((word) => word.length > 1 && !NOISE_WORDS.has(word))
-    .map((word) => (word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word));
+    .map((word) =>
+      word.length >= SHORTEST_PLURAL && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word,
+    );
 }
 
 /**
@@ -237,7 +243,8 @@ const NESTED_INPUT_DEPTH = 1;
 function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
   const takers = new Map<string, FieldUse[]>();
   const reach = (type: GraphQLNamedType, use: FieldUse, depth: number) => {
-    if (!(isInputObjectType(type) || isEnumType(type))) {
+    const holdsSearchableValues = isInputObjectType(type) || isEnumType(type);
+    if (!holdsSearchableValues) {
       return;
     }
     const known = takers.get(type.name) ?? [];
@@ -252,7 +259,7 @@ function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
     }
   };
   for (const type of Object.values(schema.getTypeMap())) {
-    if (isHidden(type) || !(isObjectType(type) || isInterfaceType(type))) {
+    if (isHidden(type) || !hasOutputFields(type)) {
       continue;
     }
     for (const field of Object.values<AnyGraphQLField>(type.getFields())) {

@@ -26,6 +26,12 @@ import type { CustomTool } from '../../src/runtime/server.ts';
 import { FIXTURES, type Fixture, type SearchCase } from './cases.ts';
 import { REMOTE_FIXTURES } from './remote.ts';
 
+/** Width of the fixture column in the verbose listing. */
+const FIXTURE_COLUMN = 12;
+
+/** Width of the answer-size column in the verbose listing. */
+const CHARS_COLUMN = 6;
+
 /** How a question is put to the search tool. */
 interface Mode {
   name: string;
@@ -252,7 +258,7 @@ function report(byMode: Map<string, Outcome[]>, verbose: boolean): string {
       lines.push('', `## ${mode}`);
       for (const o of outcomes) {
         lines.push(
-          `${o.found ? '✓' : '·'}${o.oneShot ? '▶' : ' '} ${o.fixture.padEnd(12)} ${String(o.chars).padStart(6)}  ${o.question}`,
+          `${o.found ? '✓' : '·'}${o.oneShot ? '▶' : ' '} ${o.fixture.padEnd(FIXTURE_COLUMN)} ${String(o.chars).padStart(CHARS_COLUMN)}  ${o.question}`,
         );
       }
     }

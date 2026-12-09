@@ -241,7 +241,8 @@ function matchedArguments(group: SearchGroup): string[] {
  */
 function matchedValue(schema: GraphQLSchema, group: SearchGroup, arg: GraphQLArgument): unknown {
   const named = getNamedType(arg.type);
-  if (!(isEnumType(named) && matchedArguments(group).includes(arg.name))) {
+  const isMatchedEnum = isEnumType(named) && matchedArguments(group).includes(arg.name);
+  if (!isMatchedEnum) {
     return undefined;
   }
   const value = group.evidence

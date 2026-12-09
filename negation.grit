@@ -1,0 +1,15 @@
+language js
+
+// P20: negate with `!`, never by comparing to a boolean literal, and name a check
+// before negating anything longer than one name or call.
+or {
+  `$value === false`,
+  `$value === true`,
+  `$value !== false`,
+  `$value !== true`,
+  `false === $value`,
+  `true === $value`,
+  `!($value)`
+} as $check where {
+  register_diagnostic(span=$check, message="P20: negate a check with `!`, and name a check before negating anything longer than one name or call.", severity="error")
+}

@@ -14,6 +14,7 @@ import {
   isObjectType,
   isUnionType,
 } from 'graphql';
+import { hasOutputFields } from '../core/type-kinds.ts';
 import type { FieldUse, SearchHit } from './search-index.ts';
 
 /** Several hits on one field, ranked as one answer. */
@@ -180,7 +181,7 @@ function shownArguments(args: Set<string>): string[] {
  */
 function returnTypeOf(schema: GraphQLSchema, use: FieldUse): GraphQLNamedType | undefined {
   const type = schema.getType(use.type);
-  if (!(isObjectType(type) || isInterfaceType(type))) {
+  if (!hasOutputFields(type)) {
     return undefined;
   }
   const field = type.getFields()[use.field];
@@ -205,7 +206,7 @@ function entryPaths(schema: GraphQLSchema, allowed: RootFieldAllowed): Map<strin
   }
   for (let i = 0; i < queue.length; i += 1) {
     const type = queue[i];
-    if (!(isObjectType(type) || isInterfaceType(type))) {
+    if (!hasOutputFields(type)) {
       continue;
     }
     const here = paths.get(type.name) ?? [];

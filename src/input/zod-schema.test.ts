@@ -502,7 +502,10 @@ describe('inputField', () => {
     // `StringFilter.contains` goes only where it is reached through TaskFilters.
     const rendered = render(
       argsOf('tasks', {
-        inputField: (field, parent) => !(parent.name === 'StringFilter' && field.name === 'eq'),
+        inputField: (field, parent) => {
+          const isStringEquals = parent.name === 'StringFilter' && field.name === 'eq';
+          return !isStringEquals;
+        },
       }),
     );
     assert.doesNotMatch(rendered, /"eq"/);
