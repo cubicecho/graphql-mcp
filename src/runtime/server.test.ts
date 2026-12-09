@@ -23,7 +23,7 @@ import {
   TODO_OPERATIONS,
   TODO_TOOL_NAMES,
 } from '../core/fixtures.test.ts';
-import { runExecutor, toCallToolResult } from '../index.ts';
+import { NullBranches, runExecutor, toCallToolResult } from '../index.ts';
 import { createLocalExecutor } from './executor.ts';
 import { BAD_INPUT, BAD_TOOL_CONFIG } from './handlers.ts';
 import {
@@ -1571,6 +1571,28 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           without.length < withBranches.length * 0.85,
           `expected a real cut, got ${withBranches.length} → ${without.length}`,
         );
+      });
+
+      const filtersNever = (type: { name: string }) =>
+        type.name.endsWith('Filter') || type.name.endsWith('Filters') ? NullBranches.Never : NullBranches.Always;
+
+      test('cuts the listing by more than 15% with a byParent filter rule, end to end', async () => {
+        const withBranches = await listing({});
+
+        const byParent = await listing({ nullBranches: { byParent: filtersNever } });
+
+        assert.ok(
+          byParent.length < withBranches.length * 0.85,
+          `expected a real cut, got ${withBranches.length} → ${byParent.length}`,
+        );
+      });
+
+      test('cuts the listing further with a byParent filter rule than with the same rule as byType', async () => {
+        const byType = await listing({ nullBranches: { byType: filtersNever } });
+
+        const byParent = await listing({ nullBranches: { byParent: filtersNever } });
+
+        assert.ok(byParent.length < byType.length, `byParent ${byParent.length} vs byType ${byType.length}`);
       });
     });
 
