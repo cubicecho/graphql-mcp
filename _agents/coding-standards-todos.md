@@ -56,8 +56,48 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | A3 | API change · low value | Exports named objects for the closed sets (`NameCase`, `NullBranches`, `MutationHints`, operation kind). | P16 for consumers | decision | done |
 | R19 | Refactor [structure] | Moves the `NullBranches` type into `core/types.ts`, removing the only upward import. | P21 layering | — | done |
 | A4 | API change | Groups the defaults into frozen objects (`RESULT_DEFAULTS`, `REPLAY_DEFAULTS`, `SESSION_DEFAULTS`, …); renames six exported constants. | P22 full form | decision | done |
+| B5 | Bug | Search no longer shows `Subscription` fields, which `execute` always refuses. | Agents aren't shown what they can't run | — | done |
+| B6 | Bug | The introspect overview leaves out `Mutation` when mutations are off. | Same rule as search and type printing | — | done |
+| B7 | Bug | Calls to a GraphQL endpoint have a time limit (`UPSTREAM_DEFAULTS.timeoutSeconds`), and an agent's cancel aborts them. | A silent endpoint can't hang a call or startup | A6 | done |
+| B8 | Bug | `loadSchema` names the endpoint or file it could not parse. | No bare `SyntaxError` | — | done |
+| B9 | Bug | The CLI reports HTTP server errors after startup. | Errors stop being swallowed | — | done |
+| B10 | Bug | CLI shutdown has a time limit, exits 1 on failure, and a second signal exits at once. | Correct exit codes | — | done |
+| B11 | Bug | Two operations that case to the same tool name throw. | No silent replacement | — | done |
+| B12 | Bug | The mismatched search index error has the `graphql-mcp: ` prefix and says how to fix it. | House error rule | — | done |
+| B13 | Bug · low value | A rule like `constructor.x` is accepted and matches nothing (`PREFIX_KINDS` is a plain object). | An exclude rule can't fail open | — | open |
+| B14 | Bug · low value | `META_TOOL_BUILDERS` has the same prototype lookup for untyped callers. | — | — | open |
+| B15 | Bug · low value | A `[[Filter]]` argument can still show `[[{}]]` (unverified). | Near copies | — | open |
+| B16 | Bug · low value | `server.ts` builds one error message by hand instead of with `messageOf`. | Reuse | — | open |
+| R20 | Refactor [consistency] | Adopts the shared Biome config and `negation.grit`, fixing their hits. | Lint enforces the rules | — | done |
+| R21 | Refactor [reuse] | One "may this root field be shown" check for the overview, search and error SDL. | B5, B6 at the root | — | done (root kinds are still derived elsewhere: see R23) |
+| R22 | Refactor [reuse] | One `AnyGraphQLField` alias instead of 15 `any` suppressions. | linting.md | — | done |
+| R23 | Refactor [reuse] | Shares field lookup, the hidden-type check (×3), member ids, the JSON POST, `isRecord` (×4), the JSON walks (×3), root-kind derivation and the near-copy Node and fetch handlers. | P6 | — | open |
+| R24 | Refactor [sweep] | Moves about 20 tunables into `defaults.ts` with a named type per group, including two different `OMITTED_NOTE_ROOM` constants, `DEFAULT_PORT`/`DEFAULT_HOST` and `STOP_TIMEOUT_SECONDS`. | P22 | — | open |
+| R25 | Refactor [sweep] | Names closed sets and protocol words: `'__typename'` ×7, `'subscription'`, error codes, the package name ×3. | P16, P38 | — | open |
+| R26 | Refactor [sweep] | Names about 100 conditions before testing them. | P1, P20 | decision | open |
+| R27 | Refactor [pattern] | Removes about 10 avoidable type assertions (field extensions typed once, `ZodIssue`, http settings, `load-schema`'s `as unknown as`). | P17 | — | open |
+| R28 | Refactor · low value | `capArrays` and one more function change their arguments; two `if` chains become lookup tables. | P8, P24 | — | open |
+| T4 | Test [consistency] | The fetch-hook and stdio tests run on both protocol eras. | AGENTS.md | — | done |
+| T5 | Test [reliability] | Each HTTP and CLI test hosts its own servers; the temp dir is removed; 13 clients are closed. | Order-independent tests | — | done |
+| T6 | Test [reuse] | Moves result readers, root-field lookup, input rendering, the HTTP test servers and a typed fake `fetch` into `fixtures.test.ts`; removes about 60 casts. | tests.md | — | open |
+| T7 | Test [consistency] | Imports the constants tests spell by hand (`BAD_INPUT`, `BAD_TOOL_CONFIG`, `maxImplementations`, `50_000`, the todo tool names). | P16 | — | open |
+| T8 | Test [sweep] | Blank lines between arrange, act and assert in 363 tests. | tests.md | decision | open |
+| T9 | Test [sweep] | Splits about 94 tests that check several behaviours, and turns 15 loops into one test per row. | tests.md | decision | open |
+| T10 | Test [sweep] · low value | Rewords 231 titles verb-first and fixes 11 `notEqual(…, true)`. | tests.md, P20 | decision | open |
+| D3 | Doc | Removes the zod 3 wording and branches, and the dead `HAS_META` checks. | zod is ^4.2 only | — | done |
+| D4 | Doc | conventions.md no longer says `runWithContext` is exported. | Docs match the code | — | done |
+| D5 | Doc [sweep] | Trims about 60 comments that argue or tell history, and 2 section dividers. | P39, P19, P5 | decision | open |
+| D6 | Doc [sweep] | About 35 doc-tag fixes: defaults in prose instead of `@defaultValue`, optional params without brackets, undocumented `CustomTool` members. | P4 | — | open |
+| A5 | API change | `SearchHitKind` and `PaginationStyle` become named-member sets; additive. | P16, P18 | — | open |
+| A6 | API change | `GraphqlRequest.signal` and `UPSTREAM_DEFAULTS`; additive. | B7 | — | done |
+| A7 | API change | `buildOutputSchema` takes an options object; breaks callers. | Same as A1 | decision | open |
 
 Status is `open`, `approved`, `declined` or `done`.
+
+B5 onward come from the review of 2026-12-08 (v4.5.0). Open questions from it: whether the test sweeps T8–T10 are worth
+their churn; whether closed-set members stay lowercase (`NameCase.snake`), as a recorded exception, rather than PascalCase
+(a breaking rename); and whether tool names and titles should split acronyms the same way (`get_http_response`, `Get
+HTTPResponse`).
 
 ## Conventions
 
