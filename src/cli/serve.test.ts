@@ -224,6 +224,39 @@ describe('runCli', () => {
   });
 });
 
+describe('runCli with --structured-content', () => {
+  const SURFACE_ROWS = [
+    { surface: 'meta', warns: true },
+    { surface: 'generated', warns: false },
+    { surface: 'both', warns: false },
+  ];
+
+  for (const row of SURFACE_ROWS) {
+    test(`${row.warns ? 'warns' : 'does not warn'} that it has no effect on the ${row.surface} surface`, async (t) => {
+      const upstream = await graphqlUpstream();
+      const logs: string[] = [];
+      const argv = ['--endpoint', upstream.url, '--transport', 'http', '--port', '0'];
+
+      const running = await runCli(
+        [...argv, '--surface', row.surface, '--structured-content'],
+        {},
+        {
+          log: (text) => logs.push(text),
+        },
+      );
+      t.after(async () => {
+        await running?.close();
+        upstream.close();
+      });
+
+      assert.equal(
+        logs.some((text) => text.includes('--structured-content has no effect')),
+        row.warns,
+      );
+    });
+  }
+});
+
 describe('serverOptions', () => {
   const { schema } = makeTodoSchema();
 

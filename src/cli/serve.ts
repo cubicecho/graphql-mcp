@@ -120,6 +120,12 @@ export async function runCli(
     return undefined;
   }
   const { config } = command;
+  if (config.structuredContent && config.surface === Surface.Meta) {
+    // Only generated tools have a typed result; the meta tools answer in prose, so the flag would change nothing.
+    io.log(
+      `${ERROR_PREFIX}--structured-content has no effect on the meta surface; pass --surface generated or both to use it.`,
+    );
+  }
   const schema = await loadSchema(config.schema ?? config.endpoint, { headers: config.headers });
   const options = serverOptions(config, schema);
   if (config.transport === Transport.Http) {
