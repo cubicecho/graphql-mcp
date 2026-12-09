@@ -2,6 +2,8 @@
 
 # @cubicecho/graphql-mcp
 
+**Site:** [cubicecho.github.io/graphql-mcp](https://cubicecho.github.io/graphql-mcp/)
+
 Turn a GraphQL schema into a [Model Context Protocol](https://modelcontextprotocol.io/) server. Every
 `Query` and `Mutation` root field becomes an MCP tool, described from the SDL, so an AI can discover and
 call your API. The server runs beside your GraphQL server: mount one HTTP handler on a route in the same
