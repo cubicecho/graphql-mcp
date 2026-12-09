@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import {
-  type CliConfig,
-  DEFAULT_HOST,
-  DEFAULT_PORT,
-  HEADERS_ENV,
-  HEADERS_FILE_ENV,
-  parseCliArgs,
-  parseHeaderLines,
-} from './args.ts';
+import { CLI_DEFAULTS } from '../core/defaults.ts';
+import { type CliConfig, HEADERS_ENV, HEADERS_FILE_ENV, parseCliArgs, parseHeaderLines } from './args.ts';
 
 const ENDPOINT = 'https://api.example.com/graphql';
 
@@ -41,8 +34,8 @@ describe('parseCliArgs', () => {
       allowMutations: false,
       surface: 'meta',
       transport: 'stdio',
-      host: DEFAULT_HOST,
-      port: DEFAULT_PORT,
+      host: CLI_DEFAULTS.host,
+      port: CLI_DEFAULTS.port,
     });
   });
 

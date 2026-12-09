@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildSchema, type GraphQLArgument, type GraphQLObjectType } from 'graphql';
-import { buildArgExample, exampleForType, MAX_EXAMPLE_CHARS } from './arg-example.ts';
+import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import { buildArgExample, exampleForType } from './arg-example.ts';
 
 const schema = buildSchema(/* GraphQL */ `
   enum Direction {
@@ -205,7 +206,7 @@ describe('buildArgExample', () => {
     // disqualified it and not a rendering failure.
     const narrow = buildArgExample(created.get('narrow') as GraphQLArgument);
     assert.equal(narrow, '{"a":{"eq":"string"}}');
-    assert.ok((narrow as string).length < MAX_EXAMPLE_CHARS);
+    assert.ok((narrow as string).length < TOOL_DEFAULTS.maxExampleChars);
   });
 });
 

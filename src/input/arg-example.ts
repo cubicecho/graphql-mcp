@@ -12,12 +12,6 @@ import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { isRecord } from '../core/values.ts';
 import { defaultJsonOf } from './zod-schema.ts';
 
-/**
- * Longest example that still earns its place in a description. Past this an
- * example stops being a hint and becomes the schema again, in a second syntax.
- */
-export const MAX_EXAMPLE_CHARS = 300;
-
 /** What stands in for each built-in scalar in an example. */
 const SCALAR_PLACEHOLDERS: ReadonlyMap<string, unknown> = new Map<string, unknown>([
   ['Int', 0],
@@ -33,11 +27,11 @@ const ABANDON = Symbol('abandon');
 /**
  * The example for an input type, as JSON, or `undefined` when there isn't a
  * useful one: the type isn't an input object, the budget is spent, the result
- * would be an empty object, or it grew past {@link MAX_EXAMPLE_CHARS}.
+ * would be an empty object, or it grew past `TOOL_DEFAULTS.maxExampleChars`.
  *
  * @param type - The input type to show, wrappers included.
  * @param [depth] - How many levels of optional fields to expand. Below 1 there is no example.
- * @returns The example as JSON text of at most `MAX_EXAMPLE_CHARS` characters, or `undefined`.
+ * @returns The example as JSON text of at most `TOOL_DEFAULTS.maxExampleChars` characters, or `undefined`.
  */
 export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFAULTS.exampleDepth): string | undefined {
   if (depth < 1) {
@@ -56,7 +50,7 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
   if (json === undefined || json === '{}' || json === '[{}]') {
     return undefined;
   }
-  return json.length > MAX_EXAMPLE_CHARS ? undefined : json;
+  return json.length > TOOL_DEFAULTS.maxExampleChars ? undefined : json;
 }
 
 /**

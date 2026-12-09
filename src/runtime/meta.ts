@@ -42,7 +42,7 @@ import { exampleFor, type SearchExample } from '../catalog/search-example.ts';
 import { groupHits, type RootFieldAllowed, type SearchGroup } from '../catalog/search-groups.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
-import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
+import { META_DEFAULTS, RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
 import { operationRoots, rootFieldOf, rootKindsOf } from '../core/schema-roots.ts';
 import { hasFields, isHiddenType, outputFieldOf } from '../core/type-kinds.ts';
@@ -52,9 +52,6 @@ import { exampleForType } from '../input/arg-example.ts';
 import { type InvolvedType, invalidDocumentResult, runWithContext, text, toCallToolResult } from '../output/result.ts';
 import { involvedTypes } from './involved-types.ts';
 import type { CustomTool } from './server.ts';
-
-/** Prefix for a meta tool's name when the caller gives none. */
-const META_TOOL_PREFIX = 'graphql_';
 
 const META_TOOL_NAMES = ['introspect', 'search', 'validate', 'execute'] as const;
 
@@ -115,11 +112,11 @@ export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {
       'searchIndex was built from a different schema than deps.schema. Build it with buildSearchIndex(deps.schema), or leave it out.',
     );
   }
-  const prefix = options.prefix ?? META_TOOL_PREFIX;
+  const prefix = options.prefix ?? META_DEFAULTS.prefix;
   const wanted = options.tools ?? META_TOOL_NAMES;
   const maxChars = options.maxChars ?? RESULT_DEFAULTS.maxChars;
   const isExposed = exposureOf({ include: options.include, exclude: options.exclude, filter: options.filter });
-  const allowMutations = options.allowMutations ?? true;
+  const allowMutations = options.allowMutations ?? META_DEFAULTS.allowMutations;
   const allows = (name: string, kind: OperationKind) => {
     const field = rootFieldOf(deps.schema, kind, name);
     return field !== undefined && isExposed(field, kind);
@@ -245,7 +242,7 @@ function withReferencedTypes(schema: GraphQLSchema, type: GraphQLNamedType, dept
       seen.add(name);
       const block = withShapeExample(found);
       // Leaves room for the note, so a clamp never cuts a block in half.
-      if (omitted.length || used + block.length + 2 > maxChars - OMITTED_NOTE_ROOM) {
+      if (omitted.length || used + block.length + 2 > maxChars - META_DEFAULTS.omittedNoteRoom) {
         omitted.push(name);
         continue;
       }
@@ -256,18 +253,15 @@ function withReferencedTypes(schema: GraphQLSchema, type: GraphQLNamedType, dept
     level = next;
   }
   if (omitted.length) {
-    const named = omitted.slice(0, OMITTED_NAMES_SHOWN).join(', ');
-    const more = omitted.length > OMITTED_NAMES_SHOWN ? `, and ${omitted.length - OMITTED_NAMES_SHOWN} more` : '';
+    const named = omitted.slice(0, META_DEFAULTS.omittedNamesShown).join(', ');
+    const more =
+      omitted.length > META_DEFAULTS.omittedNamesShown
+        ? `, and ${omitted.length - META_DEFAULTS.omittedNamesShown} more`
+        : '';
     blocks.push(`# Left out to stay within the size limit: ${named}${more}. Introspect them by name.`);
   }
   return blocks.join('\n\n');
 }
-
-/** Characters kept free for the note that names the types `depth` could not fit. */
-const OMITTED_NOTE_ROOM = 600;
-
-/** The most left-out type names the note lists. */
-const OMITTED_NAMES_SHOWN = 20;
 
 /**
  * Names the types a type's SDL mentions: field, argument and input field types, union members and interfaces.
@@ -611,15 +605,6 @@ interface SchemaMember {
   field?: string;
 }
 
-/** The most matched members one search line lists after its field. */
-const EVIDENCE_PER_LINE = 4;
-
-/** How many of the best answers carry an example document. */
-const EXAMPLES_PER_ANSWER = 5;
-
-/** The most matched arguments one search line shows on its field. */
-const ARGUMENTS_PER_LINE = 3;
-
 /**
  * Lists where the schema answers the words: ranked groups first, then plain substring matches the groups did not
  * mention, leaving out hidden types and root fields that `execute` would refuse.
@@ -641,7 +626,7 @@ function search(
   const lines: string[] = [];
   const mentioned = new Set<string>();
   for (const [rank, group] of groupHits(schema, index.search(texts), allowed).slice(0, limit).entries()) {
-    const example = rank < EXAMPLES_PER_ANSWER ? exampleFor(schema, group) : undefined;
+    const example = rank < SEARCH_DEFAULTS.examplesPerAnswer ? exampleFor(schema, group) : undefined;
     lines.push(example ? `${groupLine(schema, group)}\n${exampleLine(example)}` : groupLine(schema, group));
     for (const id of [...group.path.map((use) => `${use.type}.${use.field}`), ...group.evidence, group.owner]) {
       mentioned.add(id);
@@ -682,7 +667,7 @@ function groupLine(schema: GraphQLSchema, group: SearchGroup): string {
   if (last) {
     const args =
       group.field !== undefined && group.arguments.length
-        ? `(${group.arguments.slice(0, ARGUMENTS_PER_LINE).join(', ')})`
+        ? `(${group.arguments.slice(0, SEARCH_DEFAULTS.argumentsPerLine).join(', ')})`
         : '';
     const returnsType = outputFieldOf(schema.getType(last.type), last.field)?.type;
     const returns = returnsType ? `: ${returnsType}` : '';
@@ -690,7 +675,7 @@ function groupLine(schema: GraphQLSchema, group: SearchGroup): string {
   } else {
     head = group.field === undefined ? group.owner : `${group.owner}.${group.field}`;
   }
-  const evidence = group.evidence.slice(0, EVIDENCE_PER_LINE);
+  const evidence = group.evidence.slice(0, SEARCH_DEFAULTS.evidencePerLine);
   return evidence.length ? `${head} — ${evidence.join(', ')}` : head;
 }
 
@@ -824,12 +809,6 @@ function typeNames(schema: GraphQLSchema): string[] {
     .map((type) => type.name);
 }
 
-/** Leading letters a suggested name must share with the name given, when it does not contain it. */
-const SUGGEST_PREFIX = 3;
-
-/** Names a suggestion lists at most. */
-const MAX_SUGGESTIONS = 3;
-
 /**
  * `'Toodo'` → `" Did you mean 'Todo'?"` — a cheap prefix/substring nudge.
  *
@@ -840,11 +819,12 @@ const MAX_SUGGESTIONS = 3;
 function suggest(input: string, candidates: string[]): string {
   const lower = input.toLowerCase();
   const near = candidates.filter(
-    (name) => name.toLowerCase().startsWith(lower.slice(0, SUGGEST_PREFIX)) || name.toLowerCase().includes(lower),
+    (name) =>
+      name.toLowerCase().startsWith(lower.slice(0, META_DEFAULTS.suggestPrefix)) || name.toLowerCase().includes(lower),
   );
   return near.length
     ? ` Did you mean ${near
-        .slice(0, MAX_SUGGESTIONS)
+        .slice(0, META_DEFAULTS.maxSuggestions)
         .map((n) => `'${n}'`)
         .join(', ')}?`
     : '';

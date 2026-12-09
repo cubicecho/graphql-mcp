@@ -18,6 +18,7 @@ import {
   isObjectType,
 } from 'graphql';
 import MiniSearch from 'minisearch';
+import { SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { hasOutputFields, isHiddenType } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
 
@@ -63,10 +64,7 @@ export interface SearchIndex {
   search(texts: string[]): SearchHit[];
 }
 
-/** The parts of a document that are searched, and how much a match in each counts. */
-const FIELD_BOOSTS = { name: 4, out: 2, parent: 1.5, args: 1.5, desc: 1 } as const;
-
-type SearchedPart = keyof typeof FIELD_BOOSTS;
+type SearchedPart = keyof typeof SEARCH_DEFAULTS.fieldBoosts;
 
 /** One searchable document, with its parts already split into words. */
 type Doc = { id: number } & Record<SearchedPart, string>;
@@ -214,7 +212,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
   }
 
   const engine = new MiniSearch<Doc>({
-    fields: Object.keys(FIELD_BOOSTS),
+    fields: Object.keys(SEARCH_DEFAULTS.fieldBoosts),
     // Text is split by `wordsOf` before it reaches the engine, which then only separates the words.
     tokenize: (text) => text.split(' '),
     processTerm: (term) => term || null,
@@ -229,7 +227,7 @@ export function buildSearchIndex(schema: GraphQLSchema): SearchIndex {
         return [];
       }
       return engine
-        .search(words.join(' '), { boost: FIELD_BOOSTS, combineWith: 'OR' })
+        .search(words.join(' '), { boost: SEARCH_DEFAULTS.fieldBoosts, combineWith: 'OR' })
         .map((result) => ({ ...targets[result.id], score: result.score }));
     },
   };
@@ -255,12 +253,6 @@ function memberParts(
 }
 
 /**
- * How many input levels below an argument's own type still count as taken by its field. Generated filter inputs refer
- * to one another (`RunFilters.task` takes `TaskFilters`), so following them all credits every filter to every field.
- */
-const NESTED_INPUT_DEPTH = 1;
-
-/**
  * Finds, for every input type and enum, the output fields whose arguments take it, directly or one input level down.
  *
  * @param schema - The schema to read.
@@ -278,7 +270,7 @@ function inputTakers(schema: GraphQLSchema): Map<string, FieldUse[]> {
       return;
     }
     takers.set(type.name, [...known, use]);
-    if (isInputObjectType(type) && depth < NESTED_INPUT_DEPTH) {
+    if (isInputObjectType(type) && depth < SEARCH_DEFAULTS.nestedInputDepth) {
       for (const field of Object.values(type.getFields())) {
         reach(getNamedType(field.type), use, depth + 1);
       }

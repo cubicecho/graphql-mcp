@@ -59,9 +59,6 @@ export function text(body: string, maxChars = RESULT_DEFAULTS.maxChars): CallToo
 /** The line between a rejected document's errors and the SDL of the types they are about. */
 const INVOLVED_TYPES_HEADING = 'Types involved:';
 
-/** Room kept for the note that names the types left out. */
-const OMITTED_NOTE_ROOM = 300;
-
 /** One type's SDL, as attached to a rejected document. */
 export interface InvolvedType {
   /** The type's name, listed in the note when its SDL does not fit. */
@@ -90,7 +87,7 @@ export function invalidDocumentResult(
   maxChars = RESULT_DEFAULTS.maxChars,
 ): CallToolResult {
   const listing = `Invalid document:\n${messages.map((message) => `- ${message}`).join('\n')}`;
-  const budget = maxChars - listing.length - INVOLVED_TYPES_HEADING.length - OMITTED_NOTE_ROOM;
+  const budget = maxChars - listing.length - INVOLVED_TYPES_HEADING.length - RESULT_DEFAULTS.omittedNoteRoom;
   const shown: string[] = [];
   const omitted: string[] = [];
   let used = 0;

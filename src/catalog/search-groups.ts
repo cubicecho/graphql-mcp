@@ -14,6 +14,7 @@ import {
   isObjectType,
   isUnionType,
 } from 'graphql';
+import { SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { operationRoots } from '../core/schema-roots.ts';
 import { hasOutputFields, outputFieldOf } from '../core/type-kinds.ts';
 import type { FieldUse, SearchHit } from './search-index.ts';
@@ -41,18 +42,6 @@ export interface SearchGroup {
 
 /** Tells whether a root field may be shown, given the root type's name and the field's name. */
 export type RootFieldAllowed = (rootType: string, field: string) => boolean;
-
-/** How many of the best hits are grouped; the rest add only noise. */
-const GROUPED_HITS = 40;
-
-/** How much each hit after the first counts toward its group's score. */
-const LATER_HIT_WEIGHT = 0.5;
-
-/** How much a group of leaf fields counts toward the field that returns their type, once folded into it. */
-const FOLDED_WEIGHT = 0.8;
-
-/** How much each step from the root lowers a group's score: the shorter document usually answers. */
-const DEPTH_PENALTY = 0.15;
 
 /** The depth given to a type no allowed root field reaches. */
 const UNREACHABLE_DEPTH = 9;
@@ -82,7 +71,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
     const key = field === undefined ? owner : `${owner}.${field}`;
     const draft = drafts.get(key) ?? { owner, field, hits: 0, score: 0, evidence: [], arguments: new Set<string>() };
     drafts.set(key, draft);
-    draft.score += hit.score * (draft.hits === 0 ? 1 : LATER_HIT_WEIGHT);
+    draft.score += hit.score * (draft.hits === 0 ? 1 : SEARCH_DEFAULTS.laterHitWeight);
     draft.hits += 1;
     if (argument) {
       draft.arguments.add(argument);
@@ -94,7 +83,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
   };
 
   const outputs = new Set<string>();
-  for (const hit of hits.slice(0, GROUPED_HITS)) {
+  for (const hit of hits.slice(0, SEARCH_DEFAULTS.groupedHits)) {
     if (hit.kind === 'field' || hit.kind === 'type') {
       outputs.add(hit.id);
     }
@@ -133,7 +122,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
       )
       .sort((a, b) => depthOf(a.owner) - depthOf(b.owner));
     if (into) {
-      into.score += leaves.score * FOLDED_WEIGHT;
+      into.score += leaves.score * SEARCH_DEFAULTS.foldedWeight;
       into.evidence.push(...leaves.evidence.filter((id) => !into.evidence.includes(id)));
       drafts.delete(key);
     }
@@ -149,7 +138,7 @@ export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: Roo
         path: path ?? [],
         arguments: shownArguments(args),
         evidence: [...draft.evidence].sort((a, b) => Number(outputs.has(b)) - Number(outputs.has(a))),
-        score: draft.score / (1 + DEPTH_PENALTY * depthOf(draft.owner)),
+        score: draft.score / (1 + SEARCH_DEFAULTS.depthPenalty * depthOf(draft.owner)),
       };
     })
     .sort((a, b) => b.score - a.score);

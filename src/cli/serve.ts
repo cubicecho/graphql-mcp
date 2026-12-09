@@ -7,6 +7,7 @@ import http from 'node:http';
 import { serveStdio } from '@cubicecho/mcp-host/stdio';
 import type { GraphQLSchema } from 'graphql';
 import { MS_PER_SECOND } from '../core/consts.ts';
+import { CLI_DEFAULTS } from '../core/defaults.ts';
 import { messageOf } from '../core/errors.ts';
 import { createHttpExecutor } from '../runtime/executor.ts';
 import { loadSchema } from '../runtime/load-schema.ts';
@@ -32,9 +33,6 @@ export interface CliIo {
 /** The HTTP statuses the command answers with itself. */
 const HttpStatus = { notFound: 404, internalError: 500 } as const;
 
-/** Seconds a stop may take before the command gives up on it. */
-export const STOP_TIMEOUT_SECONDS = 10;
-
 /** The exit codes of the command. */
 export const ExitCode = { ok: 0, failed: 1 } as const;
 export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
@@ -50,7 +48,7 @@ export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
 export async function stopWithin(
   running: RunningServer,
   log: (text: string) => void,
-  timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
+  timeoutSeconds: number = CLI_DEFAULTS.stopTimeoutSeconds,
 ): Promise<ExitCode> {
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<'timeout'>((resolve) => {

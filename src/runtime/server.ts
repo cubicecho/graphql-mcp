@@ -27,7 +27,7 @@ import { extendSchemaForMcp, type SchemaExtension } from '../catalog/extend.ts';
 import { buildOperationTools, type OperationsInput } from '../catalog/operations.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { type BuildToolsOptions, buildTools, type ToolDescriptor } from '../catalog/tools.ts';
-import { RESULT_DEFAULTS } from '../core/defaults.ts';
+import { META_DEFAULTS, RESULT_DEFAULTS, SERVER_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
 import { VERSION } from '../core/version.ts';
@@ -283,12 +283,12 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
         include: pickMeta(options, 'include') ?? options.include,
         exclude: pickMeta(options, 'exclude') ?? options.exclude,
         filter: pickMeta(options, 'filter') ?? options.filter,
-        allowMutations: pickMeta(options, 'allowMutations') ?? options.includeMutations ?? true,
+        allowMutations: pickMeta(options, 'allowMutations') ?? options.includeMutations ?? META_DEFAULTS.allowMutations,
         maxChars: pickMeta(options, 'maxChars') ?? options.maxChars,
       }
     : null;
   return {
-    info: { name: options.name ?? DEFAULT_SERVER_NAME, version: options.version ?? VERSION },
+    info: { name: options.name ?? SERVER_DEFAULTS.name, version: options.version ?? VERSION },
     schema,
     descriptors: withOperations(schema, buildTools(schema, options), options),
     executor: options.executor ?? createLocalExecutor(schema),
@@ -459,9 +459,6 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
     );
   }
 }
-
-/** The name a server advertises when the caller gives none. */
-const DEFAULT_SERVER_NAME = 'graphql-mcp-server';
 
 /** What {@link registerGraphqlTools} registers and what the tools run against. */
 export interface RegisterGraphqlToolsOptions {

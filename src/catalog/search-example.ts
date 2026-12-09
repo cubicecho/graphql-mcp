@@ -22,6 +22,7 @@ import {
   validate,
 } from 'graphql';
 import { isRequiredArgument } from '../core/declared-default.ts';
+import { SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { rootKindsOf } from '../core/schema-roots.ts';
 import { outputFieldOf } from '../core/type-kinds.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
@@ -35,12 +36,6 @@ export interface SearchExample {
   /** Values for the matched arguments the search could fill, such as an enum value that matched; absent when none. */
   variables?: Record<string, unknown>;
 }
-
-/** The most matched arguments an example passes; more make it longer without making it more right. */
-const MATCHED_ARGUMENTS = 2;
-
-/** The leaf fields an example selects beside the matched ones, so a result says which row is which. */
-const EXTRA_LEAVES = 2;
 
 /** Leaf fields that usually identify a row, selected before the others. */
 const IDENTIFYING_RE = /^(?:id|name|title|key|code|slug)$/i;
@@ -137,7 +132,10 @@ function targetSelection(schema: GraphQLSchema, group: SearchGroup): string {
   const extra = leafNames(target).filter((name) => !selected.includes(name));
   // One identifying field is enough beside matched ones; an answer with few matches gets a couple of fields.
   const identified = selected.some((name) => IDENTIFYING_RE.test(name));
-  const shown = [...selected, ...extra.slice(0, Math.max(identified ? 0 : 1, EXTRA_LEAVES - selected.length))];
+  const shown = [
+    ...selected,
+    ...extra.slice(0, Math.max(identified ? 0 : 1, SEARCH_DEFAULTS.extraLeaves - selected.length)),
+  ];
   return `{ ${shown.length ? shown.join(' ') : '__typename'} }`;
 }
 
@@ -159,7 +157,7 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
       const sub = getNamedType(fields[member].type);
       const leaves = isLeafType(sub) ? [] : selectableNames(sub);
       if (isLeafType(sub) || leaves.length) {
-        own.push(isLeafType(sub) ? member : `${member} { ${leaves.slice(0, EXTRA_LEAVES).join(' ')} }`);
+        own.push(isLeafType(sub) ? member : `${member} { ${leaves.slice(0, SEARCH_DEFAULTS.extraLeaves).join(' ')} }`);
       }
       continue;
     }
@@ -228,10 +226,10 @@ function fieldOf(schema: GraphQLSchema, type: string, field: string): AnyGraphQL
  * Picks the matched arguments an example passes, a sort first, as the group already orders them.
  *
  * @param group - The answer.
- * @returns At most {@link MATCHED_ARGUMENTS} argument names; none when the group has no field of its own.
+ * @returns At most `SEARCH_DEFAULTS.matchedArguments` argument names; none when the group has no field of its own.
  */
 function matchedArguments(group: SearchGroup): string[] {
-  return group.field === undefined ? [] : group.arguments.slice(0, MATCHED_ARGUMENTS);
+  return group.field === undefined ? [] : group.arguments.slice(0, SEARCH_DEFAULTS.matchedArguments);
 }
 
 /**
