@@ -79,6 +79,7 @@ export { VERSION } from './core/version.ts';
 export type { AnyZodType, ZodShape } from './core/zod-compat.ts';
 export type {
   InputFieldFilter,
+  NullBranchesByParent,
   NullBranchesByType,
   NullBranchesSetting,
   ScalarMap,

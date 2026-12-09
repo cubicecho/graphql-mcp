@@ -408,7 +408,7 @@ function withOperations(
   const curated = buildOperationTools(schema, options.operations, {
     nameCase: options.nameCase,
     scalars: options.scalars,
-    // A `{ byType }` object is keyed on the input type, so it carries over on purpose.
+    // A `{ byType }` or `{ byParent }` object is keyed on input types, so it carries over on purpose.
     // Only the per-field callback is dropped, because an operation has no root field to hand it.
     nullBranches: typeof options.nullBranches === 'function' ? undefined : options.nullBranches,
     // Carries over whole: it is already a pure function of the input type, so

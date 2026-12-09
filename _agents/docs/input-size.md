@@ -5,6 +5,7 @@ Two options for a schema whose filter and input types make the tool listing too 
 - [Null branches](#null-branches)
 - [Per field](#per-field)
 - [Per input type](#per-input-type)
+- [Per enclosing input type](#per-enclosing-input-type)
 - [Prune input fields](#prune-input-fields)
 
 Measure first. A listing that is a few percent prose is mostly schema that a model skims past:
@@ -65,7 +66,7 @@ export const server = createMcpServer({
 });
 ```
 
-The type is the one **in the position**, after `!` and list wrappers, and not the object around it. For `updateTask(where: TaskFilters, set: TaskUpdate)` the callback above drops the null branch of `where` and keeps the one of `set`. It does not touch the fields inside `TaskFilters`: those positions are asked about by their own types, `StringFilter` or `String`. Scalars and enums are passed too, so a rule on `String` reaches every `String` position in every input type.
+The type is the one **in the position**, after `!` and list wrappers, and not the object around it. For `updateTask(where: TaskFilters, set: TaskUpdate)` the callback above drops the null branch of `where` and keeps the one of `set`. It does not touch the fields inside `TaskFilters`: those positions are asked about by their own types, `StringFilter` or `String`. Scalars and enums are passed too, so a rule on `String` reaches every `String` position in every input type. To decide a filter's leaves by the filter, use [`{ byParent }`](#per-enclosing-input-type).
 
 One named type always renders the same way, so this form is safe under a merged `$defs`, and it carries over to [`operations`](operations.md). A per-field callback may return a `{ byType }`:
 
@@ -84,6 +85,25 @@ export const server = createMcpServer({
 ```
 
 There is no per-argument setting. A named type has one definition per tool, and two modes would ask for two under one id.
+
+## Per enclosing input type
+
+A filter's null branches sit on its leaves: `StringFilter.eq` is a `String` position, which a rule on `StringFilter` in `byType` never sees. `{ byParent }` asks about the input object a field sits in, so one rule on the filter types reaches every field inside them, whatever their own types:
+
+```ts
+import { createMcpServer } from '@cubicecho/graphql-mcp';
+import { schema } from './schema.js';
+
+export const server = createMcpServer({
+  schema,
+  nullBranches: { byParent: (inputType) => (inputType.name.endsWith('Filter') ? 'never' : 'always') },
+});
+```
+
+- Scalar, enum, list and input-object fields are all decided by their parent. A nullable list element keeps its branch.
+- A root argument sits in no input object, so it gets the default. A `byType` given beside `byParent` decides root arguments, and only those: `{ byParent, byType: () => 'never' }` drops the branch of `where` too.
+- A per-field callback may return a `{ byParent }`, so its answer decides root arguments per field or kind.
+- A field's rendering depends only on its parent type, so one named type still renders as one `$defs` body, and the form carries over to [`operations`](operations.md).
 
 ## Prune input fields
 
