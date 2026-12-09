@@ -24,7 +24,7 @@ describe('buildOperation', () => {
     assert.equal(op.query, 'mutation make($input: In!) {\n  make(input: $input) { id __typename }\n}');
   });
 
-  test('argument-less scalar query has no var block and no selection set', () => {
+  test('gives an argument-less scalar query no var block and no selection set', () => {
     const f = field(`type Query { ping: String }`, 'Query', 'ping');
 
     const op = buildOperation('query', f);

@@ -48,7 +48,7 @@ for (const [era, connect] of BOTH_ERAS) {
       assert.equal(info?.version, VERSION);
     });
 
-    test('an explicit version overrides it', async () => {
+    test('gives way to an explicit version', async () => {
       const info = await announced(createMcpServer({ schema, version: '9.9.9' }));
 
       assert.equal(info?.version, '9.9.9');

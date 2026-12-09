@@ -54,7 +54,7 @@ describe('extendSchemaForMcp', () => {
     assert.equal(result.data?.todoSummary, 'all todos look great');
   });
 
-  test('original fields still resolve after the merge', async () => {
+  test('still resolves original fields after the merge', async () => {
     const { schema, root } = makeTodoSchema();
     const extended = extendSchemaForMcp(schema, USAGE_EXTENSION);
 
@@ -68,7 +68,7 @@ describe('extendSchemaForMcp', () => {
     assert.equal((result.data?.todos as unknown[]).length, 2);
   });
 
-  test('extension-added input types flow through the tool input schema', () => {
+  test('flows extension-added input types through the tool input schema', () => {
     const { schema } = makeTodoSchema();
     const extended = extendSchemaForMcp(schema, USAGE_EXTENSION);
 
@@ -78,7 +78,7 @@ describe('extendSchemaForMcp', () => {
     assert.match(summary.description, /- `input`: `SummaryInput`/);
   });
 
-  test('field.extensions.mcp metadata on the base schema survives the merge', () => {
+  test('keeps field.extensions.mcp metadata on the base schema through the merge', () => {
     const { schema } = makeTodoSchema();
     setMcpExtensions(schema, 'Query', 'todo', { appendDescription: 'Agent note.' });
     const extended = extendSchemaForMcp(schema, USAGE_EXTENSION);
@@ -144,7 +144,7 @@ describe('extend.typesOnly', () => {
     },
   };
 
-  test('only the tool-specific root fields become tools', () => {
+  test('turns only the tool-specific root fields into tools', () => {
     const { schema } = makeTodoSchema();
 
     const merged = extendSchemaForMcp(schema, TOOL_SURFACE);
@@ -155,7 +155,7 @@ describe('extend.typesOnly', () => {
     );
   });
 
-  test('base types are reusable from the tool-specific SDL', () => {
+  test('leaves base types reusable from the tool-specific SDL', () => {
     const { schema } = makeTodoSchema();
     const merged = extendSchemaForMcp(schema, TOOL_SURFACE);
 
@@ -168,7 +168,7 @@ describe('extend.typesOnly', () => {
     assert.equal(tool.inputSchema.status?.parse('DONE'), 'DONE');
   });
 
-  test('the tool-specific field executes through the local executor', async () => {
+  test('executes the tool-specific field through the local executor', async () => {
     const { schema } = makeTodoSchema();
     const merged = extendSchemaForMcp(schema, TOOL_SURFACE);
     const tool = buildTools(merged)[0];
@@ -184,7 +184,7 @@ describe('extend.typesOnly', () => {
     assert.equal(todos[0]?.description, 'from the tool schema');
   });
 
-  test('without typesOnly the base root fields are still there', () => {
+  test('still keeps the base root fields without typesOnly', () => {
     const { schema } = makeTodoSchema();
     const merged = extendSchemaForMcp(schema, {
       ...TOOL_SURFACE,

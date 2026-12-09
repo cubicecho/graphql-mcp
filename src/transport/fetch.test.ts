@@ -53,7 +53,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
       }
 
-      test('a decorateServer prompt is advertised', async () => {
+      test('advertises a decorateServer prompt', async () => {
         const handler = promptHandler();
 
         const client = await connect(handler);
@@ -141,7 +141,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
       }
 
-      test('toolsFor lists each caller the tools chosen for it', async () => {
+      test('lists each caller the tools toolsFor chooses for it', async () => {
         const handler = roleHandler();
         const reader = await connectAs(handler, 'reader');
 
@@ -166,7 +166,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await handler.close();
       });
 
-      test('serverFor answers with the server the host built', async () => {
+      test('answers with the server the host built in serverFor', async () => {
         const { schema } = makeTodoSchema();
         const handler = createFetchHandler({
           schema,
@@ -185,7 +185,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await handler.close();
       });
 
-      test('maxBodyBytes refuses a larger body with 413', async () => {
+      test('refuses a body larger than maxBodyBytes with 413', async () => {
         const handler = todoHandler({ maxBodyBytes: 1024 });
         const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } });
 
@@ -217,7 +217,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 }
 
 describe('createFetchHandler options', () => {
-  test('the removed sessions option is refused, not ignored', () => {
+  test('refuses the removed sessions option rather than ignoring it', () => {
     const make = () => todoHandler({ ...({ sessions: true } as object) });
 
     assert.throws(make, /sessions option was removed in 4\.0/);

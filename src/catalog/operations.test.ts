@@ -75,7 +75,7 @@ describe('buildOperationTools', () => {
     assert.match(tool.query, /^query listTodos\(/);
   });
 
-  test('argNames are the declared variables, in declaration order', () => {
+  test('sets argNames to the declared variables, in declaration order', () => {
     const [tool] = tasks(`query listTasks($status: Status, $limit: Int) {
       tasks(status: $status, limit: $limit) { id }
     }`);
@@ -130,7 +130,7 @@ describe('buildOperationTools', () => {
     assert.doesNotMatch(add.query, /fragment TodoFields/);
   });
 
-  test('a fragment may live in a source of its own', () => {
+  test('accepts a fragment that lives in a source of its own', () => {
     // The two sources are merged before validation, so this resolves. Passing
     // the operations alone must not — that is what proves the merge is load
     // bearing rather than incidental.
@@ -138,7 +138,7 @@ describe('buildOperationTools', () => {
     assert.throws(() => buildOperationTools(schema, TODO_OPERATIONS), /Unknown fragment "TodoFields"/);
   });
 
-  test('an unused fragment is allowed, because a shared fragment file has some', () => {
+  test('allows an unused fragment, because a shared fragment file has some', () => {
     const { schema } = makeTodoSchema();
     const spare = new Source('fragment Unused on Todo { completed }', 'spare.graphql');
 
@@ -167,12 +167,12 @@ describe('buildOperationTools', () => {
     assert.match(renderedInput(tool.inputSchema), /"default":10/);
   });
 
-  test('a non-null variable without a default stays required', () => {
+  test('keeps a non-null variable without a default required', () => {
     const [tool] = tasks(`query oneTask($id: ID!) { task(id: $id) { id } }`);
     assert.equal(z.object(tool.inputSchema).safeParse({}).success, false);
   });
 
-  test('an enum default renders as its SDL name, not its internal value', () => {
+  test('renders an enum default as its SDL name, not its internal value', () => {
     const [tool] = tasks(`query listTasks($status: Status = OPEN) {
       tasks(status: $status) { id }
     }`);
@@ -211,7 +211,7 @@ describe('buildOperationTools', () => {
     assert.doesNotMatch(never.description, /explicit `null`/);
   });
 
-  test('a per-type mode carries over, unlike a per-field callback', () => {
+  test('carries a per-type mode over, unlike a per-field callback', () => {
     // The whole reason `{ byType }` survives the trip into `buildOperationTools`
     // where `(field, kind) => ...` cannot: it is keyed on the input type, so it
     // has nothing to ask about the root field an operation lacks.
@@ -246,7 +246,7 @@ describe('buildOperationTools', () => {
     assert.equal(none.pageHint, undefined);
   });
 
-  test('an input variable gets the same shape example a field argument gets', () => {
+  test('gives an input variable the same shape example a field argument gets', () => {
     const tool = named(todoOperations(), 'add_todo');
 
     const [, json] = /shape: (.+)/.exec(tool.description) ?? [];
@@ -257,7 +257,7 @@ describe('buildOperationTools', () => {
     assert.equal(tool.inputSchema.input.safeParse(JSON.parse(json)).success, true);
   });
 
-  test('exampleDepth 0 omits the examples', () => {
+  test('omits the examples under exampleDepth 0', () => {
     const { schema } = makeTodoSchema();
 
     const built = buildOperationTools(schema, [TODO_OPERATIONS, TODO_FRAGMENTS], {
@@ -267,7 +267,7 @@ describe('buildOperationTools', () => {
     assert.doesNotMatch(named(built, 'add_todo').description, /shape:/);
   });
 
-  test('the description ends with the operation it will run', () => {
+  test('ends the description with the operation it will run', () => {
     const tool = named(todoOperations(), 'one_todo');
 
     assert.match(tool.description, /Runs this operation \(written by hand/);
@@ -276,7 +276,7 @@ describe('buildOperationTools', () => {
 });
 
 describe('buildOperationTools comment attachment', () => {
-  test("an operation's leading comment block becomes its summary", () => {
+  test("turns an operation's leading comment block into its summary", () => {
     const tool = named(todoOperations(), 'list_todos');
     assert.equal(
       tool.description.split('\n').slice(0, 2).join('\n'),
@@ -284,16 +284,16 @@ describe('buildOperationTools comment attachment', () => {
     );
   });
 
-  test("a variable's leading comment becomes its argument prose", () => {
+  test("turns a variable's leading comment into its argument prose", () => {
     // The one thing GraphQL gives an operation no syntax for at all.
     assert.match(named(todoOperations(), 'list_todos').description, /— Only todos in this state\./);
   });
 
-  test('an operation with no comment falls back to a generic summary', () => {
+  test('falls back to a generic summary for an operation with no comment', () => {
     assert.equal(named(todoOperations(), 'one_todo').description.split('\n')[0], 'The `oneTodo` query.');
   });
 
-  test('a blank line ends the block, so a file header is not captured', () => {
+  test('ends the block at a blank line, so a file header is not captured', () => {
     const [tool] = tasks(`# Everything this file is about.
 
 # The real doc.
@@ -302,13 +302,13 @@ query listTasks { tasks { id } }`);
     assert.doesNotMatch(tool.description, /Everything this file is about/);
   });
 
-  test("a comment on someone else's line is not stolen by the next operation", () => {
+  test("does not let the next operation steal a comment on someone else's line", () => {
     const [, second] = tasks(`query listTasks { tasks { id } } # a note about listTasks
 query oneTask($id: ID!) { task(id: $id) { id } }`);
     assert.equal(second.description.split('\n')[0], 'The `oneTask` query.');
   });
 
-  test('a document parsed with noLocation still builds, without prose', () => {
+  test('still builds a document parsed with noLocation, without prose', () => {
     // The token chain is a lexer detail, not part of graphql-js's documented
     // surface. Losing it must degrade to a working tool, never to a crash.
     const schema = buildSchema(TASK_SDL);
@@ -323,7 +323,7 @@ query oneTask($id: ID!) { task(id: $id) { id } }`);
 });
 
 describe('buildOperationTools refusals', () => {
-  test('a syntax error names the file and position', () => {
+  test('names the file and position in a syntax error', () => {
     assert.throws(
       () => tasks('query listTasks { tasks { id '),
       (error: Error) => {
@@ -334,7 +334,7 @@ describe('buildOperationTools refusals', () => {
     );
   });
 
-  test('a validation error names the file, the position, and the fix', () => {
+  test('names the file, the position, and the fix in a validation error', () => {
     assert.throws(
       () => tasks('query listTasks { tasks { titel } }'),
       (error: Error) => {
@@ -346,14 +346,14 @@ describe('buildOperationTools refusals', () => {
     );
   });
 
-  test('a duplicate operation name is a validation error, not a silent overwrite', () => {
+  test('reports a duplicate operation name as a validation error, not a silent overwrite', () => {
     assert.throws(
       () => tasks('query a { tasks { id } } query a { tasks { title } }'),
       /There can be only one operation named "a"/,
     );
   });
 
-  test('an anonymous operation is refused, because a tool is addressed by name', () => {
+  test('refuses an anonymous operation, because a tool is addressed by name', () => {
     assert.throws(
       () => tasks('{ tasks { id } }'),
       (error: Error) => {
@@ -363,20 +363,20 @@ describe('buildOperationTools refusals', () => {
     );
   });
 
-  test('a subscription is refused on this surface too', () => {
+  test('refuses a subscription on this surface too', () => {
     assert.throws(
       () => tasks('subscription watch { taskAdded { id } }'),
       /the subscription `watch` \(ops\.graphql:1:1\) cannot become a tool/,
     );
   });
 
-  test('sources that define no operation at all are refused', () => {
+  test('refuses sources that define no operation at all', () => {
     // The bad-glob case: it would otherwise boot a server with no tools and no
     // hint about why.
     assert.throws(() => tasks('fragment Spare on Task { id }'), /none of them defined an operation/);
   });
 
-  test('no operations configured at all is not an error', () => {
+  test('does not treat configuring no operations at all as an error', () => {
     assert.deepEqual(buildOperationTools(buildSchema(TASK_SDL), []), []);
   });
 });

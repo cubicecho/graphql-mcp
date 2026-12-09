@@ -44,7 +44,7 @@ describe('buildMetaTools', () => {
     assert.equal(tools.size, 0);
   });
 
-  test('tools selects a subset and prefix renames them', () => {
+  test('selects a subset with tools and renames them with prefix', () => {
     const tools = makeTools({ tools: ['introspect', 'execute'], prefix: 'api__' });
     assert.deepEqual([...tools.keys()], ['api__introspect', 'api__execute']);
   });
@@ -86,7 +86,7 @@ describe('graphql_introspect', () => {
     assert.match(out, /Types \(\d+\): .*Todo/);
   });
 
-  test('the overview hides root fields the rules deny', async () => {
+  test('hides root fields the rules deny from the overview', async () => {
     const out = bodyOf(await call(makeTools({ exclude: ['Mutation.*'] }), 'graphql_introspect'));
 
     assert.doesNotMatch(out, /type Mutation \{/);
@@ -95,14 +95,14 @@ describe('graphql_introspect', () => {
     assert.match(out, /Types \(\d+\): /);
   });
 
-  test('with a type name prints that type SDL', async () => {
+  test('prints that type SDL when given a type name', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Todo' }));
 
     assert.match(out, /type Todo \{/);
     assert.match(out, /completed: Boolean!/);
   });
 
-  test('an input type carries a JSON shape example under its SDL', async () => {
+  test('adds a JSON shape example under the SDL of an input type', async () => {
     // The overview prints `createTodo(input: CreateTodoInput)` and stops there,
     // so this is the call an agent makes next — and the SDL alone still leaves
     // it to assemble the literal itself.
@@ -113,20 +113,20 @@ describe('graphql_introspect', () => {
     assert.match(out, /# \{"userId":"string","description":"string"\}/);
   });
 
-  test('an output type gets SDL and nothing else', async () => {
+  test('prints SDL and nothing else for an output type', async () => {
     // Only inputs have a shape a caller has to construct.
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Todo' }));
     assert.doesNotMatch(out, /Minimal JSON example/);
   });
 
-  test('the overview stays example-free', async () => {
+  test('keeps the overview example-free', async () => {
     // A whole-schema listing is the one place the budget cannot afford them,
     // and it is exactly what the per-type call above answers better.
     const out = bodyOf(await call(makeTools(), 'graphql_introspect'));
     assert.doesNotMatch(out, /Minimal JSON example/);
   });
 
-  test('an unknown type is an error with a suggestion', async () => {
+  test('answers an unknown type with an error and a suggestion', async () => {
     const result = await call(makeTools(), 'graphql_introspect', { type: 'Todoo' });
 
     assert.equal(result.isError, true);
@@ -134,7 +134,7 @@ describe('graphql_introspect', () => {
     assert.match(bodyOf(result), /Did you mean 'Todo'/);
   });
 
-  test('depth 2 adds the types the fields and arguments use, once each', async () => {
+  test('adds the types the fields and arguments use at depth 2, once each', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Query', depth: 2 }));
 
     assert.match(out, /^type Query \{/);
@@ -146,7 +146,7 @@ describe('graphql_introspect', () => {
     assert.doesNotMatch(out, /^scalar (String|ID|Boolean)/m);
   });
 
-  test('depth 3 reaches a level further', async () => {
+  test('reaches a level further at depth 3', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Query', depth: 3 }));
     assert.match(out, /^type User \{/m);
   });
@@ -165,7 +165,7 @@ describe('graphql_introspect', () => {
     assert.match(out, /# Left out to stay within the size limit: .*Introspect them by name\.$/);
   });
 
-  test('introspection types are not reachable', async () => {
+  test('does not reach introspection types', async () => {
     const result = await call(makeTools(), 'graphql_introspect', { type: '__Schema' });
     assert.equal(result.isError, true);
   });
@@ -192,7 +192,7 @@ describe('graphql_search', () => {
     assert.match(out, /Query\.todos\(/);
   });
 
-  test('limit caps the number of hits', async () => {
+  test('caps the number of hits at limit', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_search', { query: 'todo', limit: 2 }));
     assert.equal(out.split('\n').filter((line) => !line.startsWith(' ')).length, 2);
   });
@@ -255,17 +255,17 @@ describe('graphql_search ranking', () => {
   };
 
   // No one name holds "loan" and "due", so a substring search for the phrase found nothing.
-  test('a phrase finds fields that match some of its words, best match first', async () => {
+  test('finds fields that match some words of a phrase, best match first', async () => {
     const lines = (await searchWith({ query: 'when is the loan due' })).split('\n');
     assert.match(lines[0], /^Query\.loans(\(overdue\))?: \[Loan!\]! — Loan\.dueAt/);
   });
 
-  test('terms are searched together, and an argument name finds its field', async () => {
+  test('searches terms together, and finds a field by its argument name', async () => {
     const lines = (await searchWith({ terms: ['overdue', 'late'] })).split('\n');
     assert.match(lines[0], /^Query\.loans\(overdue\): \[Loan!\]!/);
   });
 
-  test('names split at case changes', async () => {
+  test('splits names at case changes', async () => {
     assert.match(await searchWith({ terms: ['copies'] }), /^Query\.books: \[Book!\]! — Book\.availableCopies$/m);
   });
 
@@ -282,7 +282,7 @@ describe('graphql_search ranking', () => {
     });
   }
 
-  test('a prebuilt index is used instead of building one', async () => {
+  test('uses a prebuilt index instead of building one', async () => {
     const hit = {
       id: 'Book.title',
       kind: 'field' as const,
@@ -299,12 +299,12 @@ describe('graphql_search ranking', () => {
     );
   });
 
-  test('an enum value and an input field answer through the field that takes them', async () => {
+  test('answers an enum value and an input field through the field that takes them', async () => {
     const lines = (await searchWith({ terms: ['newest', 'published'] }, { schema: library })).split('\n');
     assert.match(lines[0], /^Query\.books\(sort\): \[Book!\]! — .*BookSort\.PUBLISHED_DESC/);
   });
 
-  test('a scalar deeper in the graph is shown with each step from the root to its object', async () => {
+  test('shows a scalar deeper in the graph with each step from the root to its object', async () => {
     const out = await searchWith({ terms: ['biography'] }, { schema: library });
     assert.match(out, /^Query\.books → Book\.author: Author! — Author\.biography$/m);
   });
@@ -329,7 +329,7 @@ describe('graphql_search ranking', () => {
     assert.doesNotMatch(out, /Subscription\./);
   });
 
-  test('mutations are left out when execute may not run them', async () => {
+  test('leaves mutations out when execute may not run them', async () => {
     const [tool] = buildMetaTools(
       { schema: library, executor: createLocalExecutor(library) },
       { tools: ['search'], allowMutations: false },
@@ -340,7 +340,7 @@ describe('graphql_search ranking', () => {
     assert.doesNotMatch(out, /Mutation\./);
   });
 
-  test('the best answers carry a document that validates, with the variables the search could fill', async () => {
+  test('gives the best answers a document that validates, with the variables the search could fill', async () => {
     const [line, example] = (await searchWith({ terms: ['newest', 'published'] }, { schema: library })).split('\n');
 
     assert.match(line, /^Query\.books\(sort\)/);
@@ -350,14 +350,14 @@ describe('graphql_search ranking', () => {
     assert.deepEqual(validate(library, parse(document)), []);
   });
 
-  test('comparison variants of one argument are shown once', async () => {
+  test('shows comparison variants of one argument once', async () => {
     const out = await searchWith({ terms: ['score'] }, { schema: library });
 
     assert.match(out, /^Query\.books\(score_greater\)/m);
     assert.doesNotMatch(out, /score_lesser/);
   });
 
-  test('an index built from another schema is refused', () => {
+  test('refuses an index built from another schema', () => {
     const other = buildSearchIndex(buildSchema('type Query { a: Int }'));
     assert.throws(
       () => buildMetaTools({ schema, executor: createLocalExecutor(schema), searchIndex: other }),
@@ -402,7 +402,7 @@ describe('graphql_validate', () => {
 });
 
 describe('the SDL attached to a rejected document', () => {
-  test('an unknown field brings the type it was selected on', async () => {
+  test('includes the type an unknown field was selected on', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos { nope } }' }));
 
     assert.match(out, /Cannot query field "nope" on type "Todo"/);
@@ -410,12 +410,12 @@ describe('the SDL attached to a rejected document', () => {
     assert.doesNotMatch(out, /scalar String/);
   });
 
-  test('a bad enum value brings the enum', async () => {
+  test('includes the enum for a bad enum value', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos(status: NOPE) { id } }' }));
     assert.match(out, /enum TodoStatus \{/);
   });
 
-  test('a missing input field brings the input type and its example', async () => {
+  test('includes the input type and its example for a missing input field', async () => {
     const out = bodyOf(
       await call(makeTools(), 'graphql_execute', {
         query: 'mutation { createTodo(input: { userId: "u" }) { id } }',
@@ -426,7 +426,7 @@ describe('the SDL attached to a rejected document', () => {
     assert.match(out, /# Minimal JSON example/);
   });
 
-  test('an unknown input field brings the input object', async () => {
+  test('includes the input object for an unknown input field', async () => {
     const out = bodyOf(
       await call(makeTools(), 'graphql_validate', {
         query: 'mutation { createTodo(input: { userId: "u", description: "d", bogus: 1 }) { id } }',
@@ -435,12 +435,12 @@ describe('the SDL attached to a rejected document', () => {
     assert.match(out, /input CreateTodoInput \{/);
   });
 
-  test('a fragment on the wrong type brings that type', async () => {
+  test('includes the wrong type a fragment is on', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos { ... on User { id } } }' }));
     assert.match(out, /type User \{/);
   });
 
-  test('an unknown argument brings the root type, trimmed to the callable fields', async () => {
+  test('includes the root type for an unknown argument, trimmed to the callable fields', async () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ todos(bogus: 1) { id } }',
     });
@@ -467,7 +467,7 @@ describe('the SDL attached to a rejected document', () => {
     assert.match(on, /type Mutation \{\n {2}createTodo/);
   });
 
-  test('a type that does not fit maxChars is named instead', async () => {
+  test('names a type that does not fit maxChars instead', async () => {
     const out = bodyOf(await call(makeTools({ maxChars: 400 }), 'graphql_validate', { query: '{ todos { nope } }' }));
 
     assert.doesNotMatch(out, /type Todo \{/);
@@ -527,7 +527,7 @@ describe('graphql_execute', () => {
     assert.equal(data.createTodo.description, 'fresh');
   });
 
-  test('a GraphQL execution error comes back as isError', async () => {
+  test('returns a GraphQL execution error as isError', async () => {
     const { schema } = makeTodoSchema();
     const tools = new Map(
       buildMetaTools({
@@ -636,7 +636,7 @@ describe('graphql_execute rule enforcement', () => {
     assert.equal(result.isError, false);
   });
 
-  test('only root fields are gated — nested field names are not', async () => {
+  test('gates only root fields — not nested field names', async () => {
     // `Todo.createdBy` shares no name with a denied root field, but `todo` does
     // appear as `User.todos`; selecting it must not be treated as a root call.
     const result = await call(makeTools({ include: ['todo'] }), 'graphql_execute', {
@@ -652,7 +652,7 @@ describe('graphql_execute rule enforcement', () => {
     assert.match(bodyOf(result), /Not permitted: `todos`, `todo`/);
   });
 
-  test('a root fragment spread cannot hide a denied field', async () => {
+  test('does not let a root fragment spread hide a denied field', async () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ ...Roots } fragment Roots on Query { todo(id: "todo-1") { id } }',
     });
@@ -661,7 +661,7 @@ describe('graphql_execute rule enforcement', () => {
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
 
-  test('a nested fragment spread cannot hide a denied field either', async () => {
+  test('does not let a nested fragment spread hide a denied field either', async () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ ...Outer } fragment Outer on Query { ...Inner } fragment Inner on Query { todo(id: "x") { id } }',
     });
@@ -670,7 +670,7 @@ describe('graphql_execute rule enforcement', () => {
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
 
-  test('a root inline fragment cannot hide a denied field', async () => {
+  test('does not let a root inline fragment hide a denied field', async () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ ... on Query { todo(id: "todo-1") { id } } }',
     });
@@ -679,7 +679,7 @@ describe('graphql_execute rule enforcement', () => {
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
 
-  test('__typename at the root is always permitted', async () => {
+  test('always permits __typename at the root', async () => {
     const result = await call(makeTools({ include: ['todos'] }), 'graphql_execute', {
       query: '{ __typename todos { id } }',
     });
@@ -695,7 +695,7 @@ describe('graphql_execute rule enforcement', () => {
     assert.match(bodyOf(result), /does not allow mutations/);
   });
 
-  test('a Query-scoped rule does not gate a same-named mutation field', async () => {
+  test('does not apply a Query-scoped rule to a same-named mutation field', async () => {
     // `Query.*` constrains the kind, so mutations fall outside the include list.
     const result = await call(makeTools({ include: ['Query.*'] }), 'graphql_execute', {
       query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }',
@@ -707,7 +707,7 @@ describe('graphql_execute rule enforcement', () => {
 });
 
 describe('meta tool context and truncation', () => {
-  test('execute resolves the per-call context and passes it to the executor', async () => {
+  test('resolves the per-call context in execute and passes it to the executor', async () => {
     const { schema } = makeTodoSchema();
     let seen: unknown;
     const tools = new Map(
@@ -729,7 +729,7 @@ describe('meta tool context and truncation', () => {
     assert.deepEqual(seen, { from: { token: 'abc' } });
   });
 
-  test('maxChars truncates a long result with a note', async () => {
+  test('truncates a long result at maxChars with a note', async () => {
     const out = bodyOf(await call(makeTools({ maxChars: 40 }), 'graphql_introspect'));
 
     assert.match(out, /\[truncated \d+ of \d+ characters/);
@@ -737,7 +737,7 @@ describe('meta tool context and truncation', () => {
     assert.ok(out.startsWith('type Query {'));
   });
 
-  test('maxChars clamps an execute result too, without breaking the JSON', async () => {
+  test('clamps an execute result at maxChars too, without breaking the JSON', async () => {
     const result = await call(makeTools({ maxChars: 30 }), 'graphql_execute', {
       query: '{ todos { id description } }',
     });
@@ -777,17 +777,17 @@ describe('graphql_introspect deprecation', () => {
 
   // On a schema large enough to need the meta tools, this listing can be the
   // agent's whole view of the root fields.
-  test('the root-field overview marks a deprecated field', async () => {
+  test('marks a deprecated field in the root-field overview', async () => {
     const text = await introspect({});
     assert.match(text, /old: T! @deprecated\(reason: "use t"\)/);
   });
 
-  test('a live field is left unmarked', async () => {
+  test('leaves a live field unmarked', async () => {
     const text = await introspect({});
     assert.match(text, /^ {2}t: T!$/m);
   });
 
-  test('the per-type view still prints SDL deprecations', async () => {
+  test('still prints SDL deprecations in the per-type view', async () => {
     const text = await introspect({ type: 'T' });
     assert.match(text, /stale: String @deprecated\(reason: "gone in v3"\)/);
   });
@@ -813,7 +813,7 @@ describe('graphql_introspect argument defaults', () => {
     return bodyOf(await tools[0].handler({}, {}));
   }
 
-  test('the overview shows each default an argument has', async () => {
+  test('shows each default an argument has in the overview', async () => {
     const text = await overviewOf(sdl);
 
     assert.match(text, /todos\(status: Status = OPEN, first: Int = 20, filter: Filter = \{ *\}\)/);
@@ -821,7 +821,7 @@ describe('graphql_introspect argument defaults', () => {
   });
 
   // A schema built from introspection, as a server for a remote endpoint has, carries no AST.
-  test('defaults survive a schema built from introspection', async () => {
+  test('keeps the defaults of a schema built from introspection', async () => {
     const text = await overviewOf(buildClientSchema(introspectionFromSchema(sdl)));
 
     assert.match(text, /status: Status = OPEN/);

@@ -17,7 +17,7 @@ describe('defaults', () => {
     });
   }
 
-  test('a write to a default is refused', () => {
+  test('refuses a write to a default', () => {
     const { maxChars } = RESULT_DEFAULTS;
 
     assert.throws(() => {

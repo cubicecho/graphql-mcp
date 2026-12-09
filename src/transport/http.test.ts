@@ -119,7 +119,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       // Every argument of `todos` is optional, so a client has nothing to put in
       // `params.arguments` and the MCP schema lets it leave the key out entirely.
-      test('a call that omits its arguments is answered, not rejected', async (t) => {
+      test('answers a call that omits its arguments rather than rejecting it', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
 
@@ -130,7 +130,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('contextFromRequest is handed the Node request itself, socket and all', async (t) => {
+      test('hands contextFromRequest the Node request itself, socket and all', async (t) => {
         const { url, seenContexts } = await hostRecording(t);
         const client = await connect(url);
 
@@ -178,7 +178,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         ['todos', {}],
         ['graphql_execute', { query: '{ todos { id } }' }],
       ] as const) {
-        test(`${tool} answers with the JSON envelope`, async () => {
+        test(`answers ${tool} with the JSON envelope`, async () => {
           const client = await connect(server.url);
 
           const result = await client.callTool({ name: tool, arguments: args });
@@ -215,14 +215,14 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       after(() => hosted.close());
 
-      test('the prompt capability is advertised', async () => {
+      test('advertises the prompt capability', async () => {
         const client = await connect(hosted.url);
 
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
         await client.close();
       });
 
-      test('and the prompt round-trips', async () => {
+      test('round-trips the prompt', async () => {
         const client = await connect(hosted.url);
 
         const { messages } = await client.getPrompt({ name: 'triage' });
@@ -231,7 +231,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('the generated tools are untouched', async () => {
+      test('leaves the generated tools untouched', async () => {
         const client = await connect(hosted.url);
 
         const { tools } = await client.listTools();
@@ -256,7 +256,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       after(() => hosted.close());
 
-      test('tools/list works with req.body unset', async () => {
+      test('answers tools/list with req.body unset', async () => {
         const client = await connect(hosted.url);
 
         const { tools } = await client.listTools();
@@ -265,7 +265,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a tool call round-trips too', async () => {
+      test('round-trips a tool call too', async () => {
         const client = await connect(hosted.url);
 
         const result = await client.callTool({ name: 'todos', arguments: {} });
@@ -314,7 +314,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return { url: hosted.url, resolved, seenByCalls };
       }
 
-      test('each caller is listed the tools chosen for it, whoever asked first', async (t) => {
+      test('lists each caller the tools chosen for it, whoever asked first', async (t) => {
         const { url } = await hostByRole(t);
         const reader = await connectAs(url, 'reader');
         const writer = await connectAs(url, 'writer');
@@ -334,7 +334,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await writer.close();
       });
 
-      test('a tool left out for a caller is not there to call', async (t) => {
+      test('does not offer a tool left out for a caller to call', async (t) => {
         const { url } = await hostByRole(t);
 
         const reader = await connectAs(url, 'reader');
@@ -346,7 +346,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await reader.close();
       });
 
-      test('the context is resolved once per request', async (t) => {
+      test('resolves the context once per request', async (t) => {
         const { url, resolved } = await hostByRole(t);
         const writer = await connectAs(url, 'writer');
         resolved.length = 0;
@@ -427,7 +427,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await reader.close();
       });
 
-      test('serverFor and extensions together are refused when the handler is made', () => {
+      test('refuses serverFor and extensions together when the handler is made', () => {
         const { schema } = makeTodoSchema();
 
         assert.throws(
@@ -436,7 +436,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
       });
 
-      test('toolsFor and serverFor together are refused when the handler is made', () => {
+      test('refuses toolsFor and serverFor together when the handler is made', () => {
         const { schema } = makeTodoSchema();
 
         assert.throws(
@@ -467,7 +467,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
       }
 
-      test('a body under the cap is read and answered', async () => {
+      test('reads and answers a body under the cap', async () => {
         const client = await connect(hosted.url);
 
         const result = await client.callTool({ name: 'todos', arguments: {} });
@@ -479,7 +479,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       /** A ping padded past the 1,024-byte cap. */
       const overCap = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } });
 
-      test('a body over the cap is refused with 413', async () => {
+      test('refuses a body over the cap with 413', async () => {
         const response = await post(overCap);
 
         assert.equal(response.status, 413);
@@ -494,7 +494,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.match(body.error.message, /exceed 1024 bytes/);
       });
 
-      test('a body over the cap is refused without a Content-Length too', async () => {
+      test('refuses a body over the cap without a Content-Length too', async () => {
         const chunk = new TextEncoder().encode('x'.repeat(512));
         const stream = new ReadableStream<Uint8Array>({
           // Four chunks of 512 bytes: the cap is crossed partway through the stream.
@@ -518,7 +518,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.equal(response.status, 413);
       });
 
-      test('a body that is not JSON is a 400 parse error', async () => {
+      test('answers a body that is not JSON with a 400 parse error', async () => {
         const response = await post('{not json');
 
         assert.equal(response.status, 400);
@@ -548,7 +548,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return { url: hosted.url, calls };
       }
 
-      test('an extension is advertised under its id', async (t) => {
+      test('advertises an extension under its id', async (t) => {
         const { url } = await hostAudited(t);
         const client = await connect(url);
 
@@ -558,7 +558,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('its tool middleware runs around a generated tool', async (t) => {
+      test('runs the extension’s tool middleware around a generated tool', async (t) => {
         const { url, calls } = await hostAudited(t);
         const client = await connect(url);
 
@@ -573,7 +573,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 }
 
 describe('createHttpHandler options', () => {
-  test('the removed sessions option is refused, not ignored', () => {
+  test('refuses the removed sessions option rather than ignoring it', () => {
     const { schema } = makeTodoSchema();
 
     assert.throws(
@@ -610,7 +610,7 @@ describe('createHttpHandler options', () => {
   });
 
   for (const [era, connectEra] of BOTH_ERAS) {
-    test(`reached through fetch, a hook that needs the Node request says which handler to use (${era})`, async () => {
+    test(`says which handler to use when a hook that needs the Node request is reached through fetch (${era})`, async () => {
       const { schema } = makeTodoSchema();
       const errors: Error[] = [];
       const handler = createHttpHandler({

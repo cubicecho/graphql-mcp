@@ -68,7 +68,7 @@ describe('compileRules', () => {
     );
   });
 
-  test('a pattern without wildcards does not over-match', () => {
+  test('does not over-match with a pattern without wildcards', () => {
     const matches = compileRules(['todo']);
     assert.equal(matches('todos', 'query'), false);
   });
@@ -83,11 +83,11 @@ describe('compileRules', () => {
     );
   });
 
-  test('an unknown prefix throws', () => {
+  test('throws on an unknown prefix', () => {
     assert.throws(() => compileRules(['Foo.bar']), /invalid rule pattern 'Foo\.bar'/);
   });
 
-  test('an empty pattern list never matches', () => {
+  test('never matches with an empty pattern list', () => {
     const matches = compileRules([]);
     assert.equal(matches('todos', 'query'), false);
   });

@@ -6,7 +6,7 @@ import { fieldType, rootField } from '../core/fixtures.test.ts';
 import { buildSelectionSet, selectionGaps } from './selection.ts';
 
 describe('buildSelectionSet', () => {
-  test('scalar return types have no selection set', () => {
+  test('gives scalar return types no selection set', () => {
     const type = fieldType(`type Query { name: String }`, 'name');
 
     assert.equal(buildSelectionSet(type), '');
@@ -26,7 +26,7 @@ describe('buildSelectionSet', () => {
     assert.equal(buildSelectionSet(type, 2), '{ id b { x __typename } __typename }');
   });
 
-  test('depth 1 omits nested objects entirely', () => {
+  test('omits nested objects entirely at depth 1', () => {
     const sdl = `type B { x: String } type A { id: String b: B } type Query { a: A }`;
 
     const type = fieldType(sdl, 'a');
@@ -149,22 +149,22 @@ describe('interface expansion', () => {
   const schema = buildSchema(sdl);
   const node = rootField(schema, 'node').type;
 
-  test('without a schema an interface selects only its own fields', () => {
+  test('selects only the interface fields without a schema', () => {
     assert.equal(buildSelectionSet(node), '{ id __typename }');
   });
 
-  test('with a schema each implementation adds a fragment of the fields it adds', () => {
+  test('adds a fragment of the fields each implementation adds, given a schema', () => {
     assert.equal(
       buildSelectionSet(node, 2, schema),
       '{ id __typename ... on User { name } ... on Post { title author { id name __typename } } }',
     );
   });
 
-  test('an implementation adds no nested object past the depth limit', () => {
+  test('adds no nested object to an implementation past the depth limit', () => {
     assert.equal(buildSelectionSet(node, 1, schema), '{ id __typename ... on User { name } ... on Post { title } }');
   });
 
-  test('an implementation field that needs an argument is named once, under the implementation', () => {
+  test('names an implementation field that needs an argument once, under the implementation', () => {
     assert.deepEqual(selectionGaps(node, 2, schema), { needArguments: ['User.avatar(size: Int!)'], unexpanded: [] });
   });
 

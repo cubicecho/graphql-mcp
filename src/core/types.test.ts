@@ -11,18 +11,18 @@ describe('closed-set objects', () => {
   ];
 
   for (const { name, set, expected } of SETS) {
-    test(`${name}: each key holds the string an option accepts`, () => {
+    test(`hold, in each key of ${name}, the string an option accepts`, () => {
       assert.deepEqual(set, expected);
     });
   }
 
-  test('accepts a member where the literal is expected', () => {
+  test('accept a member where the literal is expected', () => {
     const kind: OperationKind = OperationKind.mutation;
 
     assert.equal(kind, 'mutation');
   });
 
-  test('accepts the literal where the member is expected', () => {
+  test('accept the literal where the member is expected', () => {
     const branches: NullBranches = 'never';
 
     assert.equal(branches, NullBranches.never);

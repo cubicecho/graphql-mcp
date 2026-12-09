@@ -169,7 +169,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(signals[0] instanceof AbortSignal);
       });
 
-      test('calling a query tool runs the operation and returns data', async () => {
+      test('runs the operation and returns data when a query tool is called', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -184,7 +184,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('calling a mutation tool mutates through the schema', async () => {
+      test('mutates through the schema when a mutation tool is called', async () => {
         const { schema, root, store } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -203,7 +203,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a missing record is data: null, not an error', async () => {
+      test('returns a missing record as data: null, not an error', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -219,7 +219,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a failed root field is reported as an error', async () => {
+      test('reports a failed root field as an error', async () => {
         const schema = buildSchema('type Query { boom: String }');
         const server = createMcpServer({
           schema,
@@ -241,7 +241,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a partial result stays usable instead of being flagged an error', async () => {
+      test('keeps a partial result usable instead of flagging it an error', async () => {
         // One row resolves, the next throws — GraphQL returns data *and* errors.
         const schema = buildSchema('type Item { id: String! boom: String } type Query { items: [Item!]! }');
         const server = createMcpServer({
@@ -275,7 +275,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('error payloads drop locations but keep path and extensions', async () => {
+      test('drops locations from error payloads but keeps path and extensions', async () => {
         const schema = buildSchema('type Query { boom: String }');
         const server = createMcpServer({
           schema,
@@ -303,7 +303,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('maxChars clamps a generated tool result', async () => {
+      test('clamps a generated tool result at maxChars', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -325,7 +325,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a tool description states the selection the agent will get back', async () => {
+      test('states in a tool description the selection the agent will get back', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -344,7 +344,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('an executor that throws still returns a parseable JSON body', async () => {
+      test('still returns a parseable JSON body when the executor throws', async () => {
         // A network failure reaches the SDK as a bare string unless we catch it,
         // breaking `JSON.parse` on exactly the error a client needs to read.
         const { schema } = makeTodoSchema();
@@ -379,7 +379,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
             ['todos', {}],
             ['graphql_execute', { query: '{ todos { id } }' }],
           ] as const) {
-            test(`${tool}, when the factory ${how}`, async () => {
+            test(`answers ${tool} with the envelope when the factory ${how}`, async () => {
               const { schema } = makeTodoSchema();
               let ran = false;
               const server = createMcpServer({
@@ -404,7 +404,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         }
       });
 
-      test('a custom tool can reuse the exported result helpers', async () => {
+      test('lets a custom tool reuse the exported result helpers', async () => {
         // Without these on the public API a custom tool has to hand-roll `isError`,
         // and would reintroduce the partial-result bug the generated tools fixed.
         const { schema, root } = makeTodoSchema();
@@ -507,7 +507,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         });
       }
 
-      test('a renamed tool still executes its operation', async () => {
+      test('still executes the operation of a renamed tool', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -567,7 +567,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.equal((data as { usageGuide: string }).usageGuide, 'call todos first');
       });
 
-      test('metaTools: true adds the four schema-exploration tools alongside generated ones', async () => {
+      test('adds the four schema-exploration tools alongside generated ones with metaTools: true', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -591,7 +591,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('the execute meta tool runs a document end to end', async () => {
+      test('runs a document end to end through the execute meta tool', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -828,7 +828,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.match(bodyOf(denied), /Not permitted: `todo`/);
       });
 
-      test('a custom tool overrides a meta tool by name', async () => {
+      test('lets a custom tool override a meta tool by name', async () => {
         const { schema } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -849,7 +849,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('metaTools sees the extended schema', async () => {
+      test('shows metaTools the extended schema', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
           schema,
@@ -872,7 +872,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('per-call context is threaded into the executor', async () => {
+      test('threads per-call context into the executor', async () => {
         const { schema } = makeTodoSchema();
         let seenContext: unknown;
         const server = createMcpServer({
@@ -896,7 +896,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       const schema = buildSchema('type Query { feed(first: Int, after: String): [String!]! }');
       const root = { feed: () => Array.from({ length: 200 }, (_, i) => `item-${i}`) };
 
-      test('the truncation note names the argument to page with', async () => {
+      test('names the argument to page with in the truncation note', async () => {
         const server = createMcpServer({
           schema,
           executor: createLocalExecutor(schema, { rootValue: root }),
@@ -914,7 +914,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a result that fits carries no note at all', async () => {
+      test('adds no note at all to a result that fits', async () => {
         const server = createMcpServer({
           schema,
           executor: createLocalExecutor(schema, { rootValue: root }),
@@ -927,7 +927,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a field with no paging arguments keeps the plain advice', async () => {
+      test('keeps the plain advice for a field with no paging arguments', async () => {
         const { schema: todoSchema, root: todoRoot } = makeTodoSchema();
         const server = createMcpServer({
           schema: todoSchema,
@@ -957,7 +957,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // `params.arguments` is optional in the MCP schema, and a field taking no
       // arguments gives a client nothing to put there — so this is the natural call,
       // not a malformed one. SDK 1 rejected it; SDK 2 hands the schema `{}`.
-      test('a no-argument tool is callable with no arguments at all', async (t) => {
+      test('accepts a call with no arguments at all to a no-argument tool', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
 
@@ -967,7 +967,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.deepEqual(payloadOf(result).data, { schedule: null });
       });
 
-      test('so is a tool whose arguments are all optional', async (t) => {
+      test('accepts a call with no arguments at all to a tool whose arguments are all optional', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
 
@@ -977,7 +977,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.deepEqual(payloadOf(result).data, { tasks: null });
       });
 
-      test('arguments that are sent still reach the operation', async (t) => {
+      test('still passes arguments that are sent to the operation', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
 
@@ -986,7 +986,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(!isErrorOf(result), JSON.stringify(result));
       });
 
-      test('a request that is not a tool call passes through untouched', async (t) => {
+      test('passes a request that is not a tool call through untouched', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
 
@@ -997,7 +997,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       // `prompts/get` had the same shape of bug under SDK 1: a prompt registered
       // with an empty argument schema was uncallable by a client that sent nothing.
-      test('a prompt with an empty argument schema is gettable with no arguments at all', async (t) => {
+      test('gets a prompt with an empty argument schema with no arguments at all', async (t) => {
         const mcp = server();
         mcp.registerPrompt('triage', { title: 'Triage', description: 'How to triage a task.', argsSchema: {} }, () => ({
           messages: [{ role: 'user', content: { type: 'text', text: 'Triage it.' } }],
@@ -1067,7 +1067,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.deepEqual(seen[0].variables, { where: { id: { eq: 't1' } } });
       });
 
-      test('without a mapper the pluck is unchanged', async () => {
+      test('leaves the pluck unchanged without a mapper', async () => {
         const { server, seen } = spied();
         const client = await connect(server);
 
@@ -1118,7 +1118,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.equal(typeof extras[0], 'object');
       });
 
-      test('an undefined value is still dropped rather than sent', async () => {
+      test('still drops an undefined value rather than sending it', async () => {
         const { server, seen } = spied({
           decorate: () => ({
             inputSchema: { id: z.string().optional() },
@@ -1134,7 +1134,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a throwing mapper answers in the JSON envelope as BAD_INPUT', async () => {
+      test('answers a throwing mapper in the JSON envelope as BAD_INPUT', async () => {
         const { server } = spied({
           decorate: () => ({
             inputSchema: { id: z.string() },
@@ -1155,7 +1155,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a key the operation does not declare is a BAD_TOOL_CONFIG, not a silent drop', async () => {
+      test('reports a key the operation does not declare as a BAD_TOOL_CONFIG, not a silent drop', async () => {
         // graphql-js discards an undeclared variable without a word, so left alone
         // this call succeeds with the mapped intent thrown away.
         const { server } = spied({
@@ -1179,7 +1179,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('the guard still rejects a key the replaced schema does not advertise', async () => {
+      test('still rejects, in the guard, a key the replaced schema does not advertise', async () => {
         const { server } = spied(flatten);
         const client = await connect(server);
 
@@ -1191,7 +1191,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a mapper is refused without a description to go with the new schema', () => {
+      test('refuses a mapper without a description to go with the new schema', () => {
         // The generated prose still lists the field's own arguments, down to the
         // `shape:` examples — a confident literal for an argument the tool now
         // rejects. Boot-time, so it is never a traffic failure.
@@ -1206,7 +1206,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
       });
 
-      test('a hand-built descriptor carries a mapper through registerGraphqlTools', async () => {
+      test('carries a mapper on a hand-built descriptor through registerGraphqlTools', async () => {
         // The descriptor field is optional so this path exists at all; a caller
         // assembling descriptors itself gets the same handling as `decorate` does.
         const seen: Array<Record<string, unknown> | undefined> = [];
@@ -1241,7 +1241,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
-      test('a mapper that keeps the advertised shape needs no description', () => {
+      test('needs no description for a mapper that keeps the advertised shape', () => {
         // Injecting a tenant id or reordering sets no `inputSchema` and is fine.
         assert.doesNotThrow(() =>
           createMcpServer({
@@ -1282,7 +1282,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // capability once a transport is attached, so a prompt added after `connect`
       // answers `prompts/get` while the capabilities told the client there were none —
       // and a client that reads capabilities never asks.
-      test('a prompt registered in the hook is advertised in the capabilities', async (t) => {
+      test('advertises a prompt registered in the hook in the capabilities', async (t) => {
         const client = await connect(factory(addPrompt)());
 
         t.after(() => client.close());
@@ -1290,7 +1290,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
       });
 
-      test('and the client can fetch it', async (t) => {
+      test('lets the client fetch a prompt registered in the hook', async (t) => {
         const client = await connect(factory(addPrompt)());
         t.after(() => client.close());
 
@@ -1353,7 +1353,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       const names = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
 
-      test('a tool registered in the hook is listed alongside the generated ones', async (t) => {
+      test('lists a tool registered in the hook alongside the generated ones', async (t) => {
         const client = await connect(factory((server) => registerTool(server, 'ping'))());
 
         t.after(() => client.close());
@@ -1361,7 +1361,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.deepEqual(await names(client), ['ping', 'tasks']);
       });
 
-      test('a hook that throws names itself', () => {
+      test('names a hook that throws in its error', () => {
         assert.throws(
           () =>
             factory(() => {
@@ -1371,7 +1371,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
       });
 
-      test('and keeps the original as its cause', () => {
+      test('keeps the original error of a hook that throws as its cause', () => {
         assert.throws(
           () =>
             factory(() => {
@@ -1383,7 +1383,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       // `(server) => void` structurally accepts an async function, so without this
       // the failure is a capability race that only shows up under load.
-      test('a hook that returns a promise is refused', () => {
+      test('refuses a hook that returns a promise', () => {
         assert.throws(() => factory((() => Promise.resolve()) as () => void)(), /synchronous/);
       });
     });
@@ -1444,7 +1444,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
     }
   `);
 
-      test('the whole listing is something a client can actually read', async (t) => {
+      test('keeps the whole listing something a client can actually read', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
@@ -1459,7 +1459,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(size < 20_000, `tools/list rendered ${size} bytes`);
       });
 
-      test('and the relation filters are still there to be used', async (t) => {
+      test('still offers the relation filters to be used', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
@@ -1473,7 +1473,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(advertised.includes('triggers'));
       });
 
-      test('a shared filter is named after its GraphQL type, not by position', async (t) => {
+      test('names a shared filter after its GraphQL type, not by position', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
@@ -1515,7 +1515,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
     }
   `);
 
-      test('the shared type appears once however many columns reference it', async () => {
+      test('writes the shared type out once however many columns reference it', async () => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
@@ -1575,7 +1575,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
     });
 
     describe('servers from one factory share nothing mutable', () => {
-      test('two servers from one factory list identically', async () => {
+      test('lists identically on two servers from one factory', async () => {
         const { schema, root } = makeTodoSchema();
         const factory = createServerFactory({
           schema,
@@ -1672,7 +1672,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         });
       }
 
-      test('an empty include offers no tools at all', async () => {
+      test('offers no tools at all for an empty include', async () => {
         const { schema } = makeTodoSchema();
 
         const client = await connect(createServerFactory({ schema })(undefined, { include: [] }));
@@ -1715,7 +1715,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         assert.deepEqual(listed, ['add_todo', 'create_todo', 'one_todo', 'set_completed', 'todo', 'todos']);
       });
 
-      test('a call to a tool left out is answered as one to a tool that does not exist', async () => {
+      test('answers a call to a tool left out as one to a tool that does not exist', async () => {
         const { schema, root } = makeTodoSchema();
         const factory = createServerFactory({ schema, executor: createLocalExecutor(schema, { rootValue: root }) });
 
@@ -1725,7 +1725,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('servers offering different tools are never handed each other’s listing', async () => {
+      test('never hands servers offering different tools each other’s listing', async () => {
         const { schema } = makeTodoSchema();
 
         const factory = createServerFactory({ schema });
@@ -1780,7 +1780,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       ];
 
       for (const row of MALFORMED_ROWS) {
-        test(`${row.label} comes back as parseable JSON`, async () => {
+        test(`answers ${row.label} with parseable JSON`, async () => {
           const { isError, errors } = await callTasks(row.args);
 
           assert.equal(isError, true);
@@ -1795,12 +1795,12 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         });
       }
 
-      test('the error names the argument, however deep it is', async () => {
+      test('names the argument in the error, however deep it is', async () => {
         const { errors } = await callTasks({ filter: { title: 't', steps: [{ name: 'a' }] } });
         assert.match(errors[0].message, /filter\.steps\[0\]\.order/);
       });
 
-      test('every problem is reported, not just the first', async () => {
+      test('reports every problem, not just the first', async () => {
         // The SDK's message carries one issue; an agent correcting one argument at a
         // time needs a round trip per mistake.
         const { errors } = await callTasks({ limit: 'ten', filter: { priority: 'URGENT' } });
@@ -1810,7 +1810,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         assert.ok(errors.some((error) => /priority/.test(error.message)));
       });
 
-      test('a well-formed call is untouched', async () => {
+      test('leaves a well-formed call untouched', async () => {
         const seen: unknown[] = [];
         const server = createMcpServer({
           schema,
@@ -1883,7 +1883,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         assert.equal(bodyOf(pong), 'pong');
       });
 
-      test('an unknown tool is still the SDK’s answer to give', async () => {
+      test('still leaves the SDK to answer an unknown tool', async () => {
         // Nothing to validate against: SDK 2 answers with a protocol error naming the tool.
         const server = createMcpServer({ schema, executor: async () => ({ data: { tasks: [] } }) });
         const client = await connect(server);
@@ -1905,7 +1905,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         });
       }
 
-      test('curated tools stand alongside the generated ones', async () => {
+      test('lists curated tools alongside the generated ones', async () => {
         const client = await connect(curated());
 
         const { tools } = await client.listTools();
@@ -1922,7 +1922,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('include: [] leaves only the curated surface', async () => {
+      test('leaves only the curated surface with include: []', async () => {
         // The headline shape of #21's zero-failure arm: nothing generated, only
         // documents someone wrote on purpose.
         const client = await connect(curated({ include: [], includeMutations: false }));
@@ -1933,7 +1933,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('an operation runs end to end, sending its variables', async () => {
+      test('runs an operation end to end, sending its variables', async () => {
         const client = await connect(curated());
 
         const result = await client.callTool({ name: 'one_todo', arguments: { id: 'todo-1' } });
@@ -1946,7 +1946,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('a curated tool replaces the generated one of the same name, keeping its slot', async () => {
+      test('replaces the generated tool of the same name with a curated one, keeping its slot', async () => {
         const client = await connect(
           curated({
             operations: [
@@ -1970,7 +1970,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('a malformed argument comes back in the JSON envelope, not as -32602', async () => {
+      test('returns a malformed argument in the JSON envelope, not as -32602', async () => {
         // Proves an operation descriptor lands in `validators` like a generated one:
         // the guard answers above the handler, so one server shows one error shape.
         const client = await connect(curated());
@@ -1983,7 +1983,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      test('a two-root-field operation returns both under data, unwrapped by nothing', async () => {
+      test('returns both fields of a two-root-field operation under data, unwrapped by nothing', async () => {
         // The counter-result from #21: a bulk read is a natural multi-root-field
         // operation. One result shape everywhere means the agent pays one hop.
         const client = await connect(
@@ -2030,14 +2030,14 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         assert.match(bodyOf(denied), /todo/);
       });
 
-      test('a document that does not validate is a boot failure, not a call failure', async () => {
+      test('fails at boot, not at call time, on a document that does not validate', async () => {
         assert.throws(
           () => curated({ operations: ['query listTodos { todos { titel } }'] }),
           /failed to validate against the schema/,
         );
       });
 
-      test('an operation may select a field only `extend` added', async () => {
+      test('lets an operation select a field only `extend` added', async () => {
         // Operations validate against the *post-extend* schema, so an MCP-only
         // field is fair game.
         const { schema } = makeTodoSchema();
@@ -2158,7 +2158,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         assert.deepEqual(seen, [{ user: 'u3' }]);
       });
 
-      test('a plain server factory refuses extensions rather than dropping them', () => {
+      test('refuses extensions on a plain server factory rather than dropping them', () => {
         const { schema } = makeTodoSchema();
         assert.throws(() => createServerFactory({ schema, extensions: [audit([])] }), /cannot install extensions/);
       });
