@@ -30,7 +30,6 @@ export interface CliIo {
   log(text: string): void;
 }
 
-/** A running server, for shutdown. */
 /** The HTTP statuses the command answers with itself. */
 const HttpStatus = { NotFound: 404, InternalError: 500 } as const;
 
@@ -70,6 +69,7 @@ export async function stopWithin(
   }
 }
 
+/** A running server, for shutdown. */
 export interface RunningServer {
   /** Stops serving. */
   close(): Promise<void>;
