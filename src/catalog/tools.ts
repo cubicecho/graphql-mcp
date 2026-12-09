@@ -59,7 +59,8 @@ export interface ToolDescriptor {
   inputSchema: ZodShape;
   /**
    * Zod schema describing what the tool returns, mirroring the selection set it sends: the root field's value when
-   * {@link ToolDescriptor.dataKey} is set, otherwise the whole of `data`. Registered with the SDK, deep-nullable and
+   * {@link ToolDescriptor.dataKey} is set (a generated tool, or an operation tool with one unconditional root field),
+   * otherwise the whole of `data` (an operation with several root fields). Registered with the SDK, deep-nullable and
    * inside the result envelope, only under the `structuredContent` server option.
    */
   outputSchema: AnyZodType;

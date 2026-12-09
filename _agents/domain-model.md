@@ -118,7 +118,8 @@ The reasons behind each are in [conventions.md](conventions.md).
 - **Shape example:** a short JSON example of an argument's input object, in the tool description. Owner:
   `input/arg-example.ts`.
 - **Output schema:** the JSON Schema of what a tool returns. Owner: `buildOutputSchema`
-  (`output/output-schema.ts`).
+  (`output/output-schema.ts`) for a generated tool, `buildSelectionOutputSchema`
+  (`output/selection-output-schema.ts`) for an operation tool.
 - **Result envelope:** the one JSON text a tool answers with: data, errors, truncation and paging hints. Owner:
   `output/result.ts`.
 

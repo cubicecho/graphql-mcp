@@ -107,4 +107,4 @@ export const server = createMcpServer({ schema, structuredContent: true });
 - Generated and operation tools take part. A [custom tool](custom-tools.md#structured-content) takes part only when it declares an `outputSchema`. The [meta tools](meta-tools.md) list none.
 - `registerGraphqlTools` takes the same option.
 
-`descriptor.outputSchema` describes the tool's value: the root field under `descriptor.dataKey` for a generated tool, and all of `data` when there is no `dataKey`. `deepNullable` and `resultEnvelopeSchema` build what is registered, for a tool you register yourself.
+`descriptor.outputSchema` describes the tool's value: the root field under `descriptor.dataKey` for a generated tool or a one-root [operation](operations.md), and all of `data` when there is no `dataKey` (an operation with several root fields). `deepNullable` and `resultEnvelopeSchema` build what is registered, for a tool you register yourself.
