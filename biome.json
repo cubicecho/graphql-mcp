@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!bench/search/fixtures"]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!bench/search/fixtures", "!site"]
   },
   "plugins": ["./negation.grit"],
   "assist": {
