@@ -314,10 +314,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const body = bodyOf(result);
-        // Parseable first, small second: the budget is a target the clamp works
-        // down to by dropping whole rows, and the floor is the record explaining
-        // what went missing — a body no client can parse is worth nothing, however
-        // small it is.
+        // The clamp works down to the budget by dropping whole rows, and the floor is
+        // the record explaining what went missing, so the body always parses.
         const payload = JSON.parse(body) as { truncated?: { totalItems: number } };
 
         assert.ok(payload.truncated, 'expected the body to report that it was cut');
@@ -405,8 +403,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       });
 
       test('lets a custom tool reuse the exported result helpers', async () => {
-        // Without these on the public API a custom tool has to hand-roll `isError`,
-        // and would reintroduce the partial-result bug the generated tools fixed.
+        // Without these on the public API a custom tool has to hand-roll `isError` for a partial result.
         const { schema, root } = makeTodoSchema();
         const executor = createLocalExecutor(schema, { rootValue: root });
         const server = createMcpServer({
@@ -487,7 +484,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         return { client, calls };
       }
 
-      // SDK 1 called a tool without an input schema as (extra), so args held the request context (#38).
+      // A tool without an input schema still gets its arguments, not the request context.
       const INPUT_SCHEMA_ROWS = [
         { name: 'none', inputSchema: 'no inputSchema' },
         { name: 'empty', inputSchema: 'an empty inputSchema' },
@@ -995,8 +992,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.deepEqual(tools.map((tool) => tool.name).sort(), ['schedule', 'tasks']);
       });
 
-      // `prompts/get` had the same shape of bug under SDK 1: a prompt registered
-      // with an empty argument schema was uncallable by a client that sent nothing.
+      // A prompt with an empty argument schema is callable by a client that sends nothing.
       test('gets a prompt with an empty argument schema with no arguments at all', async (t) => {
         const mcp = server();
         mcp.registerPrompt('triage', { title: 'Triage', description: 'How to triage a task.', argsSchema: {} }, () => ({
@@ -1297,10 +1293,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         );
 
-      // The whole reason the hook runs where it does. The SDK refuses to register a
-      // capability once a transport is attached, so a prompt added after `connect`
-      // answers `prompts/get` while the capabilities told the client there were none —
-      // and a client that reads capabilities never asks.
+      // The SDK refuses to register a capability once a transport is attached, so a
+      // prompt added after `connect` is missing from the capabilities, and a client
+      // that reads them never asks.
       test('advertises a prompt registered in the hook in the capabilities', async (t) => {
         const client = await connect(factory(addPrompt)());
 
@@ -1409,9 +1404,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
     describe('tool definitions stay small for a schema that filters through relations', () => {
       // The shape a generated CRUD API has: each table filters by its relations, and
-      // those filter back. Written out at every route rather than shared, one such
-      // `where` rendered at 2.8 MB and a seventeen-tool listing at 18 MB — past what
-      // any model will read, and it arrives before a single call can be made.
+      // those filter back. Written out at every route, one such `where` runs to megabytes.
       const schema = buildSchema(/* GraphQL */ `
     input StringFilter {
       eq: String
@@ -1549,11 +1542,8 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         await client.close();
       });
 
-      // Sharing the type was the first half; not stating optionality twice is the
-      // second. On a filter-per-column schema the null branches are most of what
-      // is left, and one of them — `anyOf: [{$ref}, {type: null}]` — has no legal
-      // draft-07 rendering at all, so a downstream consumer can neither keep it
-      // nor collapse it.
+      // On a filter-per-column schema the null branches are most of the listing, and
+      // `anyOf: [{$ref}, {type: null}]` has no legal draft-07 rendering at all.
       const listing = async (options: Partial<Parameters<typeof createMcpServer>[0]>) => {
         const client = await connect(
           createMcpServer({
@@ -1964,8 +1954,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       });
 
       test('leaves only the curated surface with include: []', async () => {
-        // The headline shape of #21's zero-failure arm: nothing generated, only
-        // documents someone wrote on purpose.
+        // Nothing generated, only the documents someone wrote.
         const client = await connect(curated({ include: [], includeMutations: false }));
 
         const { tools } = await client.listTools();
@@ -2025,8 +2014,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       });
 
       test('returns both fields of a two-root-field operation under data, unwrapped by nothing', async () => {
-        // The counter-result from #21: a bulk read is a natural multi-root-field
-        // operation. One result shape everywhere means the agent pays one hop.
+        // A bulk read is a natural multi-root-field operation.
         const client = await connect(
           curated({
             operations: [`query board { open: todos(status: OPEN) { id } all: todos { id } }`],

@@ -611,13 +611,10 @@ function applyExtensions(descriptor: ToolDescriptor, extensions: McpFieldExtensi
 /**
  * Everything {@link toDescriptor} needs about one field beyond the field itself.
  *
- * One object rather than a positional list because `buildTools` calls
- * `toDescriptor` *twice* — once to build, and again to rebuild when a `decorate`
- * patch changes what the operation selects. A per-field input added as a
- * parameter is easy to forward at the first call site and forget at the second,
- * and the result is silently wrong for exactly the tools a patch touched. With
- * an object the rebuild spreads what it was built with and overrides the one key
- * that changed.
+ * `buildTools` calls `toDescriptor` twice: once to build, and again to rebuild
+ * when a `decorate` patch changes what the operation selects. The rebuild spreads
+ * these options and overrides the one key that changed, so every field reaches
+ * both calls.
  */
 interface DescriptorOptions {
   /** The schema the field belongs to, so an interface return type can be expanded. */
@@ -764,7 +761,7 @@ function buildDescription({
     lines.push('Returns this fixed selection (chosen automatically — not requestable):');
     lines.push(selection);
   }
-  // Without these lines a left-out field is absent with no trace (issues #11 and #12).
+  // Without these lines a left-out field is absent with no trace.
   const hasFieldsNeedingArguments = gaps.needArguments.length > 0;
   if (hasFieldsNeedingArguments) {
     lines.push('');
@@ -804,8 +801,7 @@ export function describeArguments(
   const header = examples.some(Boolean)
     ? 'Arguments (`shape:` shows a minimal JSON example — required fields only):'
     : 'Arguments:';
-  // An example takes its own line, never appended to the argument line: the
-  // default there is a GraphQL literal, and two syntaxes together read as one.
+  // An example takes its own line: the default on the argument line is a GraphQL literal.
   const listed = args.flatMap((arg, index) => {
     const line = `- ${describeArgument(arg, nullBranches)}`;
     const example = examples[index];
@@ -818,8 +814,7 @@ export function describeArguments(
  * One argument's description line: name, type, its default, and any deprecation.
  *
  * The default is shown because an agent told only the type cannot tell whether omitting the argument returns
- * everything or a server-chosen page. Exported for sibling modules so there is one renderer, and deliberately not
- * re-exported from `index.ts` because it is not public API.
+ * everything or a server-chosen page. Exported for sibling modules, and not re-exported from `index.ts`.
  *
  * @param arg - The argument to describe.
  * @param [nullBranches] - The setting the input schema was built at; decides whether the line warns about `null`.

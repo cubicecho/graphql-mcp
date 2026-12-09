@@ -1,8 +1,6 @@
 /**
  * Converts a GraphQL field's arguments into a Zod "raw shape" — the input-schema
- * form the MCP SDK's `registerTool` expects. Written by hand (rather than pulling
- * in a graphql-to-zod dependency) because the mapping is small and we want full
- * control over nullability, descriptions, and custom-scalar fallbacks.
+ * form the MCP SDK's `registerTool` expects.
  *
  * Mapping rules:
  * - `NonNull` → required (no `.nullish()`); a nullable arg/field becomes `.nullish()`,
@@ -13,9 +11,8 @@
  *   `String`/`ID` ⇒ string, `Boolean` ⇒ boolean), then `z.any()` carrying the
  *   scalar's own SDL description (see {@link builtinScalar})
  * - enums → `z.enum([...names])` (enum *names*, the form passed as GraphQL variables)
- * - input objects → a strict `z.object({...})`, recursively; self-references become `z.lazy()`
- *   to model the recursion precisely instead of falling back to `z.any()`. Each
- *   named input type is built once per call and shared, so a type reached by
+ * - input objects → a strict `z.object({...})`, recursively; self-references become `z.lazy()`.
+ *   Each named input type is built once per call and shared, so a type reached by
  *   several routes renders as one `$defs` entry — keyed by its GraphQL type name
  *   — rather than being expanded again at every site (see {@link Ctx}).
  */
@@ -200,7 +197,7 @@ interface Ctx {
    * again.
    *
    * `toJSONSchema` deduplicates by instance, so sharing it renders a repeated type as one `$defs` entry instead of
-   * expanding it at every site. Without it, one real `where` argument rendered at 2.8 MB and its tool listing at 18 MB.
+   * expanding it at every site.
    */
   done: Map<string, AnyZodType>;
   scalar: ScalarResolver;
@@ -315,7 +312,7 @@ function baseToZod(type: GraphQLInputType, ctx: Ctx): AnyZodType {
       shape[name] = withArgDefault(describe(fieldToZod(field.type, ctx, 'property', type), field.description), field);
     }
     ctx.pending.delete(type.name);
-    // `.strict()` makes an unknown key an error that names the field, where the default `strip` would silently drop it.
+    // `.strict()` makes an unknown key an error that names the field.
     // The name keys the hoisted `definitions` entry by GraphQL type instead of by position (`__schema0`).
     holder.schema = withName(z.object(shape).strict(), type.name);
     ctx.done.set(type.name, holder.schema);
@@ -382,8 +379,7 @@ export function defaultJsonOf(source: GraphQLArgument | GraphQLInputField): unkn
 
 /**
  * Attaches the JSON Schema `default` keyword when there is one to attach.
- * Advisory only — see {@link withDefault} for why this is metadata rather than
- * a Zod `.default()`.
+ * Advisory only: it is JSON Schema metadata, and Zod fills nothing in.
  *
  * @param schema - The schema to annotate, after its nullability wrapping.
  * @param source - The argument or input field that may declare a default.

@@ -169,9 +169,7 @@ describe('toCallToolResult size clamping', () => {
     });
 
     test('drops rows but keeps some, in a body that still parses', () => {
-      // The point of the whole exercise: a client can still parse it. Slicing the
-      // serialization cut mid-token, so the body a `JSON.parse` client got back
-      // was a `SyntaxError` rather than either the rows or the advice.
+      // A client can still parse it: slicing the serialization would cut mid-token.
       const result = clampedRows();
 
       const payload = payloadOfRows(result);
@@ -247,9 +245,8 @@ describe('a clamped result', () => {
   const rows = () => Array.from({ length: 400 }, (_, i) => ({ id: `row-${i}`, blob: 'y'.repeat(80) }));
 
   describe('a failure clamped to 2,000 characters', () => {
-    // `errors` serializes after `data`, so a clamp that sliced the string threw
-    // away the whole reason the call failed and left `isError` pointing at a
-    // body that no longer said anything about it.
+    // `errors` serializes after `data`, so slicing the string would cut away the
+    // reason the call failed.
     const clampedFailure = () =>
       toCallToolResult(
         { data: null, errors: [{ message: 'permission denied', extensions: { code: 'FORBIDDEN' } }] },

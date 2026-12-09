@@ -212,9 +212,8 @@ describe('buildOperationTools', () => {
   });
 
   test('carries a per-type mode over, unlike a per-field callback', () => {
-    // The whole reason `{ byType }` survives the trip into `buildOperationTools`
-    // where `(field, kind) => ...` cannot: it is keyed on the input type, so it
-    // has nothing to ask about the root field an operation lacks.
+    // `{ byType }` is keyed on the input type, so it has nothing to ask about the
+    // root field an operation lacks; `(field, kind) => ...` does.
     const document = `query listTasks($status: Status = OPEN, $limit: Int) {
       tasks(status: $status, limit: $limit) { id }
     }`;

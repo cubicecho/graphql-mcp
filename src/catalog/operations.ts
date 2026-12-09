@@ -252,7 +252,7 @@ function toDocument(source: OperationSource): DocumentNode {
 /**
  * Validates the merged document, minus `NoUnusedFragmentsRule`.
  *
- * That one rule is dropped deliberately: a shared `fragments.graphql` passed
+ * That one rule is dropped: a shared `fragments.graphql` passed
  * alongside a glob of operation files legitimately defines fragments that not
  * every run uses. Everything else is kept, which is where duplicate operation
  * names, unknown fields (with graphql-js's "Did you mean"), and mistyped
@@ -334,8 +334,7 @@ function toDescriptor(
     inputSchema: toInputSchema(args, variables, options, nullBranches),
     outputSchema: buildSelectionOutputSchema(schema, definition, document, options.scalars),
     dataKey: unwrappedRootKey(schema, definition, document),
-    // `byName` reads the *operation* name here, which is a better signal than a
-    // generated field name: the author chose it.
+    // `byName` reads the *operation* name here, which its author chose.
     annotations: annotationsFor(kind, operationName, title, options.mutationHints),
     query,
     operationName,
@@ -391,9 +390,7 @@ function toInputSchema(
  * The synthetic `astNode` is what makes both default readers correct with no
  * branch of their own: `defaultJsonOf` runs `valueFromASTUntyped` over it and
  * gets an enum's *name* (which is what crosses the wire), and `defaultOf`
- * prints the GraphQL literal a caller would actually write. Keeping the
- * construction in one place is also the mitigation for graphql v17, which
- * reworks `defaultValue`.
+ * prints the GraphQL literal a caller would actually write.
  *
  * @param schema - The schema that resolves the variable's type.
  * @param variable - The variable definition to convert.

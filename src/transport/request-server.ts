@@ -117,7 +117,7 @@ export function requestServers<R>(
   if (contextFromRequest === undefined) {
     return createMcpServerFactory(serverOptions);
   }
-  // No hook needs the caller up front, so the context stays lazy, derived per call as it always was.
+  // No hook needs the caller up front, so the context stays lazy, derived per call.
   return createMcpServerFactory(serverOptions, (context) => {
     const request = requestOf(context);
     return { context: () => contextFromRequest(request) };

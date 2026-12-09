@@ -298,7 +298,7 @@ interface PreparedServer {
   maxChars: number;
   structuredContent: boolean;
   metaOptions: MetaToolsOptions | null;
-  /** Built once here rather than per server, because building it costs ten times a search. */
+  /** Built once and shared by every server; building it costs ten times a search. */
   searchIndex: SearchIndex | undefined;
   decorateServer: ServerDecorator | undefined;
 }
@@ -430,8 +430,8 @@ function withOperations(
   const curated = buildOperationTools(schema, options.operations, {
     nameCase: options.nameCase,
     scalars: options.scalars,
-    // A `{ byType }` or `{ byParent }` object is keyed on input types, so it carries over on purpose.
-    // Only the per-field callback is dropped, because an operation has no root field to hand it.
+    // A `{ byType }` or `{ byParent }` object is keyed on input types, so it carries over. A per-field callback is
+    // dropped: an operation has no root field to hand it.
     nullBranches: typeof options.nullBranches === 'function' ? undefined : options.nullBranches,
     // Carries over whole: it is already a pure function of the input type, so
     // it has nothing to say about the root field an operation lacks.
@@ -464,10 +464,10 @@ function pickMeta<K extends keyof MetaToolsOptions>(
 /**
  * Runs the `decorateServer` hook, reporting the two ways it can be wrong.
  *
- * A hook is run once per minted server, so under the HTTP handler a throwing one fails every request, not one — the
- * wrapped message says so, because the stack alone reads like a transient fault.
+ * A hook is run once per minted server, so under the HTTP handler a throwing one fails every request, not one, and
+ * the wrapped message says so.
  *
- * The thenable check is not paranoia: `(server) => void` structurally accepts an `async` function, and a server is
+ * `(server) => void` structurally accepts an `async` function, and a server is
  * returned (and connected) without waiting for it, so an awaited registration would land after the client had listed
  * what the server offers.
  *
@@ -643,7 +643,6 @@ async function toVariables(
     const hasUndeclaredKeys = undeclared.length > 0;
     if (hasUndeclaredKeys) {
       // graphql-js silently drops an undeclared variable, so the call would succeed with the mapped intent discarded.
-      // The message blames the server so that an agent stops instead of retrying its own input.
       const message =
         `Tool '${descriptor.name}' is misconfigured: its argument mapper returned ` +
         `${undeclared.map((key) => `'${key}'`).join(', ')}, which the operation does ` +

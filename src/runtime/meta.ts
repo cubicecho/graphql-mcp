@@ -189,8 +189,6 @@ const META_TOOL_BUILDERS: Record<MetaToolName, MetaToolBuilder> = {
   execute: executeTool,
 };
 
-/* ------------------------------------------------------------------ tools -- */
-
 /**
  * Builds the `introspect` tool, which prints a schema overview or the SDL of one named type.
  *
@@ -320,12 +318,9 @@ function referencedTypeNames(type: GraphQLNamedType): string[] {
  * The printed SDL for one type, plus a JSON shape example when it is an input
  * object.
  *
- * The overview deliberately gets no examples — it is a whole-schema listing on
- * schemas large enough to need meta tools, and one example per argument per
- * field would spend the `maxChars` budget on what this call answers better.
- * Here it is bounded and asked for: reading `orderBy: TaskOrderBy` in the
- * overview is precisely what sends an agent to introspect `TaskOrderBy`, and the
- * SDL alone leaves it to assemble the literal itself.
+ * The overview has no examples: it lists the whole schema within one `maxChars`
+ * budget. Here one type was asked for, and its SDL alone leaves an agent to
+ * assemble the literal itself.
  *
  * @param type - The type to print.
  * @returns The SDL, followed by a commented JSON example when the type is an input object that has one.
@@ -514,8 +509,6 @@ function executeTool(context: MetaToolContext): CustomTool {
     },
   };
 }
-
-/* ---------------------------------------------------------------- helpers -- */
 
 /**
  * Root-field names of `operation`, expanding fragment spreads and inline fragments.

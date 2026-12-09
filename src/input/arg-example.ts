@@ -59,8 +59,7 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
  * The example for one argument, or `undefined` when it would not help.
  *
  * An argument carrying its own object or list default is skipped: the
- * description already prints that default as the GraphQL literal a caller would
- * write, and two literals in two syntaxes on adjacent lines read as one.
+ * description already prints that default as a GraphQL literal.
  *
  * @param arg - The argument to show an example for.
  * @param [depth] - How many levels of optional fields to expand. Below 1 there is no example.
@@ -96,8 +95,7 @@ function renderType(
   if (isNonNullType(type)) {
     return renderType(type.ofType, depth, path, top);
   }
-  // One element is the whole lesson: a second would only repeat it at double
-  // the width, and the budget is spent on nesting instead.
+  // A list shows one element.
   if (isListType(type)) {
     const element = renderType(type.ofType, depth, path, top);
     return element === ABANDON ? ABANDON : [element];
@@ -140,8 +138,7 @@ function renderNamed(
     }
     required += 1;
     const value = renderField(field, depth, nextPath);
-    // A required field we cannot render means the example would be rejected on
-    // arrival. Better to print nothing than to teach a call that fails.
+    // Without a required field the server would reject the example, so there is none.
     if (value === ABANDON) {
       return ABANDON;
     }
@@ -201,9 +198,8 @@ function renderField(field: GraphQLInputField, depth: number, path: ReadonlySet<
 /**
  * A placeholder for a scalar or enum position.
  *
- * The enum case is the one that pays for itself: an agent shown `"desc"` where
- * the schema means `DESC` writes the string it saw. The first member is not
- * chosen for meaning — it is there so the *spelling* is unambiguous.
+ * An enum shows its first member, for its exact spelling rather than its meaning:
+ * an agent shown `"desc"` where the schema means `DESC` writes the string it saw.
  *
  * @param type - A scalar or enum type.
  * @returns The first enum value's name, the built-in scalar's placeholder, or `<TypeName>` for a custom scalar.

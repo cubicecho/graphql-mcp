@@ -149,7 +149,7 @@ function defaultSeed(): TodoRecord[] {
 /**
  * Hand-written operations over {@link TODO_SDL}, for the `operations` surface.
  *
- * Deliberately exercises the awkward parts: a two-line leading comment, a
+ * Exercises the awkward parts: a two-line leading comment, a
  * per-variable comment (the one kind of prose GraphQL gives an operation no
  * syntax for), an enum default, an operation with no comment at all, a
  * mutation, and a fragment defined in a *separate* source so cross-file

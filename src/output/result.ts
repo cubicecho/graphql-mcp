@@ -211,7 +211,7 @@ export function toStructuredResult(
  * Fits the envelope into `maxChars` by dropping array elements from `data`. Every array is capped at the same length,
  * found by bisection, so the result keeps the shape that was asked for instead of showing one full collection and one
  * empty one. If even an empty `data` does not fit, `data` is left out and the errors stay attached. If the diagnostics
- * alone exceed the budget, the budget is missed, because a body that cannot be parsed is worse than a long one.
+ * alone exceed the budget, the body stays whole and parseable and misses the budget.
  *
  * @param envelope - Serializes a `data` value and an optional truncation record into the body.
  * @param data - The result's `data` before any cut.
@@ -315,8 +315,7 @@ function longestArray(value: unknown): number {
 }
 
 /**
- * Whether `value` is a JSON object rather than an array or a scalar. A GraphQL
- * result is plain JSON, so a prototype check would be ceremony — but a custom
+ * Whether `value` is a JSON object rather than an array or a scalar. A custom
  * executor can return anything, and walking a `Date` or a class instance field
  * by field would rewrite it into something the caller never returned.
  *
@@ -413,9 +412,7 @@ function hasUsableData(data: Record<string, unknown> | null | undefined): boolea
  * Keeps the parts of a GraphQL error an agent can act on.
  *
  * Empty containers are dropped, not just absent ones: graphql-js initialises
- * `extensions` to `{}` on every `GraphQLError`, so a truthiness check alone puts
- * a useless `"extensions": {}` on every local-executor failure — the exact kind
- * of noise this function exists to remove.
+ * `extensions` to `{}` on every `GraphQLError`.
  *
  * @param error - The error as the executor reported it.
  * @returns A new error with `message`, plus `path` and `extensions` when they are not empty.

@@ -242,9 +242,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
     });
 
     describe('createHttpHandler without a body parser', () => {
-      // The docs used to require `express.json()`. The SDK reads the request
-      // stream when `req.body` is undefined, so a bare `node:http` server works —
-      // worth pinning so the claim can't rot.
+      // The SDK reads the request stream when `req.body` is undefined, so a bare
+      // `node:http` server works with no body parser.
       let hosted: { url: URL; close: () => void };
 
       before(async () => {

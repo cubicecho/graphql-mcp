@@ -110,9 +110,8 @@ describe('buildArgExample', () => {
   });
 
   test('still shows the first field of an all-optional object', () => {
-    // A required-only rule renders `{}` here, which teaches nothing — and this
-    // is exactly the shape that caused the measured failures: an optional outer
-    // object wrapping a required inner one.
+    // A required-only rule renders `{}` for this shape: an optional outer object
+    // wrapping a required inner one.
     assert.equal(buildArgExample(args('filtered').get('where') as GraphQLArgument), '{"name":{"eq":"string"}}');
   });
 
@@ -162,8 +161,7 @@ describe('buildArgExample', () => {
 
   test('abandons the whole example on a required cycle', () => {
     // `SelfNonNull.self` has no finite literal, so any example omits a required
-    // field — valid-looking JSON the server rejects, which is the failure this
-    // module exists to remove rather than relocate.
+    // field: valid-looking JSON the server rejects.
     assert.equal(buildArgExample(args('created').get('cyclic') as GraphQLArgument), undefined);
   });
 

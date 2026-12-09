@@ -964,19 +964,17 @@ describe('buildTools argument shape examples', () => {
     assert.match(tasks.description, /Arguments \(`shape:` shows a minimal JSON example — required fields only\):/);
     assert.deepEqual(examples(tasks.description), [
       ['where', '{"name":{"eq":"string"}}'],
-      // The measured failure was `orderBy: { startedAt: "desc" }` against a type
-      // that is really a nested object keyed by column — and `ASC`, not `"desc"`.
+      // An agent guessing writes `orderBy: { startedAt: "desc" }`; the type is a
+      // nested object keyed by column, and the enum is `ASC`, not `"desc"`.
       ['orderBy', '[{"startedAt":{"direction":"ASC","priority":0}}]'],
     ]);
     // A scalar argument keeps its plain line; there is nothing to show.
     assert.match(tasks.description, /- `limit`: `Int` \(omit for the default `50`/);
   });
 
-  // Every rendered example validates against the tool it appears on: the
-  // assertion that turns "we print an example" into "we cannot print a wrong
-  // one". An example is only useful if the server would accept it, and parsing
-  // it against the tool's own advertised schema is the same check the server
-  // makes — including the strictness that rejects an unknown key.
+  // Every rendered example validates against the tool it appears on. Parsing it
+  // against the tool's own advertised schema is the same check the server makes,
+  // including the strictness that rejects an unknown key.
   const RENDERED_EXAMPLES: Array<{ tool: string; arg: string; json: string }> = [
     { tool: 'tasks', arg: 'where', json: '{"name":{"eq":"string"}}' },
     { tool: 'tasks', arg: 'orderBy', json: '[{"startedAt":{"direction":"ASC","priority":0}}]' },
@@ -1038,9 +1036,8 @@ describe('buildTools argument shape examples', () => {
   });
 
   test('replaces the examples too when a decorate patch replaces the description', () => {
-    // Deliberately unlike `selectionDepth`: an example affects the description
-    // alone, so there is nothing to rebuild and no descriptor field to keep in
-    // step — `decorate` already owns the whole string.
+    // An example affects the description alone, so there is nothing to rebuild:
+    // `decorate` already owns the whole string.
     const [tool] = buildTools(schema, {
       include: ['tasks'],
       decorate: () => ({ description: 'Mine.' }),
@@ -1388,8 +1385,7 @@ describe('buildTools per-type null branches', () => {
     const rendered = renderedInput(update.inputSchema);
 
     assert.doesNotMatch(rendered, /"where":\{"anyOf"/);
-    // `set: TaskInput` still takes an explicit null, which is how a column is
-    // cleared — the whole reason `'never'` is not simply the default.
+    // `set: TaskInput` still takes an explicit null, which is how a column is cleared.
     assert.match(rendered, /"set":\{"anyOf"/);
   });
 

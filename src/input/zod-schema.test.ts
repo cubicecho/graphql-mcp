@@ -363,9 +363,7 @@ describe('argsToZodShape repeated input types', () => {
   test('shares a type met by several routes as one instance, not a copy per route', () => {
     const task = shapeOf(whereShape().where);
 
-    // `TaskFilters.id` and `RunFilters.id` are both `StringFilter`. Reached by
-    // different routes they used to be rebuilt into distinct-but-identical
-    // schemas, which the JSON Schema render then had to write out twice.
+    // `TaskFilters.id` and `RunFilters.id` are both `StringFilter`, reached by different routes.
     const run = shapeOf(task.runs);
 
     assert.equal(unwrap(task.id), unwrap(run.id));
@@ -419,8 +417,7 @@ describe('nullBranches', () => {
   const rowsArgs = (options?: ZodShapeOptions) => argsToZodShape(rootField(listSchema, 'rows').args, options);
 
   test('still accepts an explicit null for a nullable argument by default', () => {
-    // The default has to keep working: passing `null` to clear a field is a
-    // real GraphQL idiom, and `'never'` trades it away deliberately.
+    // Passing `null` to clear a field is a real GraphQL idiom, which only `'never'` gives up.
     const args = searchArgs();
 
     assert.equal(z.object(args).safeParse({ term: 't', limit: null }).success, true);
@@ -602,9 +599,8 @@ describe('inputField', () => {
     assert.match(rendered, /"eq"/);
   });
 
-  // The point of pruning at the walk rather than after it: the type is never
-  // visited, so it cannot be left behind as an orphan `definitions` entry
-  // that costs bytes while nothing references it.
+  // A type reached only through a pruned field is never visited, so it leaves no
+  // orphan `definitions` entry.
   for (const orphan of ['TriggerListRelationFilter', 'TaskListRelationFilter', 'TriggerFilters']) {
     test(`drops from definitions anything reached only through a pruned field: ${orphan}`, () => {
       const rendered = renderedInput(argsOf('tasks', noRelations));
@@ -782,8 +778,8 @@ describe('nullBranches byType', () => {
 
     assert.ok(branches(byType) < branches(render()), 'expected the filter branches to be gone');
     // The `$ref`-plus-null combinator — the shape with no legal draft-07 form —
-    // is gone from every filter position. It survives on `set`, and that is the
-    // trade being made rather than a leak: `TaskUpdate` was asked for `'always'`.
+    // is gone from every filter position. It survives on `set`, because `TaskUpdate`
+    // was asked for `'always'`.
     assert.doesNotMatch(byType, /\{"\$ref":"[^"]*(?:TaskFilters|StringFilter)"\},\{"type":"null"\}/);
   });
 
@@ -932,7 +928,7 @@ describe('nullBranches byParent', () => {
   });
 
   describe('on a filter-per-column schema', () => {
-    // The issue's measure: a rule naming the filter types, written each way.
+    // A rule naming the filter types, written each way.
     const columns = ['title', 'notes', 'owner', 'project', 'label', 'priority'];
     const wide = buildSchema(/* GraphQL */ `
       input StringFilter { eq: String ne: String contains: String startsWith: String in: [String!] }
