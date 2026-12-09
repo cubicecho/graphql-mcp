@@ -44,7 +44,7 @@ import { groupHits, type RootFieldAllowed, type SearchGroup } from '../catalog/s
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
-import { messageOf } from '../core/errors.ts';
+import { messageOf, packageError } from '../core/errors.ts';
 import { type GraphqlExecutor, OperationKind } from '../core/types.ts';
 import { exampleForType } from '../input/arg-example.ts';
 import { type InvolvedType, invalidDocumentResult, runWithContext, text, toCallToolResult } from '../output/result.ts';
@@ -110,7 +110,9 @@ export interface MetaToolDeps {
  */
 export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {}): CustomTool[] {
   if (deps.searchIndex && deps.searchIndex.schema !== deps.schema) {
-    throw new Error('buildMetaTools: searchIndex was built from a different schema than deps.schema.');
+    throw packageError(
+      'searchIndex was built from a different schema than deps.schema. Build it with buildSearchIndex(deps.schema), or leave it out.',
+    );
   }
   const prefix = options.prefix ?? META_TOOL_PREFIX;
   const wanted = options.tools ?? META_TOOL_NAMES;

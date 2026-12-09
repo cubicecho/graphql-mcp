@@ -315,7 +315,7 @@ describe('graphql_search ranking', () => {
     const other = buildSearchIndex(buildSchema('type Query { a: Int }'));
     assert.throws(
       () => buildMetaTools({ schema, executor: createLocalExecutor(schema), searchIndex: other }),
-      /different schema/,
+      /graphql-mcp: searchIndex was built from a different schema.*buildSearchIndex\(deps\.schema\)/,
     );
   });
 });
