@@ -31,7 +31,7 @@ query openTasks(
 }
 ```
 
-- **The operation name is the tool name**, through `nameCase`: `open_tasks`.
+- **The operation name is the tool name**, through `nameCase`: `open_tasks`. Two operations that become the same name (`openTasks` and `open_tasks`) throw at startup.
 - **Comments are the prose.** The `#` lines directly above the operation and above each variable become their descriptions. A blank line ends the block. A document parsed with `noLocation` has none.
 - **Variables are the arguments.** `$limit: Int! = 20` is optional, with a default of 20.
 - **Write hints** follow the operation name under `mutationHints: 'byName'`.

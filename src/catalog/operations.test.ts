@@ -338,3 +338,15 @@ describe('buildOperationTools refusals', () => {
     assert.deepEqual(buildOperationTools(buildSchema(TASK_SDL), []), []);
   });
 });
+
+describe('buildOperationTools names', () => {
+  test('refuses two operations that case to the same tool name', () => {
+    const { schema } = makeTodoSchema();
+    const document = 'query listTodos { todos { id } } query list_todos { todos { id } }';
+
+    assert.throws(
+      () => buildOperationTools(schema, document),
+      /graphql-mcp: operations 'listTodos' and 'list_todos' both become the tool 'list_todos'/,
+    );
+  });
+});
