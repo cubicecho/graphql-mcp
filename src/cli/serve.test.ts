@@ -10,7 +10,7 @@ import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import { graphql } from 'graphql';
 import { bodyOf, makeTodoSchema } from '../core/fixtures.test.ts';
 import { parseCliArgs } from './args.ts';
-import { type RunningServer, runCli, serverOptions } from './serve.ts';
+import { ExitCode, type RunningServer, runCli, serverOptions, stopWithin } from './serve.ts';
 
 /** A GraphQL endpoint over the todo fixture that records the headers of each request. */
 async function upstream(): Promise<{ url: string; headers: http.IncomingHttpHeaders[]; close: () => void }> {
@@ -175,5 +175,38 @@ describe('serverOptions', () => {
     assert.equal(options.metaTools, false);
     assert.equal(options.includeQueries, true);
     assert.equal(options.includeMutations, false);
+  });
+});
+
+describe('stopWithin', () => {
+  test('reports a clean stop as ok', async () => {
+    const code = await stopWithin({ close: async () => {} }, () => {});
+
+    assert.equal(code, ExitCode.ok);
+  });
+
+  test('reports a stop that throws as failed, with the reason', async () => {
+    const logged: string[] = [];
+
+    const code = await stopWithin(
+      {
+        close: async () => {
+          throw new Error('socket stuck');
+        },
+      },
+      (text) => logged.push(text),
+    );
+
+    assert.equal(code, ExitCode.failed);
+    assert.match(logged.join('\n'), /stopping failed: socket stuck/);
+  });
+
+  test('gives up on a stop that hangs', async () => {
+    const logged: string[] = [];
+
+    const code = await stopWithin({ close: () => new Promise(() => {}) }, (text) => logged.push(text), 0.01);
+
+    assert.equal(code, ExitCode.failed);
+    assert.match(logged.join('\n'), /did not stop within 0\.01 seconds/);
   });
 });

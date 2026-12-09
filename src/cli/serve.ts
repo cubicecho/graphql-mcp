@@ -6,6 +6,7 @@
 import http from 'node:http';
 import { serveStdio } from '@cubicecho/mcp-host/stdio';
 import type { GraphQLSchema } from 'graphql';
+import { MS_PER_SECOND } from '../core/consts.ts';
 import { messageOf } from '../core/errors.ts';
 import { createHttpExecutor } from '../runtime/executor.ts';
 import { loadSchema } from '../runtime/load-schema.ts';
@@ -28,6 +29,45 @@ export interface CliIo {
 }
 
 /** A running server, for shutdown. */
+/** Seconds a stop may take before the command gives up on it. */
+export const STOP_TIMEOUT_SECONDS = 10;
+
+/** The exit codes of the command. */
+export const ExitCode = { ok: 0, failed: 1 } as const;
+export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
+
+/**
+ * Stops a running server, giving up after a time limit.
+ *
+ * @param running - The server to stop.
+ * @param log - Where to report a stop that failed or hung.
+ * @param timeoutSeconds - Seconds to wait for it.
+ * @returns {@link ExitCode.ok} when it stopped in time, otherwise {@link ExitCode.failed}.
+ */
+export async function stopWithin(
+  running: RunningServer,
+  log: (text: string) => void,
+  timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
+): Promise<ExitCode> {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutSeconds * MS_PER_SECOND);
+  });
+  try {
+    const outcome = await Promise.race([running.close().then(() => 'stopped' as const), timedOut]);
+    if (outcome === 'timeout') {
+      log(`graphql-mcp: the server did not stop within ${timeoutSeconds} seconds.`);
+      return ExitCode.failed;
+    }
+    return ExitCode.ok;
+  } catch (error) {
+    log(`graphql-mcp: stopping failed: ${messageOf(error, 'no reason given')}`);
+    return ExitCode.failed;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface RunningServer {
   /** Stops serving. */
   close(): Promise<void>;
@@ -117,8 +157,12 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, host, resolve);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      resolve();
+    });
   });
+  server.on('error', (error) => console.error(`graphql-mcp: ${messageOf(error, 'the HTTP server failed')}`));
   const address = server.address();
   const bound = typeof address === 'object' && address !== null ? address.port : port;
   const url = new URL(`http://${host.includes(':') ? `[${host}]` : host}:${bound}${MCP_PATH}`);
