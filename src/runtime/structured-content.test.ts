@@ -9,6 +9,7 @@ import { describe, test } from 'node:test';
 import { createMcpHttpHandler, McpServer } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { Client } from '@modelcontextprotocol/client';
+import { Source } from 'graphql';
 import { z } from 'zod';
 import { buildTools } from '../catalog/tools.ts';
 import { isErrorOf, makeTodoSchema, named, payloadOf, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/fixtures.test.ts';
@@ -60,6 +61,20 @@ const PLAIN_TOOL = {
   handler: () => ({ content: [{ type: 'text' as const, text: 'hello' }] }),
 };
 
+/** Operations whose derived schema is keyed by an alias: one root field, and two. */
+const ALIASED_OPERATIONS = new Source(
+  `query openTodos {
+  open: todos(status: OPEN) { id }
+}
+
+query splitTodos {
+  open: todos(status: OPEN) { id }
+  done: todos(status: DONE) { id description }
+}
+`,
+  'aliased.graphql',
+);
+
 for (const [era, connectEra] of BOTH_ERAS) {
   describe(`${era}: the structuredContent option`, () => {
     /**
@@ -74,7 +89,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
       const server = createMcpServer({
         schema,
         executor: createLocalExecutor(schema, { rootValue: root }),
-        operations: [TODO_OPERATIONS, TODO_FRAGMENTS],
+        operations: [TODO_OPERATIONS, TODO_FRAGMENTS, ALIASED_OPERATIONS],
         tools: [COUNT_TOOL, PLAIN_TOOL],
         metaTools: true,
         ...options,
@@ -111,6 +126,23 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.match(listed, /"required":\["todos"\]/);
       });
 
+      const KEYED_ROWS = [
+        { kind: 'its one aliased root field', name: 'open_todos', required: '["open"]' },
+        { kind: 'each of its root fields', name: 'split_todos', required: '["open","done"]' },
+      ];
+
+      for (const row of KEYED_ROWS) {
+        test(`lists an operation tool's output schema under ${row.kind} in data`, async (t) => {
+          const client = await connectTodos({ structuredContent: true });
+          t.after(() => client.close());
+
+          const { tools } = await client.listTools();
+
+          const listed = JSON.stringify(named(tools, row.name).outputSchema);
+          assert.ok(listed.includes(`"required":${row.required}`), listed);
+        });
+      }
+
       const UNLISTED_ROWS = [
         { kind: 'a custom tool that declares none', name: 'plain' },
         { kind: 'a meta tool', name: 'graphql_search' },
@@ -131,6 +163,8 @@ for (const [era, connectEra] of BOTH_ERAS) {
       const CALL_ROWS = [
         { kind: 'a generated tool', name: 'todos', arguments: {} },
         { kind: 'an operation tool', name: 'list_todos', arguments: {} },
+        { kind: 'an operation tool whose one root field is aliased', name: 'open_todos', arguments: {} },
+        { kind: 'an operation tool with two root fields', name: 'split_todos', arguments: {} },
         { kind: 'a custom tool', name: 'count_todos', arguments: {} },
       ];
 

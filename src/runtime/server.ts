@@ -737,8 +737,8 @@ function envelopeOf(tool: ToolDescriptor | CustomTool): AnyZodType {
 
 /**
  * What a tool's result `data` holds, before it is made deep-nullable. A descriptor's `outputSchema` describes the
- * value under its `dataKey` (the root field, for a generated tool), so it is placed under that key; without a key, as
- * for a custom tool or an operation tool, it describes `data` itself.
+ * value under its `dataKey` (the root field of a generated tool or of a one-root operation tool), so it is placed under
+ * that key; without a key, as for a custom tool or an operation with several root fields, it describes `data` itself.
  *
  * @param tool - A descriptor, or a custom tool that declares an output schema.
  * @returns The schema of `data`.

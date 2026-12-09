@@ -66,12 +66,49 @@ export function buildSelectionOutputSchema(
   }
   const walk: Walk = { schema, scalar: toResolver(scalars), fragments: fragmentsOf(document), ids: new Map() };
   const fields = collect(walk, root, [operation.selectionSet]);
-  const [only, ...others] = fields.values();
-  // A conditional root field may be missing from `data`, so only an unconditional one can stand for it.
-  if (only && !others.length && !only.conditional) {
-    return fieldSchema(walk, [root], only);
+  const only = soleRoot(fields);
+  if (only) {
+    return fieldSchema(walk, [root], only[1]);
   }
   return objectOf(walk, [root], fields);
+}
+
+/**
+ * The key in `data` that {@link buildSelectionOutputSchema} unwraps the operation to, if it does.
+ *
+ * @param schema - The schema the operation was validated against.
+ * @param operation - The operation whose root fields are read.
+ * @param document - A document holding every fragment the operation spreads.
+ * @returns The response key (alias or field name) of the operation's one unconditional root field, or `undefined`
+ * when the schema describes the whole of `data`.
+ */
+export function unwrappedRootKey(
+  schema: GraphQLSchema,
+  operation: OperationDefinitionNode,
+  document: DocumentNode,
+): string | undefined {
+  const root = schema.getRootType(operation.operation);
+  if (!root) {
+    return undefined;
+  }
+  const walk: Walk = { schema, scalar: toResolver(undefined), fragments: fragmentsOf(document), ids: new Map() };
+  return soleRoot(collect(walk, root, [operation.selectionSet]))?.[0];
+}
+
+/**
+ * A selection's one root field, when that field alone can stand for `data`.
+ *
+ * @param fields - The root type's collected fields.
+ * @returns The field's response key and its collected nodes, or `undefined` for several root fields or one under
+ * `@include`/`@skip`.
+ */
+function soleRoot(fields: Collected): [string, CollectedField] | undefined {
+  const [only, ...others] = fields.entries();
+  // A conditional root field may be missing from `data`, so only an unconditional one can stand for it.
+  if (only && !others.length && !only[1].conditional) {
+    return only;
+  }
+  return undefined;
 }
 
 /** What every level of the walk shares. */
