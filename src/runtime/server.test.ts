@@ -1155,6 +1155,25 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
+      test('names the tool when a throwing mapper gives no message', async () => {
+        const { server } = spied({
+          decorate: () => ({
+            inputSchema: { id: z.string() },
+            description: 'Fetch one task by id.',
+            mapArgs: () => {
+              throw new Error('');
+            },
+          }),
+        });
+        const client = await connect(server);
+
+        const result = await client.callTool({ name: 'tasks', arguments: { id: 'x' } });
+
+        const [error] = payloadOf(result).errors as Array<{ message: string }>;
+        assert.equal(error.message, "Tool 'tasks' refused its arguments.");
+        await client.close();
+      });
+
       test('reports a key the operation does not declare as a BAD_TOOL_CONFIG, not a silent drop', async () => {
         // graphql-js discards an undeclared variable without a word, so left alone
         // this call succeeds with the mapped intent thrown away.

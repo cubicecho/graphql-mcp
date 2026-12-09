@@ -28,7 +28,7 @@ import { buildOperationTools, type OperationsInput } from '../catalog/operations
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { type BuildToolsOptions, buildTools, type ToolDescriptor } from '../catalog/tools.ts';
 import { META_DEFAULTS, RESULT_DEFAULTS, SERVER_DEFAULTS } from '../core/defaults.ts';
-import { packageError } from '../core/errors.ts';
+import { messageOf, packageError } from '../core/errors.ts';
 import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
 import { isRecord } from '../core/values.ts';
 import { VERSION } from '../core/version.ts';
@@ -595,7 +595,7 @@ async function toVariables(
       source = await descriptor.mapArgs(args, extra);
     } catch (error) {
       // A mapper holds the server's own argument rules, so what it throws is usually something the caller can fix.
-      const message = error instanceof Error ? error.message : String(error);
+      const message = messageOf(error, `Tool '${descriptor.name}' refused its arguments.`);
       return { failure: failureOf(message, ErrorCode.BadInput, maxChars) };
     }
     const declared = new Set(descriptor.argNames);
