@@ -59,8 +59,10 @@ export interface ToolDescriptor {
   inputSchema: ZodShape;
   /**
    * Zod schema describing the field's return type, mirroring the selection set
-   * this tool sends. A structural hint for introspection — the server does not
-   * validate results against it (see issue #15).
+   * this tool sends. For an operation tool, the value of its one root field, or
+   * an object keyed by its root fields when it has several. A structural hint
+   * for introspection — the server does not validate results against it (see
+   * issue #15).
    */
   outputSchema: AnyZodType;
   /** MCP behaviour hints, defaulted from the operation kind. */

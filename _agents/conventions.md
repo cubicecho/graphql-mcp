@@ -119,9 +119,9 @@ that touch a change before making it, and keep them true. What always holds is l
   level as a `CustomTool` handler); a non-null variable **with a default** is
   advertised as optional (`$limit: Int! = 20` means "you may omit it", and
   `argsToZodShape`'s NonNull ⇒ required is still right for a field argument,
-  which never carries a variable default); and `outputSchema` is `z.unknown()`
-  until a selection-set-driven walker exists, which nothing observes today
-  because it is not registered with the SDK (issue #15). Descriptions come from
+  which never carries a variable default); and `outputSchema` comes from the
+  document's own selection set (`selection-output-schema.ts`, #24) rather than
+  from `selectionDepth`. Descriptions come from
   `#` comments via `loc.startToken.prev` — a lexer detail, not documented
   graphql-js surface, so a `noLocation` document degrades to a generic summary
   rather than crashing. Input types are **not** deduplicated across operations;
@@ -346,6 +346,14 @@ that touch a change before making it, and keep them true. What always holds is l
   `implementationsOf` and `implementationFields` (`selection.ts`), which both
   modules walk; a test in `output-schema.test.ts` compares the two path by path,
   with and without interface expansion.
+- **`selection-output-schema.ts` walks a document, not a type (#24).** An
+  operation tool's `outputSchema` collects fields per concrete type the way
+  graphql-js executes them, and types with the same collected fields share one
+  branch, so a union or interface yields one object per distinct shape. It
+  shares `wrapField`, `oneOf` and the scalar mapping with `output-schema.ts`. A
+  single unconditional root field is unwrapped, as a generated tool's schema
+  describes its one root field's value; several roots, or one under
+  `@include`/`@skip`, stay an object keyed by response name.
 - **An interface expands per implementation, up to a cap (#11).** Given the
   schema, its selection adds `... on Impl { … }` for the fields each
   implementation adds, and its output schema becomes a union keyed by the

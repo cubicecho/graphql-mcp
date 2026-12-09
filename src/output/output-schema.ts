@@ -122,7 +122,7 @@ function schemaFor(
  * @param members - The candidate object schemas.
  * @returns The single member, a union of them, or `undefined` when there are none.
  */
-function oneOf(members: AnyZodType[]): AnyZodType | undefined {
+export function oneOf(members: AnyZodType[]): AnyZodType | undefined {
   const [first, second, ...rest] = members;
   if (!first) {
     return undefined;
@@ -160,7 +160,7 @@ function objectOf(fields: readonly ReturnedField[], typename: AnyZodType, walk: 
  * @param inner - The schema for the named type at the centre of `type`.
  * @returns `inner` with the list and nullability wrappers of `type` applied.
  */
-function wrapField(type: GraphQLOutputType, inner: AnyZodType): AnyZodType {
+export function wrapField(type: GraphQLOutputType, inner: AnyZodType): AnyZodType {
   if (isNonNullType(type)) {
     return wrapBase(type.ofType, inner);
   }
