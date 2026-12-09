@@ -59,7 +59,7 @@ export const handler = createHttpHandler({
   }),
   serverFor: (_req, context) => {
     const caller = context as Caller;
-    const server = (caller.canWrite ? writer : readOnly)(() => caller);
+    const server = (caller.canWrite ? writer : readOnly)({ contextValue: caller });
     server.registerPrompt('greet', { description: 'Greet the caller.' }, () => ({
       messages: [{ role: 'user', content: { type: 'text', text: `Say hello to ${caller.name}.` } }],
     }));
@@ -68,6 +68,6 @@ export const handler = createHttpHandler({
 });
 ```
 
-The other server options are not read, so put them on your factories. `serverFor` and `toolsFor` together throw: pass a selection as the second argument of your own factory instead.
+The other server options are not read, so put them on your factories. `serverFor` and `toolsFor` together throw: pass a `selection` to your own factory instead.
 
 Both hooks are on `createFetchHandler` too. A hook that throws rejects the handler's promise, so see [handling a rejection](transports.md#handle-a-rejection).

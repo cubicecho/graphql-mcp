@@ -109,7 +109,7 @@ export function requestServers<R>(
       const request = requestOf(context);
       const resolved = await contextOf(contextFromRequest, request);
       return {
-        context: contextFromRequest ? () => resolved : undefined,
+        ...(contextFromRequest ? { contextValue: resolved } : {}),
         selection: await toolsFor(request, resolved),
       };
     });
@@ -120,7 +120,7 @@ export function requestServers<R>(
   // No hook needs the caller up front, so the context stays lazy, derived per call.
   return createMcpServerFactory(serverOptions, (context) => {
     const request = requestOf(context);
-    return { context: () => contextFromRequest(request) };
+    return { contextFactory: () => contextFromRequest(request) };
   });
 }
 

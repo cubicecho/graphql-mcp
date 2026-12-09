@@ -25,7 +25,8 @@ export interface LocalExecutorOptions {
 
 /**
  * An executor that runs operations in-process against `schema` via graphql-js's
- * `execute`. The per-call `context` (from the `context` server option) is passed
+ * `execute`. The per-call `context` (from the `contextValue`, `contextFactory` or
+ * `contextFromRequest` server option) is passed
  * as the GraphQL `contextValue`, falling back to `options.contextValue`.
  *
  * @param schema - The executable schema to run against.

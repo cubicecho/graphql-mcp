@@ -58,7 +58,8 @@ export interface GraphqlRequest {
   /**
    * Per-call context, opaque to the tool layer. Forwarded as the GraphQL
    * `contextValue` (local executor) or used to derive request headers (HTTP
-   * executor). Typically derived from the MCP request via the `context` option.
+   * executor). Typically derived from the MCP request via the `contextFactory` or
+   * `contextFromRequest` option.
    */
   context?: unknown;
   /** Aborts the call, for instance when the agent cancels the tool call. An executor that can stop should. */

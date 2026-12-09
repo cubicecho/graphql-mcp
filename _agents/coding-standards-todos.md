@@ -95,6 +95,7 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | A9 | API change | `buildSelectionSet` takes an options object, the same depth and schema as `buildOutputSchema`; breaks callers. | Same as A7 | decision | done in 5.0: `buildSelectionSet(type, { maxDepth, schema })`, typed by `BuildSelectionSetOptions`, which `BuildOutputSchemaOptions` extends |
 | A10 | API change | `buildOperation`'s optional trailing arguments become an options object; breaks callers. | Same as A7 | decision | done in 5.0: `buildOperation(kind, field, { selectionDepth, schema })`, typed by `BuildOperationOptions` |
 | A11 | API change | `toCallToolResult` and `toStructuredResult` take `{ maxChars, hint }` instead of two optional positional arguments, so a hint no longer needs a budget before it; breaks callers. | Same as A7 | decision | done in 5.0: typed by `ToolResultOptions` |
+| A12 | API change | The `context` option (`unknown \| ContextFactory`, which collapses to `unknown`) becomes `contextValue` and `contextFactory`, so a function can be the context; breaks callers. | A type that says what it takes | decision | done in 5.0: `ContextSource`, extended by `CreateMcpServerOptions`, `RegisterGraphqlToolsOptions` and `ServerRequestScope`; `ServerFactory` takes one `ServerRequestScope`; both options, or a leftover `context`, throw at construction |
 
 Status is `open`, `approved`, `declined` or `done`.
 

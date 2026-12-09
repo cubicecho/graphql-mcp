@@ -367,6 +367,30 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.equal(seenByCalls[0], resolved[0]);
         await writer.close();
       });
+
+      test('runs calls with the contextValue option when there is no contextFromRequest', async (t) => {
+        const seenByCalls: unknown[] = [];
+        const { schema, root } = makeTodoSchema();
+        const localExecutor = createLocalExecutor(schema, { rootValue: root });
+        const hosted = await host(
+          createHttpHandler({
+            schema,
+            contextValue: { role: 'fixed' },
+            executor: async (request) => {
+              seenByCalls.push(request.context);
+              return localExecutor(request);
+            },
+            toolsFor: () => ({ include: ['todos'] }),
+          }),
+        );
+        t.after(() => hosted.close());
+        const client = await connectAs(hosted.url, 'reader');
+        t.after(() => client.close());
+
+        await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.deepEqual(seenByCalls, [{ role: 'fixed' }]);
+      });
     });
 
     describe('createHttpHandler with serverFor', () => {
@@ -383,7 +407,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
             contextFromRequest: (req) => ({ role: req.headers['x-role'] }),
             serverFor: (_req, context) => {
               const { role } = context as { role: string };
-              const server = makeServer(() => context, role === 'writer' ? undefined : { include: ['todos'] });
+              const server = makeServer({
+                contextValue: context,
+                selection: role === 'writer' ? undefined : { include: ['todos'] },
+              });
               server.registerPrompt('whoami', { description: 'Names the caller.' }, () => ({
                 messages: [{ role: 'user', content: { type: 'text', text: `You are ${role}.` } }],
               }));

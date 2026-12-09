@@ -1,9 +1,10 @@
 # Migrating to 5.0
 
-5.0 removes the names 4.7 deprecated, types the extra keys of `GraphqlError` as `unknown`, and gives
+5.0 removes the names 4.7 deprecated, types the extra keys of `GraphqlError` as `unknown`, gives
 `buildOutputSchema`, `buildSelectionSet`, `buildOperation`, `toCallToolResult` and `toStructuredResult` an options
-object for their optional arguments. Peers, tool generation, results and the options that shape them are unchanged.
-Every break is a compile error under TypeScript, so `tsc` lists what to change.
+object for their optional arguments, and splits the `context` option into `contextValue` and `contextFactory`.
+Peers, tool generation, results and the other options are unchanged. Every break is a compile error under
+TypeScript, so `tsc` lists what to change, and a leftover `context` key also throws when the server is built.
 
 ## Removed
 
@@ -101,6 +102,39 @@ const isBadInput = error.extensions.code === ErrorCode.BadInput;
   toStructuredResult(result, { hint: 'Pass a smaller first.' });
   ```
 
+- **The `context` option is now `contextValue` or `contextFactory`.** `context` took a value or a factory, so a
+  function was always called, and its type, `unknown | ContextFactory`, said nothing. Give a fixed context as
+  `contextValue`, which is never called, even when it is a function, or a per-call factory as `contextFactory`.
+  Giving both, or the old `context` key, throws when the server is built. This applies to `createMcpServer`,
+  `createServerFactory`, `createMcpServerFactory`, `createHttpHandler`, `createFetchHandler` and
+  `registerGraphqlTools`, and to the `ServerRequestScope` a `ScopeForRequest` returns. `contextFromRequest` is
+  unchanged and still wins over both.
+
+  ```ts
+  // 4.x
+  createMcpServer({ schema, context: { tenant: 'acme' } });
+  createMcpServer({ schema, context: (extra) => authFrom(extra) });
+  createMcpServerFactory(options, (request) => ({ context: { user: userOf(request) } }));
+
+  // 5.0
+  createMcpServer({ schema, contextValue: { tenant: 'acme' } });
+  createMcpServer({ schema, contextFactory: (extra) => authFrom(extra) });
+  createMcpServerFactory(options, (request) => ({ contextValue: { user: userOf(request) } }));
+  ```
+
+- **A `ServerFactory` from `createServerFactory` takes one `ServerRequestScope`** instead of a context override and a
+  selection, the same shape a `ScopeForRequest` returns.
+
+  ```ts
+  // 4.x
+  const server = mint(() => caller, { exclude: ['create_todo'] });
+  const narrowed = mint(undefined, { include: ['todos'] });
+
+  // 5.0
+  const server = mint({ contextValue: caller, selection: { exclude: ['create_todo'] } });
+  const narrowed = mint({ selection: { include: ['todos'] } });
+  ```
+
 ## Unchanged
 
-`registerGraphqlTools`, `runExecutor`, `text`, the handlers, the CLI, the tool options and the result envelope keep their names and signatures. Upgrading from 3.x: read [MIGRATING-4.md](MIGRATING-4.md) first.
+`runExecutor`, `text`, the CLI, the tool options and the result envelope keep their names and signatures. Upgrading from 3.x: read [MIGRATING-4.md](MIGRATING-4.md) first.

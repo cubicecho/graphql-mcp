@@ -109,6 +109,7 @@ export type { MetaToolDeps, MetaToolName, MetaToolsOptions } from './runtime/met
 export { buildMetaTools } from './runtime/meta.ts';
 export type {
   ContextFactory,
+  ContextSource,
   CreateMcpServerOptions,
   CustomTool,
   RegisterGraphqlToolsOptions,

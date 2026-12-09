@@ -383,7 +383,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
               const server = createMcpServer({
                 schema,
                 metaTools: true,
-                context,
+                contextFactory: context,
                 executor: async () => {
                   ran = true;
                   return { data: { todos: [] } };
@@ -874,7 +874,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         let seenContext: unknown;
         const server = createMcpServer({
           schema,
-          context: { userId: 'ctx-user' },
+          contextValue: { userId: 'ctx-user' },
           executor: async ({ context }) => {
             seenContext = context;
             return { data: { todos: [] } };
@@ -886,6 +886,86 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         assert.deepEqual(seenContext, { userId: 'ctx-user' });
         await client.close();
+      });
+
+      test('hands the executor a function given as contextValue, without calling it', async (t) => {
+        const { schema } = makeTodoSchema();
+        const lookup = () => 'called';
+        let seenContext: unknown;
+        const server = createMcpServer({
+          schema,
+          contextValue: lookup,
+          executor: async ({ context }) => {
+            seenContext = context;
+            return { data: { todos: [] } };
+          },
+        });
+        const client = await connect(server);
+        t.after(() => client.close());
+
+        await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.equal(seenContext, lookup);
+      });
+
+      test('hands the executor what contextFactory derives for the call', async (t) => {
+        const { schema } = makeTodoSchema();
+        let seenContext: unknown;
+        const server = createMcpServer({
+          schema,
+          contextFactory: () => ({ userId: 'derived' }),
+          executor: async ({ context }) => {
+            seenContext = context;
+            return { data: { todos: [] } };
+          },
+        });
+        const client = await connect(server);
+        t.after(() => client.close());
+
+        await client.callTool({ name: 'todos', arguments: {} });
+
+        assert.deepEqual(seenContext, { userId: 'derived' });
+      });
+
+      describe('both contextValue and contextFactory', () => {
+        const both = { contextValue: { userId: 'fixed' }, contextFactory: () => ({ userId: 'derived' }) };
+        const executor = async () => ({ data: {} });
+        const BOTH_ROWS = [
+          { label: 'createMcpServer', build: () => createMcpServer({ schema: makeTodoSchema().schema, ...both }) },
+          {
+            label: 'createServerFactory',
+            build: () => createServerFactory({ schema: makeTodoSchema().schema, ...both }),
+          },
+          {
+            label: 'createMcpServerFactory',
+            build: () => createMcpServerFactory({ schema: makeTodoSchema().schema, ...both }),
+          },
+          {
+            label: 'registerGraphqlTools',
+            build: () =>
+              registerGraphqlTools(createMcpServer({ schema: makeTodoSchema().schema }), {
+                descriptors: [],
+                executor,
+                ...both,
+              }),
+          },
+          {
+            label: 'a server factory scope',
+            build: () => createServerFactory({ schema: makeTodoSchema().schema })(both),
+          },
+        ];
+
+        for (const row of BOTH_ROWS) {
+          test(`are refused by ${row.label}`, () => {
+            assert.throws(row.build, /contextValue and contextFactory cannot be combined/);
+          });
+        }
+      });
+
+      test('refuses the context option 5.0 replaced rather than ignoring it', () => {
+        const options = { schema: makeTodoSchema().schema, context: { userId: 'u' } };
+
+        assert.throws(() => createMcpServer(options), /context option was replaced in 5\.0/);
       });
     });
 
@@ -1697,7 +1777,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           const { schema } = makeTodoSchema();
           const factory = createServerFactory({ schema });
 
-          const listed = await names(factory(undefined, row.selection));
+          const listed = await names(factory({ selection: row.selection }));
 
           assert.deepEqual(listed, row.expected);
         });
@@ -1706,7 +1786,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       test('offers no tools at all for an empty include', async () => {
         const { schema } = makeTodoSchema();
 
-        const client = await connect(createServerFactory({ schema })(undefined, { include: [] }));
+        const client = await connect(createServerFactory({ schema })({ selection: { include: [] } }));
 
         // The SDK declares the tools capability on the first registered tool, so a server with none says it has none.
         assert.equal(client.getServerCapabilities()?.tools, undefined);
@@ -1741,7 +1821,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       });
 
       test('excludes custom, meta and operation tools by name, which field rules cannot', async () => {
-        const listed = await names(mixedFactory()(undefined, { exclude: ['ping', 'graphql_search', 'list_todos'] }));
+        const listed = await names(
+          mixedFactory()({ selection: { exclude: ['ping', 'graphql_search', 'list_todos'] } }),
+        );
 
         assert.deepEqual(listed, ['add_todo', 'create_todo', 'one_todo', 'set_completed', 'todo', 'todos']);
       });
@@ -1750,7 +1832,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const { schema, root } = makeTodoSchema();
         const factory = createServerFactory({ schema, executor: createLocalExecutor(schema, { rootValue: root }) });
 
-        const client = await connect(factory(undefined, { exclude: ['todos'] }));
+        const client = await connect(factory({ selection: { exclude: ['todos'] } }));
 
         await assert.rejects(client.callTool({ name: 'todos', arguments: {} }), /not found/);
         await client.close();
@@ -1762,9 +1844,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const factory = createServerFactory({ schema });
 
         // Narrowed first, so a listing shared across the factory would leak it into the full one.
-        assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
+        assert.deepEqual(await names(factory({ selection: { include: ['todos'] } })), ['todos']);
         assert.deepEqual(await names(factory()), TODO_TOOL_NAMES);
-        assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
+        assert.deepEqual(await names(factory({ selection: { include: ['todos'] } })), ['todos']);
       });
     });
 
@@ -2158,7 +2240,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             },
           },
           (request) => ({
-            context: { user: request.requestInfo?.headers.get('x-user') },
+            contextValue: { user: request.requestInfo?.headers.get('x-user') },
             selection: { include: ['todos'] },
           }),
         );

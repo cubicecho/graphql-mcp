@@ -22,7 +22,7 @@ A generated or operation tool returns one text block of compact JSON, with no in
 
 - `isError` is set only when there are errors and no root field came back non-null. Otherwise the result is partial, and carries a `note`.
 - Errors keep `message`, `path` and a non-empty `extensions`. `locations` are dropped, because they point into a query the agent never wrote.
-- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`. So is a `context` factory that throws or rejects, or a `contextFromRequest` that does without `toolsFor` or `serverFor`; the executor is then not called.
+- An executor that throws is an `{ "errors": [{ "message": … }] }` envelope with `isError`. So is a `contextFactory` that throws or rejects, or a `contextFromRequest` that does without `toolsFor` or `serverFor`; the executor is then not called.
 
 Read it in a client:
 
