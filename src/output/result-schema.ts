@@ -17,6 +17,10 @@ import type { AnyZodType } from '../core/zod-compat.ts';
  * Objects become loose, so a key the schema does not name is let through rather than refused. A leaf (scalar, enum,
  * literal, `unknown`) is kept as it is and only made nullable. A field's description is carried over.
  *
+ * A pipe, such as a `scalars` mapping written with `.transform()`, is replaced by its input side: `structuredContent`
+ * is the JSON body parsed, so it holds the wire value the transform would start from, and a transform has no JSON
+ * Schema, so leaving it in would make the SDK fail the whole tool listing. A bare transform becomes `unknown`.
+ *
  * @param schema - The schema to loosen, such as a descriptor's `outputSchema`.
  * @returns A schema that accepts everything `schema` accepts, plus `null` anywhere.
  */
@@ -40,12 +44,20 @@ function rebuilt(schema: AnyZodType): AnyZodType {
 }
 
 /**
- * Rebuilds a container schema (object, array, union, nullable or optional wrapper) over deep-nullable children.
+ * Rebuilds a container schema (object, array, union, nullable or optional wrapper) over deep-nullable children, and
+ * replaces a pipe or transform with the wire value it reads.
  *
  * @param schema - The schema to rebuild.
  * @returns The rebuilt container, or `schema` itself for a leaf.
  */
 function rebuiltContainer(schema: AnyZodType): AnyZodType {
+  if (schema instanceof z.ZodPipe) {
+    const input = schema.in;
+    return input instanceof z.ZodType ? rebuilt(input) : z.unknown();
+  }
+  if (schema instanceof z.ZodTransform) {
+    return z.unknown();
+  }
   if (schema instanceof z.ZodNullable) {
     const inner = schema.unwrap();
     return inner instanceof z.ZodType ? rebuilt(inner) : schema;

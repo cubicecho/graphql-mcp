@@ -68,6 +68,33 @@ describe('deepNullable', () => {
     assert.equal(schema.safeParse({ any: ['thing'] }).success, true);
   });
 
+  /** An event whose `at` is mapped with a transform, as a `scalars` entry might be. */
+  const TRANSFORMED = z.object({ at: z.string().transform((text) => new Date(text)) });
+
+  test('renders a transforming scalar to JSON Schema as the wire value it reads', () => {
+    const schema = deepNullable(TRANSFORMED);
+
+    const rendered = JSON.stringify(z.toJSONSchema(schema, { io: 'output' }));
+
+    assert.ok(rendered.includes('"at":{"type":["string","null"]}'), rendered);
+  });
+
+  test('accepts the wire value of a transforming scalar unchanged', () => {
+    const schema = deepNullable(TRANSFORMED);
+
+    const parsed = schema.parse({ at: '2026-01-01T00:00:00Z' });
+
+    assert.deepEqual(parsed, { at: '2026-01-01T00:00:00Z' });
+  });
+
+  test('accepts anything in place of a bare transform', () => {
+    const schema = deepNullable(z.object({ at: z.transform((value) => String(value)) }));
+
+    const result = schema.safeParse({ at: 42 });
+
+    assert.equal(result.success, true);
+  });
+
   test('accepts a generated output schema with a non-null field nulled', () => {
     const generated = buildOutputSchema(fieldType(TODO_SDL, 'todos'), 2, undefined, buildSchema(TODO_SDL));
     const todo = { id: null, completed: false, description: 'x', createdBy: null, __typename: 'Todo' };

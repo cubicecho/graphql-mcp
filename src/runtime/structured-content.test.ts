@@ -9,7 +9,7 @@ import { describe, test } from 'node:test';
 import { createMcpHttpHandler, McpServer } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { Client } from '@modelcontextprotocol/client';
-import { Source } from 'graphql';
+import { buildSchema, Source } from 'graphql';
 import { z } from 'zod';
 import { buildTools } from '../catalog/tools.ts';
 import { isErrorOf, makeTodoSchema, named, payloadOf, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/fixtures.test.ts';
@@ -252,6 +252,52 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
         const result = await client.callTool({ name: 'todos', arguments: {} });
 
+        assert.deepEqual(result.structuredContent, payloadOf(result));
+      });
+    });
+
+    describe('with a scalars mapping that transforms', () => {
+      const eventSchema = buildSchema(/* GraphQL */ `
+        scalar DateTime
+        type Event {
+          at: DateTime!
+        }
+        type Query {
+          events: [Event!]!
+        }
+      `);
+
+      /**
+       * Connects a client to a server whose `DateTime` mapping parses into a `Date`.
+       *
+       * @returns The connected client.
+       */
+      function connectEvents(): Promise<Client> {
+        const server = createMcpServer({
+          schema: eventSchema,
+          executor: createLocalExecutor(eventSchema, { rootValue: { events: () => [{ at: '2026-01-01T00:00:00Z' }] } }),
+          scalars: { DateTime: z.string().transform((text) => new Date(text)) },
+          structuredContent: true,
+        });
+        return connectEra(createMcpHttpHandler(() => server));
+      }
+
+      test('still lists the tools', async (t) => {
+        const client = await connectEvents();
+        t.after(() => client.close());
+
+        const { tools } = await client.listTools();
+
+        assert.ok(named(tools, 'events').outputSchema);
+      });
+
+      test('answers with the wire value in structuredContent', async (t) => {
+        const client = await connectEvents();
+        t.after(() => client.close());
+
+        const result = await client.callTool({ name: 'events', arguments: {} });
+
+        assert.equal(isErrorOf(result), false);
         assert.deepEqual(result.structuredContent, payloadOf(result));
       });
     });
