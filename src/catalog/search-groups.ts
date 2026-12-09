@@ -19,6 +19,9 @@ import { operationRoots } from '../core/schema-roots.ts';
 import { hasOutputFields, outputFieldOf } from '../core/type-kinds.ts';
 import type { FieldUse, SearchHit } from './search-index.ts';
 
+/** The argument name an answer lists first: a sort is what turns "top" or "latest" into a query. */
+const SORT_ARGUMENT = 'sort';
+
 /** Several hits on one field, ranked as one answer. */
 export interface SearchGroup {
   /**
@@ -159,7 +162,7 @@ function shownArguments(args: Set<string>): string[] {
     }
   }
   const shown = [...byStem.values()];
-  return [...shown.filter((arg) => arg === 'sort'), ...shown.filter((arg) => arg !== 'sort')];
+  return [...shown.filter((arg) => arg === SORT_ARGUMENT), ...shown.filter((arg) => arg !== SORT_ARGUMENT)];
 }
 
 /**

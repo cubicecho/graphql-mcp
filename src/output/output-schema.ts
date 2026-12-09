@@ -22,6 +22,7 @@ import {
   isUnionType,
 } from 'graphql';
 import { z } from 'zod';
+import { TYPENAME_FIELD } from '../core/consts.ts';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import {
@@ -148,7 +149,7 @@ function objectOf(fields: readonly ReturnedField[], typename: AnyZodType, walk: 
       shape[field.name] = describe(wrapField(field.type, inner), field.description);
     }
   }
-  shape.__typename = typename;
+  shape[TYPENAME_FIELD] = typename;
   return z.object(shape);
 }
 

@@ -3,7 +3,7 @@
  * The `graphql-mcp` command: serves a GraphQL endpoint as MCP tools. Run `graphql-mcp --help` for the options.
  */
 
-import { messageOf } from '../core/errors.ts';
+import { ERROR_PREFIX, messageOf } from '../core/errors.ts';
 import { ExitCode, runCli, stopWithin } from './serve.ts';
 
 // stdout carries the protocol under stdio, so everything for a person goes to stderr.
@@ -25,6 +25,6 @@ try {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 } catch (error) {
-  console.error(messageOf(error, 'graphql-mcp: failed to start'));
+  console.error(messageOf(error, `${ERROR_PREFIX}failed to start`));
   process.exitCode = ExitCode.failed;
 }

@@ -30,6 +30,7 @@ import {
   isUnionType,
   Kind,
   type OperationDefinitionNode,
+  OperationTypeNode,
   parse,
   printType,
   type SelectionSetNode,
@@ -42,6 +43,7 @@ import { exampleFor, type SearchExample } from '../catalog/search-example.ts';
 import { groupHits, type RootFieldAllowed, type SearchGroup } from '../catalog/search-groups.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
+import { TYPENAME_FIELD } from '../core/consts.ts';
 import { META_DEFAULTS, RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
 import { operationRoots, rootFieldOf, rootKindsOf } from '../core/schema-roots.ts';
@@ -446,7 +448,7 @@ function executeTool(context: MetaToolContext): CustomTool {
       }
       const { operation } = picked;
 
-      if (operation.operation === 'subscription') {
+      if (operation.operation === OperationTypeNode.SUBSCRIPTION) {
         return errorText('Subscriptions are not supported over MCP.');
       }
       const kind = kindOf(operation);
@@ -457,7 +459,7 @@ function executeTool(context: MetaToolContext): CustomTool {
       // The allow-list check that keeps a hand-written document from reaching
       // past the surface the generated tools expose.
       const roots = rootFieldNames(parsed.document, operation);
-      const denied = roots.filter((name) => name !== '__typename' && !allows(name, kind));
+      const denied = roots.filter((name) => name !== TYPENAME_FIELD && !allows(name, kind));
       if (denied.length) {
         return errorText(
           `Not permitted: ${denied.map((n) => `\`${n}\``).join(', ')}. ` +

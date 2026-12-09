@@ -21,6 +21,7 @@ import {
   parse,
   validate,
 } from 'graphql';
+import { TYPENAME_FIELD } from '../core/consts.ts';
 import { isRequiredArgument } from '../core/declared-default.ts';
 import { SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { rootKindsOf } from '../core/schema-roots.ts';
@@ -136,7 +137,7 @@ function targetSelection(schema: GraphQLSchema, group: SearchGroup): string {
     ...selected,
     ...extra.slice(0, Math.max(identified ? 0 : 1, SEARCH_DEFAULTS.extraLeaves - selected.length)),
   ];
-  return `{ ${shown.length ? shown.join(' ') : '__typename'} }`;
+  return `{ ${shown.length ? shown.join(' ') : TYPENAME_FIELD} }`;
 }
 
 /**
@@ -191,7 +192,7 @@ function selectableNames(type: GraphQLNamedType): string[] {
   if (isObjectType(type) || isInterfaceType(type)) {
     return leafNames(type);
   }
-  return isUnionType(type) ? ['__typename'] : [];
+  return isUnionType(type) ? [TYPENAME_FIELD] : [];
 }
 
 /**

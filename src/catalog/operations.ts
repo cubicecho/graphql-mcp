@@ -18,11 +18,13 @@ import {
   type NameNode,
   NoUnusedFragmentsRule,
   type OperationDefinitionNode,
+  OperationTypeNode,
   parse,
   print,
   type Source,
   separateOperations,
   specifiedRules,
+  TokenKind,
   typeFromAST,
   type VariableDefinitionNode,
   validate,
@@ -273,7 +275,7 @@ function assertUsable(definition: OperationDefinitionNode): asserts definition i
         'A tool is addressed by name, so every operation needs one.',
     );
   }
-  if (definition.operation === 'subscription') {
+  if (definition.operation === OperationTypeNode.SUBSCRIPTION) {
     throw packageError(
       `the subscription \`${definition.name.value}\`${where} cannot become a tool. ` +
         'MCP has no streaming-tool shape, so subscriptions are not supported on any surface.',
@@ -480,7 +482,7 @@ function leadingComments(node: { loc?: OperationDefinitionNode['loc'] }): string
   const out: string[] = [];
   let next = node.loc?.startToken;
   let token = next?.prev;
-  while (next && token && token.kind === 'Comment') {
+  while (next && token && token.kind === TokenKind.COMMENT) {
     if (next.line - token.line > 1) {
       break;
     }
