@@ -74,9 +74,9 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | R23 | Refactor [reuse] | Shares field lookup, the hidden-type check (×3), member ids, the JSON POST, `isRecord` (×4), the JSON walks (×3), root-kind derivation and the near-copy Node and fetch handlers. | P6 | — | done |
 | R24 | Refactor [sweep] | Moves about 20 tunables into `defaults.ts` with a named type per group, including two different `OMITTED_NOTE_ROOM` constants, `DEFAULT_PORT`/`DEFAULT_HOST` and `STOP_TIMEOUT_SECONDS`. | P22 | — | done |
 | R25 | Refactor [sweep] | Names closed sets and protocol words: `'__typename'` ×7, `'subscription'`, error codes, the package name ×3. | P16, P38 | — | done (an `ErrorCode` set waits for A8) |
-| R26 | Refactor [sweep] | Names about 100 conditions before testing them. | P1, P20 | decision | open |
+| R26 | Refactor [sweep] | Names about 100 conditions before testing them. | P1, P20 | decision | done: about 100 in 21 source files; test helpers and `instanceof`/kind dispatch left as they read |
 | R27 | Refactor [pattern] | Removes about 10 avoidable type assertions (field extensions typed once, `ZodIssue`, http settings, `load-schema`'s `as unknown as`). | P17 | — | done |
-| R28 | Refactor · low value | `capArrays` and one more function change their arguments; two `if` chains become lookup tables. | P8, P24 | — | open |
+| R28 | Refactor · low value | `capArrays` and one more function change their arguments; two `if` chains become lookup tables. | P8, P24 | — | done: `capArrays` and `uniqueName` return new values; the root type per operation kind and the tools per CLI surface are tables |
 | T4 | Test [consistency] | The fetch-hook and stdio tests run on both protocol eras. | AGENTS.md | — | done |
 | T5 | Test [reliability] | Each HTTP and CLI test hosts its own servers; the temp dir is removed; 13 clients are closed. | Order-independent tests | — | done |
 | T6 | Test [reuse] | Moves result readers, root-field lookup, input rendering, the HTTP test servers and a typed fake `fetch` into `fixtures.test.ts`; removes about 60 casts. | tests.md | — | done |
@@ -86,7 +86,7 @@ moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing
 | T10 | Test [sweep] · low value | Rewords 231 titles verb-first and fixes 11 `notEqual(…, true)`. | tests.md, P20 | decision | done: 332 titles; the notEqual fixes landed with T9 |
 | D3 | Doc | Removes the zod 3 wording and branches, and the dead `HAS_META` checks. | zod is ^4.2 only | — | done |
 | D4 | Doc | conventions.md no longer says `runWithContext` is exported. | Docs match the code | — | done |
-| D5 | Doc [sweep] | Trims about 60 comments that argue or tell history, and 2 section dividers. | P39, P19, P5 | decision | open |
+| D5 | Doc [sweep] | Trims about 60 comments that argue or tell history, and 2 section dividers. | P39, P19, P5 | decision | done: 58 comments (32 in source, 26 in tests) and both dividers; arguments in public JSDoc left |
 | D6 | Doc [sweep] | About 35 doc-tag fixes: defaults in prose instead of `@defaultValue`, optional params without brackets, undocumented `CustomTool` members. | P4 | — | done |
 | A5 | API change | `SearchHitKind` and `PaginationStyle` become named-member sets; additive. | P16, P18 | — | approved, in A8 |
 | A6 | API change | `GraphqlRequest.signal` and `UPSTREAM_DEFAULTS`; additive. | B7 | — | done |
