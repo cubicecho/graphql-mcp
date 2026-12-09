@@ -54,6 +54,13 @@ describe('buildMetaTools', () => {
 });
 
 describe('graphql_introspect', () => {
+  test('leaves Mutation out of the overview when execute may not run mutations', async () => {
+    const out = bodyOf(await call(makeTools({ allowMutations: false }), 'graphql_introspect'));
+
+    assert.match(out, /^type Query \{/m);
+    assert.doesNotMatch(out, /^type Mutation \{/m);
+  });
+
   test('with no argument prints callable root fields and every type name', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect'));
     assert.match(out, /type Query \{/);
@@ -258,6 +265,26 @@ describe('graphql_search ranking', () => {
   test('a scalar deeper in the graph is shown with each step from the root to its object', async () => {
     const out = await searchWith({ terms: ['biography'] }, { schema: library });
     assert.match(out, /^Query\.books → Book\.author: Author! — Author\.biography$/m);
+  });
+
+  test('leaves out subscription fields, which execute always refuses', async () => {
+    const live = buildSchema(/* GraphQL */ `
+      type Book {
+        title: String!
+      }
+      type Query {
+        books: [Book!]!
+      }
+      type Subscription {
+        bookAdded: Book!
+      }
+    `);
+    const [tool] = buildMetaTools({ schema: live, executor: createLocalExecutor(live) }, { tools: ['search'] });
+
+    const out = bodyOf(await tool.handler({ terms: ['book', 'added'] }, undefined));
+
+    assert.match(out, /Query\.books/);
+    assert.doesNotMatch(out, /Subscription\./);
   });
 
   test('mutations are left out when execute may not run them', async () => {

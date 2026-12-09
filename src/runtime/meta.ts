@@ -20,6 +20,7 @@ import {
   type GraphQLError,
   type GraphQLField,
   type GraphQLNamedType,
+  type GraphQLObjectType,
   type GraphQLSchema,
   getNamedType,
   isInputObjectType,
@@ -39,7 +40,7 @@ import { z } from 'zod';
 import { kindOf } from '../catalog/operation.ts';
 import type { RuleMatcher } from '../catalog/rules.ts';
 import { exampleFor, type SearchExample } from '../catalog/search-example.ts';
-import { groupHits, type SearchGroup } from '../catalog/search-groups.ts';
+import { groupHits, type RootFieldAllowed, type SearchGroup } from '../catalog/search-groups.ts';
 import { buildSearchIndex, type SearchIndex } from '../catalog/search-index.ts';
 import { defaultOf, exposureOf } from '../catalog/tools.ts';
 import { RESULT_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
@@ -121,8 +122,21 @@ export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {
     const field = root?.getFields()[name];
     return field !== undefined && isExposed(field, kind);
   };
+  const rootKinds = rootKindsOf(deps.schema);
+  const subscriptionType = deps.schema.getSubscriptionType()?.name;
+  const shows = (type: string, field: string): boolean => {
+    const kind = rootKinds.get(type);
+    if (type === subscriptionType) {
+      return false;
+    }
+    if (kind === undefined) {
+      return true;
+    }
+    const isRefusedMutation = kind === OperationKind.mutation && !allowMutations;
+    return !isRefusedMutation && allows(field, kind);
+  };
 
-  const context: MetaToolContext = { prefix, deps, allows, allowMutations, maxChars };
+  const context: MetaToolContext = { prefix, deps, allows, shows, allowMutations, maxChars };
   const built: CustomTool[] = [];
   for (const name of wanted) {
     // A name from untyped JavaScript may not be one of ours; it builds nothing.
@@ -139,6 +153,8 @@ interface MetaToolContext {
   prefix: string;
   deps: MetaToolDeps;
   allows: RuleMatcher;
+  /** Whether a field may be shown: any field of a non-root type, and a root field only when `execute` would run it. */
+  shows: RootFieldAllowed;
   allowMutations: boolean;
   maxChars: number;
 }
@@ -161,7 +177,7 @@ const META_TOOL_BUILDERS: Record<MetaToolName, MetaToolBuilder> = {
  * @param context - The prefix, schema access, allow rules and limits shared by the meta tools.
  * @returns The tool, which answers an unknown type name with an error result.
  */
-function introspectTool({ prefix, deps, allows, maxChars }: MetaToolContext): CustomTool {
+function introspectTool({ prefix, deps, shows, maxChars }: MetaToolContext): CustomTool {
   const { schema } = deps;
   return {
     name: `${prefix}introspect`,
@@ -187,7 +203,7 @@ function introspectTool({ prefix, deps, allows, maxChars }: MetaToolContext): Cu
     handler: (args) => {
       const typeName = stringOf(args.type);
       if (!typeName) {
-        return text(overview(schema, allows), maxChars);
+        return text(overview(schema, shows), maxChars);
       }
       const type = schema.getType(typeName);
       if (!type || isIntrospectionType(type)) {
@@ -305,7 +321,7 @@ function withShapeExample(type: GraphQLNamedType): string {
  * @param context - The prefix, schema access, allow rules and limits shared by the meta tools.
  * @returns The tool, which answers with one line per match, best first, or a note that nothing matched.
  */
-function searchTool({ prefix, deps, allows, allowMutations, maxChars }: MetaToolContext): CustomTool {
+function searchTool({ prefix, deps, shows, maxChars }: MetaToolContext): CustomTool {
   const { schema } = deps;
   let index = deps.searchIndex;
   return {
@@ -341,7 +357,7 @@ function searchTool({ prefix, deps, allows, allowMutations, maxChars }: MetaTool
       }
       const limit = typeof args.limit === 'number' ? args.limit : SEARCH_DEFAULTS.limit;
       index ??= buildSearchIndex(schema);
-      const hits = search(schema, index, texts, limit, { allows, allowMutations });
+      const hits = search(schema, index, texts, limit, shows);
       if (!hits.length) {
         return text(`No type or field matches ${texts.map((t) => `'${t}'`).join(', ')}.`, maxChars);
       }
@@ -570,27 +586,16 @@ function tryParse(query: string): { document: DocumentNode } | { error: string }
  * The no-argument `introspect` response: callable root fields plus every type name.
  *
  * @param schema - The schema being described.
- * @param allows - Decides which root fields are listed as callable.
- * @returns The overview as text, one line per root field and a final line of type names.
+ * @param shows - Decides which root fields are listed as callable.
+ * @returns The overview as text, one block per root type and a final line of type names.
  */
-function overview(schema: GraphQLSchema, allows: RuleMatcher): string {
+function overview(schema: GraphQLSchema, shows: RootFieldAllowed): string {
   const lines: string[] = [];
-  for (const [root, kind] of [
-    [schema.getQueryType(), OperationKind.query],
-    [schema.getMutationType(), OperationKind.mutation],
-  ] as const) {
-    if (!root) {
-      continue;
+  for (const root of [schema.getQueryType(), schema.getMutationType()]) {
+    const sdl = root && rootSdl(root, shows);
+    if (sdl) {
+      lines.push(sdl, '');
     }
-    const fields = Object.values(root.getFields()).filter((field) => allows(field.name, kind));
-    if (!fields.length) {
-      continue;
-    }
-    lines.push(`type ${root.name} {`);
-    for (const field of fields) {
-      lines.push(`  ${signature(field)}`);
-    }
-    lines.push('}', '');
   }
   const names = typeNames(schema);
   lines.push(`Types (${names.length}): ${names.join(', ')}`);
@@ -620,7 +625,7 @@ const ARGUMENTS_PER_LINE = 3;
  * @param index - The ranked index of that schema.
  * @param texts - The words and phrases asked for.
  * @param limit - The most lines to return.
- * @param rules - Which root fields may be shown, and whether mutations may.
+ * @param allowed - Which fields may be shown: a root field only when `execute` would run it.
  * @returns One line per answer, empty when nothing matches.
  */
 function search(
@@ -628,25 +633,8 @@ function search(
   index: SearchIndex,
   texts: string[],
   limit: number,
-  rules: { allows: RuleMatcher; allowMutations: boolean },
+  allowed: RootFieldAllowed,
 ): string[] {
-  const rootKinds = new Map<string, OperationKind>();
-  const queryType = schema.getQueryType();
-  const mutationType = schema.getMutationType();
-  if (queryType) {
-    rootKinds.set(queryType.name, OperationKind.query);
-  }
-  if (mutationType) {
-    rootKinds.set(mutationType.name, OperationKind.mutation);
-  }
-  // Don't advertise a root field the execute tool would refuse.
-  const allowed = (type: string, field: string) => {
-    const kind = rootKinds.get(type);
-    return (
-      kind === undefined || ((kind !== OperationKind.mutation || rules.allowMutations) && rules.allows(field, kind))
-    );
-  };
-
   const lines: string[] = [];
   const mentioned = new Set<string>();
   for (const [rank, group] of groupHits(schema, index.search(texts), allowed).slice(0, limit).entries()) {
@@ -902,28 +890,48 @@ function invalidDocument(
  * @param context - The schema, allow rules and mutation switch shared by the meta tools.
  * @returns The SDL, or `undefined` when nothing of the type may be shown.
  */
-function shownSdl(type: GraphQLNamedType, { deps, allows, allowMutations }: MetaToolContext): string | undefined {
+function shownSdl(type: GraphQLNamedType, { deps, shows }: MetaToolContext): string | undefined {
   const { schema } = deps;
-  if (type === schema.getSubscriptionType()) {
-    return undefined;
-  }
-  const roots = [
-    [schema.getQueryType(), OperationKind.query],
-    [schema.getMutationType(), OperationKind.mutation],
-  ] as const;
-  const root = roots.find(([rootType]) => rootType === type);
-  if (!root?.[0]) {
+  const roots = [schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()];
+  const isRoot = roots.some((root) => root === type);
+  if (!isRoot) {
     return withShapeExample(type);
   }
-  const [rootType, kind] = root;
-  if (kind === OperationKind.mutation && !allowMutations) {
-    return undefined;
+  return isObjectType(type) ? rootSdl(type, shows) : undefined;
+}
+
+/**
+ * Prints a root type with only the fields that may be shown.
+ *
+ * @param root - The `Query`, `Mutation` or `Subscription` type.
+ * @param shows - Decides which of its fields are listed.
+ * @returns The type's SDL, or `undefined` when none of its fields may be shown.
+ */
+function rootSdl(root: GraphQLObjectType, shows: RootFieldAllowed): string | undefined {
+  const fields = Object.values(root.getFields()).filter((field) => shows(root.name, field.name));
+  const hasFields = fields.length > 0;
+  return hasFields
+    ? [`type ${root.name} {`, ...fields.map((field) => `  ${signature(field)}`), '}'].join('\n')
+    : undefined;
+}
+
+/**
+ * Maps each operation root type's name to its kind.
+ *
+ * @param schema - The schema.
+ * @returns `Query` and `Mutation` (by their names in this schema), when the schema has them.
+ */
+function rootKindsOf(schema: GraphQLSchema): Map<string, OperationKind> {
+  const kinds = new Map<string, OperationKind>();
+  for (const [root, kind] of [
+    [schema.getQueryType(), OperationKind.query],
+    [schema.getMutationType(), OperationKind.mutation],
+  ] as const) {
+    if (root) {
+      kinds.set(root.name, kind);
+    }
   }
-  const fields = Object.values(rootType.getFields()).filter((field) => allows(field.name, kind));
-  if (!fields.length) {
-    return undefined;
-  }
-  return [`type ${rootType.name} {`, ...fields.map((field) => `  ${signature(field)}`), '}'].join('\n');
+  return kinds;
 }
 
 /**

@@ -72,7 +72,9 @@ interface Draft extends Omit<SearchGroup, 'path' | 'arguments'> {
  * @returns The groups, best first.
  */
 export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: RootFieldAllowed): SearchGroup[] {
-  const roots = new Set([schema.getQueryType()?.name, schema.getMutationType()?.name]);
+  const roots = new Set(
+    [schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()].map((root) => root?.name),
+  );
   const drafts = new Map<string, Draft>();
   const credit = (owner: string, field: string | undefined, hit: SearchHit, argument?: string) => {
     const key = field === undefined ? owner : `${owner}.${field}`;
