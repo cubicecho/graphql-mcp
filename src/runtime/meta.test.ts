@@ -51,6 +51,7 @@ describe('buildMetaTools', () => {
 
   test('execute is annotated read-only when mutations are off', () => {
     const off = makeTools({ allowMutations: false }).get('graphql_execute');
+
     assert.equal(off?.annotations?.readOnlyHint, true);
     assert.equal(off?.annotations?.destructiveHint, false);
     const on = makeTools().get('graphql_execute');
@@ -69,6 +70,7 @@ describe('graphql_introspect', () => {
 
   test('with no argument prints callable root fields and every type name', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect'));
+
     assert.match(out, /type Query \{/);
     assert.match(out, /todos\(status: TodoStatus\): \[Todo!\]!/);
     assert.match(out, /type Mutation \{/);
@@ -77,6 +79,7 @@ describe('graphql_introspect', () => {
 
   test('the overview hides root fields the rules deny', async () => {
     const out = bodyOf(await call(makeTools({ exclude: ['Mutation.*'] }), 'graphql_introspect'));
+
     assert.doesNotMatch(out, /type Mutation \{/);
     assert.doesNotMatch(out, /createTodo/);
     // Non-root types are still listed — the rules gate calling, not reading.
@@ -85,6 +88,7 @@ describe('graphql_introspect', () => {
 
   test('with a type name prints that type SDL', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Todo' }));
+
     assert.match(out, /type Todo \{/);
     assert.match(out, /completed: Boolean!/);
   });
@@ -94,6 +98,7 @@ describe('graphql_introspect', () => {
     // so this is the call an agent makes next — and the SDL alone still leaves
     // it to assemble the literal itself.
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'CreateTodoInput' }));
+
     assert.match(out, /input CreateTodoInput \{/);
     assert.match(out, /# Minimal JSON example \(required fields only\):/);
     assert.match(out, /# \{"userId":"string","description":"string"\}/);
@@ -114,6 +119,7 @@ describe('graphql_introspect', () => {
 
   test('an unknown type is an error with a suggestion', async () => {
     const result = await call(makeTools(), 'graphql_introspect', { type: 'Todoo' });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Unknown type 'Todoo'/);
     assert.match(bodyOf(result), /Did you mean 'Todo'/);
@@ -121,6 +127,7 @@ describe('graphql_introspect', () => {
 
   test('depth 2 adds the types the fields and arguments use, once each', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_introspect', { type: 'Query', depth: 2 }));
+
     assert.match(out, /^type Query \{/);
     assert.match(out, /^type Todo \{/m);
     assert.match(out, /^enum TodoStatus \{/m);
@@ -137,6 +144,7 @@ describe('graphql_introspect', () => {
 
   test('depth stops within maxChars and names what it left out', async () => {
     const out = bodyOf(await call(makeTools({ maxChars: 700 }), 'graphql_introspect', { type: 'Query', depth: 5 }));
+
     assert.ok(out.length <= 700, `${out.length} characters`);
     assert.match(out, /^type Query \{/);
     assert.match(out, /# Left out to stay within the size limit: .*Introspect them by name\.$/);
@@ -152,6 +160,7 @@ describe('graphql_introspect', () => {
 describe('graphql_search', () => {
   test('matches type and field names', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_search', { query: 'todo' }));
+
     assert.match(out, /^Query\.todos/m);
     assert.match(out, /^Mutation\.createTodo/m);
     assert.match(out, /Todo\.id/);
@@ -164,6 +173,7 @@ describe('graphql_search', () => {
 
   test('hides root fields the rules deny', async () => {
     const out = bodyOf(await call(makeTools({ exclude: ['createTodo'] }), 'graphql_search', { query: 'todo' }));
+
     assert.doesNotMatch(out, /Mutation\.createTodo/);
     assert.match(out, /Query\.todos\(/);
   });
@@ -175,12 +185,14 @@ describe('graphql_search', () => {
 
   test('reports a miss instead of erroring', async () => {
     const result = await call(makeTools(), 'graphql_search', { query: 'zzz' });
+
     assert.equal(result.isError, undefined);
     assert.match(bodyOf(result), /No type or field matches 'zzz'/);
   });
 
   test('asks for terms or a query when given neither', async () => {
     const result = await call(makeTools(), 'graphql_search', {});
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Pass `terms`, `query` or both/);
   });
@@ -256,7 +268,9 @@ describe('graphql_search ranking', () => {
       usedBy: [{ type: 'Book', field: 'title' }],
       score: 1,
     };
+
     const searchIndex = { schema, search: () => [hit] };
+
     assert.match(
       await searchWith({ query: 'nothing like it' }, { searchIndex }),
       /^Query\.books: \[Book!\]! — Book\.title$/m,
@@ -298,12 +312,15 @@ describe('graphql_search ranking', () => {
       { schema: library, executor: createLocalExecutor(library) },
       { tools: ['search'], allowMutations: false },
     );
+
     const out = bodyOf(await tool.handler({ terms: ['borrow', 'book'] }, undefined));
+
     assert.doesNotMatch(out, /Mutation\./);
   });
 
   test('the best answers carry a document that validates, with the variables the search could fill', async () => {
     const [line, example] = (await searchWith({ terms: ['newest', 'published'] }, { schema: library })).split('\n');
+
     assert.match(line, /^Query\.books\(sort\)/);
     const [, document, variables] = example.match(/^ {2}(query.*) variables (\{.*\})$/) ?? [];
     assert.equal(document, 'query($sort: BookSort) { books(sort: $sort) { title } }');
@@ -313,6 +330,7 @@ describe('graphql_search ranking', () => {
 
   test('comparison variants of one argument are shown once', async () => {
     const out = await searchWith({ terms: ['score'] }, { schema: library });
+
     assert.match(out, /^Query\.books\(score_greater\)/m);
     assert.doesNotMatch(out, /score_lesser/);
   });
@@ -331,6 +349,7 @@ describe('graphql_validate', () => {
     const result = await call(makeTools(), 'graphql_validate', {
       query: '{ todos { id } }',
     });
+
     assert.equal(result.isError, undefined);
     assert.equal(bodyOf(result), 'Valid.');
   });
@@ -339,6 +358,7 @@ describe('graphql_validate', () => {
     const result = await call(makeTools(), 'graphql_validate', {
       query: '{ todos { nope } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Invalid document:/);
     assert.match(bodyOf(result), /Cannot query field "nope"/);
@@ -346,6 +366,7 @@ describe('graphql_validate', () => {
 
   test('reports a syntax error distinctly', async () => {
     const result = await call(makeTools(), 'graphql_validate', { query: '{ todos {' });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /^Syntax error: /);
   });
@@ -361,6 +382,7 @@ describe('graphql_validate', () => {
 describe('the SDL attached to a rejected document', () => {
   test('an unknown field brings the type it was selected on', async () => {
     const out = bodyOf(await call(makeTools(), 'graphql_validate', { query: '{ todos { nope } }' }));
+
     assert.match(out, /Cannot query field "nope" on type "Todo"/);
     assert.match(out, /Types involved:\n[\s\S]*type Todo \{/);
     assert.doesNotMatch(out, /scalar String/);
@@ -377,6 +399,7 @@ describe('the SDL attached to a rejected document', () => {
         query: 'mutation { createTodo(input: { userId: "u" }) { id } }',
       }),
     );
+
     assert.match(out, /input CreateTodoInput \{/);
     assert.match(out, /# Minimal JSON example/);
   });
@@ -399,6 +422,7 @@ describe('the SDL attached to a rejected document', () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ todos(bogus: 1) { id } }',
     });
+
     assert.equal(result.isError, true);
     const out = bodyOf(result);
     assert.match(out, /Unknown argument "bogus"/);
@@ -408,7 +432,9 @@ describe('the SDL attached to a rejected document', () => {
 
   test('Mutation is not shown when mutations are off', async () => {
     const query = 'mutation { nope }';
+
     const off = bodyOf(await call(makeTools({ allowMutations: false }), 'graphql_validate', { query }));
+
     assert.match(off, /Cannot query field "nope" on type "Mutation"/);
     assert.doesNotMatch(off, /Types involved|createTodo/);
     const on = bodyOf(await call(makeTools(), 'graphql_validate', { query }));
@@ -417,6 +443,7 @@ describe('the SDL attached to a rejected document', () => {
 
   test('a type that does not fit maxChars is named instead', async () => {
     const out = bodyOf(await call(makeTools({ maxChars: 400 }), 'graphql_validate', { query: '{ todos { nope } }' }));
+
     assert.doesNotMatch(out, /type Todo \{/);
     assert.match(out, /left out for size: Todo\. Call `graphql_introspect` with a type name/);
   });
@@ -448,6 +475,7 @@ describe('graphql_execute', () => {
     const result = await call(makeTools(), 'graphql_execute', {
       query: '{ todos { id description } }',
     });
+
     assert.equal(result.isError, false);
     const { data } = payloadOf(result);
     assert.equal(data.todos.length, 2);
@@ -459,6 +487,7 @@ describe('graphql_execute', () => {
       variables: { id: 'todo-2' },
     });
     const { data } = payloadOf(result);
+
     assert.equal(data.todo.description, 'read the brief');
   });
 
@@ -466,6 +495,7 @@ describe('graphql_execute', () => {
     const result = await call(makeTools(), 'graphql_execute', {
       query: 'mutation { createTodo(input: { userId: "u1", description: "fresh" }) { description } }',
     });
+
     assert.equal(result.isError, false);
     const { data } = payloadOf(result);
     assert.equal(data.createTodo.description, 'fresh');
@@ -480,19 +510,23 @@ describe('graphql_execute', () => {
         executor: createLocalExecutor(schema),
       }).map((t) => [t.name, t]),
     );
+
     const result = await call(tools, 'graphql_execute', { query: '{ todos { id } }' });
+
     assert.equal(result.isError, true);
     assert.ok(payloadOf(result).errors);
   });
 
   test('rejects a syntax error before touching the executor', async () => {
     const result = await call(makeTools(), 'graphql_execute', { query: '{ todos {' });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /^Syntax error: /);
   });
 
   test('rejects a document that fails validation', async () => {
     const result = await call(makeTools(), 'graphql_execute', { query: '{ nope }' });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Invalid document:/);
   });
@@ -501,6 +535,7 @@ describe('graphql_execute', () => {
     const result = await call(makeTools(), 'graphql_execute', {
       query: 'query A { todos { id } } query B { todos { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /multiple operations \(A, B\) — pass operationName/);
   });
@@ -511,6 +546,7 @@ describe('graphql_execute', () => {
       operationName: 'B',
     });
     const { data } = payloadOf(result);
+
     assert.ok(Array.isArray(data.todos));
   });
 
@@ -519,6 +555,7 @@ describe('graphql_execute', () => {
       query: 'query A { todos { id } }',
       operationName: 'C',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /No operation named 'C'/);
   });
@@ -537,7 +574,9 @@ describe('graphql_execute', () => {
         },
       }).map((t) => [t.name, t]),
     );
+
     const result = await call(tools, 'graphql_execute', { query: 'subscription { ticks }' });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Subscriptions are not supported over MCP\./);
     assert.equal(called, false);
@@ -549,6 +588,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ exclude: ['createTodo'] }), 'graphql_execute', {
       query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Not permitted: `createTodo`/);
     assert.match(bodyOf(result), /graphql_introspect/);
@@ -558,6 +598,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ include: ['todos'] }), 'graphql_execute', {
       query: '{ todo(id: "todo-1") { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
@@ -589,6 +630,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ ...Roots } fragment Roots on Query { todo(id: "todo-1") { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
@@ -597,6 +639,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ ...Outer } fragment Outer on Query { ...Inner } fragment Inner on Query { todo(id: "x") { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
@@ -605,6 +648,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ exclude: ['todo'] }), 'graphql_execute', {
       query: '{ ... on Query { todo(id: "todo-1") { id } } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Not permitted: `todo`/);
   });
@@ -620,6 +664,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ allowMutations: false }), 'graphql_execute', {
       query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /does not allow mutations/);
   });
@@ -629,6 +674,7 @@ describe('graphql_execute rule enforcement', () => {
     const result = await call(makeTools({ include: ['Query.*'] }), 'graphql_execute', {
       query: 'mutation { createTodo(input: { userId: "u", description: "d" }) { id } }',
     });
+
     assert.equal(result.isError, true);
     assert.match(bodyOf(result), /Not permitted: `createTodo`/);
   });
@@ -648,7 +694,9 @@ describe('meta tool context and truncation', () => {
         resolveContext: async (extra) => ({ from: extra }),
       }).map((t) => [t.name, t]),
     );
+
     const tool = tools.get('graphql_execute');
+
     assert.ok(tool);
     await tool.handler({ query: '{ todos { id } }' }, { token: 'abc' });
     assert.deepEqual(seen, { from: { token: 'abc' } });
@@ -656,6 +704,7 @@ describe('meta tool context and truncation', () => {
 
   test('maxChars truncates a long result with a note', async () => {
     const out = bodyOf(await call(makeTools({ maxChars: 40 }), 'graphql_introspect'));
+
     assert.match(out, /\[truncated \d+ of \d+ characters/);
     // The clamp keeps the budget plus the note.
     assert.ok(out.startsWith('type Query {'));
@@ -673,6 +722,7 @@ describe('meta tool context and truncation', () => {
       data?: unknown;
       truncated?: { advice: string };
     };
+
     assert.equal(payload.data, undefined);
     assert.match(payload.truncated?.advice ?? '', /narrow the query/);
   });
@@ -738,6 +788,7 @@ describe('graphql_introspect argument defaults', () => {
 
   test('the overview shows each default an argument has', async () => {
     const text = await overviewOf(sdl);
+
     assert.match(text, /todos\(status: Status = OPEN, first: Int = 20, filter: Filter = \{ *\}\)/);
     assert.match(text, /todo\(id: ID!\): String/);
   });
@@ -745,6 +796,7 @@ describe('graphql_introspect argument defaults', () => {
   // A schema built from introspection, as a server for a remote endpoint has, carries no AST.
   test('defaults survive a schema built from introspection', async () => {
     const text = await overviewOf(buildClientSchema(introspectionFromSchema(sdl)));
+
     assert.match(text, /status: Status = OPEN/);
     assert.match(text, /first: Int = 20/);
     assert.match(text, /filter: Filter = \{ *\}/);

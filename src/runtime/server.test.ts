@@ -167,8 +167,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           executor: createLocalExecutor(schema, { rootValue: root }),
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'todo', arguments: { id: 'nope' } });
         const { data } = payloadOf(result);
+
         assert.equal(isErrorOf(result), false);
         assert.equal((data as { todo: unknown }).todo, null);
         await client.close();
@@ -187,8 +189,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'boom', arguments: {} });
         const { errors } = payloadOf(result);
+
         assert.equal(isErrorOf(result), true);
         assert.equal((errors as Array<{ message: string }>)[0].message, 'resolver exploded');
         await client.close();
@@ -214,8 +218,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'items', arguments: {} });
         const { data, errors } = payloadOf(result);
+
         // The good row survived, so the agent must not be told the call failed.
         assert.equal(isErrorOf(result), false);
         const items = (data as { items: Array<{ id: string; boom: string | null }> }).items;
@@ -243,8 +249,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'boom', arguments: {} });
         const error = (payloadOf(result).errors as Array<Record<string, unknown>>)[0];
+
         // Line/column point into a query the agent never wrote.
         assert.equal('locations' in error, false);
         assert.deepEqual(error.path, ['boom']);
@@ -260,6 +268,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           maxChars: 120,
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const body = bodyOf(result);
         // Parseable first, small second: the budget is a target the clamp works
@@ -267,6 +276,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         // what went missing — a body no client can parse is worth nothing, however
         // small it is.
         const payload = JSON.parse(body) as { truncated?: { totalItems: number } };
+
         assert.ok(payload.truncated, 'expected the body to report that it was cut');
         assert.ok(body.length < 200, `expected a clamped body, got ${body.length} chars`);
         await client.close();
@@ -279,8 +289,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           executor: createLocalExecutor(schema, { rootValue: root }),
         });
         const client = await connect(server);
+
         const { tools } = await client.listTools();
         const todos = named(tools, 'todos');
+
         assert.ok(todos?.description);
         // The return type alone wouldn't tell the agent which fields arrive, nor
         // that `createdBy` is truncated to `id` by the depth limit.
@@ -300,9 +312,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
           },
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const body = bodyOf(result);
         const payload = JSON.parse(body) as { errors: Array<{ message: string }> };
+
         assert.equal(isErrorOf(result), true);
         assert.equal(payload.errors[0].message, 'ECONNREFUSED 127.0.0.1:4000');
         await client.close();
@@ -335,7 +349,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
                 },
               });
               const client = await connect(server);
+
               const result = await client.callTool({ name: tool, arguments: args });
+
               assert.equal(isErrorOf(result), true);
               assert.deepEqual(payloadOf(result), { errors: [{ message: 'no token' }] });
               assert.equal(ran, false);
@@ -365,8 +381,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           ],
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'firstTodo', arguments: {} });
         const { data } = payloadOf(result);
+
         assert.equal(isErrorOf(result), false);
         assert.ok((data as { todos: unknown[] }).todos.length > 0);
         await client.close();
@@ -733,7 +751,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           },
         });
         const client = await connect(server);
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         assert.deepEqual(seenContext, { userId: 'ctx-user' });
         await client.close();
       });
@@ -750,10 +770,12 @@ for (const [era, connectEra] of BOTH_ERAS) {
           maxChars: 200,
         });
         const client = await connect(server);
+
         const body = bodyOf(await client.callTool({ name: 'feed', arguments: {} }));
         // Without this, an agent told only "truncated" can do nothing but re-run
         // the identical call and get the identical oversized page.
         const { truncated } = JSON.parse(body) as { truncated: { totalItems: number; advice: string } };
+
         assert.equal(truncated.totalItems, 200);
         assert.match(truncated.advice, /pass `first` to cap the page size, then `after`/);
         await client.close();
@@ -765,7 +787,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           executor: createLocalExecutor(schema, { rootValue: root }),
         });
         const client = await connect(server);
+
         const body = bodyOf(await client.callTool({ name: 'feed', arguments: {} }));
+
         assert.doesNotMatch(body, /truncated|paginates/);
         await client.close();
       });
@@ -778,8 +802,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           maxChars: 120,
         });
         const client = await connect(server);
+
         const body = bodyOf(await client.callTool({ name: 'todos', arguments: {} }));
         const { truncated } = JSON.parse(body) as { truncated: { advice: string } };
+
         assert.equal(truncated.advice, 'narrow the query or request fewer fields');
         await client.close();
       });
@@ -801,7 +827,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('a no-argument tool is callable with no arguments at all', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
+
         const result = await client.callTool({ name: 'schedule' });
+
         assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
         assert.deepEqual(payloadOf(result).data, { schedule: null });
       });
@@ -809,7 +837,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('so is a tool whose arguments are all optional', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
+
         const result = await client.callTool({ name: 'tasks' });
+
         assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
         assert.deepEqual(payloadOf(result).data, { tasks: null });
       });
@@ -817,14 +847,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('arguments that are sent still reach the operation', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
+
         const result = await client.callTool({ name: 'tasks', arguments: { limit: 3 } });
+
         assert.notEqual(isErrorOf(result), true, JSON.stringify(result));
       });
 
       test('a request that is not a tool call passes through untouched', async (t) => {
         const client = await connect(server());
         t.after(() => client.close());
+
         const { tools } = await client.listTools();
+
         assert.deepEqual(tools.map((tool) => tool.name).sort(), ['schedule', 'tasks']);
       });
 
@@ -837,7 +871,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
         }));
         const client = await connect(mcp);
         t.after(() => client.close());
+
         const result = await client.getPrompt({ name: 'triage' });
+
         assert.equal(result.messages.length, 1);
       });
     });
@@ -892,7 +928,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('without a mapper the pluck is unchanged', async () => {
         const { server, seen } = spied();
         const client = await connect(server);
+
         await client.callTool({ name: 'tasks', arguments: { limit: 5 } });
+
         assert.deepEqual(seen[0].variables, { limit: 5 });
         await client.close();
       });
@@ -909,7 +947,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         await client.callTool({ name: 'tasks', arguments: { id: 't2' } });
+
         assert.deepEqual(seen[0].variables, { where: { id: { eq: 't2' } }, limit: 1 });
         await client.close();
       });
@@ -923,7 +963,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         await client.callTool({ name: 'tasks', arguments: {} });
+
         assert.deepEqual(seen[0].variables, { limit: 2 });
         await client.close();
       });
@@ -939,7 +981,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'tasks', arguments: { id: 'x' } });
+
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
         assert.equal(error.extensions.code, BAD_INPUT);
@@ -958,7 +1002,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           }),
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'tasks', arguments: { id: 'x' } });
+
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ message: string; extensions: { code: string } }>;
         assert.equal(error.extensions.code, BAD_TOOL_CONFIG);
@@ -972,7 +1018,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('the guard still rejects a key the replaced schema does not advertise', async () => {
         const { server } = spied(flatten);
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'tasks', arguments: { id: 'x', where: {} } });
+
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
         assert.equal(error.extensions.code, BAD_INPUT);
@@ -1022,7 +1070,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           },
         });
         const client = await connect(server);
+
         await client.callTool({ name: 'task_by_id', arguments: { id: 't9' } });
+
         assert.deepEqual(seen[0], { where: { id: { eq: 't9' } } });
         await client.close();
       });
@@ -1070,14 +1120,18 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // and a client that reads capabilities never asks.
       test('a prompt registered in the hook is advertised in the capabilities', async (t) => {
         const client = await connect(factory(addPrompt)());
+
         t.after(() => client.close());
+
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
       });
 
       test('and the client can fetch it', async (t) => {
         const client = await connect(factory(addPrompt)());
         t.after(() => client.close());
+
         const { prompts } = await client.listPrompts();
+
         assert.deepEqual(
           prompts.map((prompt) => prompt.name),
           ['triage'],
@@ -1093,7 +1147,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const first = await connect(build());
         t.after(() => first.close());
         const second = await connect(build());
+
         t.after(() => second.close());
+
         assert.equal(calls, 2);
         assert.equal((await first.listPrompts()).prompts.length, 1);
         assert.equal((await second.listPrompts()).prompts.length, 1);
@@ -1108,7 +1164,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('a tool registered in the hook is listed alongside the generated ones', async (t) => {
         const client = await connect(factory((server) => registerTool(server, 'ping'))());
+
         t.after(() => client.close());
+
         assert.deepEqual(await names(client), ['ping', 'tasks']);
       });
 
@@ -1200,8 +1258,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
         t.after(() => client.close());
+
         const { tools } = await client.listTools();
         const size = JSON.stringify(tools).length;
+
         // The bound is the order of magnitude, not the byte: four tables render at
         // ~7.8 kB shared and ~45 kB written out, and the gap widens with every table
         // a real schema adds.
@@ -1213,9 +1273,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
         t.after(() => client.close());
+
         const { tools } = await client.listTools();
         // The whole document, not just `properties`: a shared type is hoisted into `definitions`.
         const advertised = JSON.stringify(named(tools, 'tasks').inputSchema);
+
         assert.ok(advertised.includes('runs'));
         assert.ok(advertised.includes('triggers'));
       });
@@ -1225,8 +1287,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
         t.after(() => client.close());
+
         const { tools } = await client.listTools();
         const advertised = named(tools, 'tasks').inputSchema as Record<string, unknown>;
+
         assert.doesNotMatch(JSON.stringify(advertised), /__schema\d/);
         const declared = ['StringFilter', 'TaskFilters', 'RunFilters', 'StepFilters', 'TriggerFilters'];
         const hoisted = (advertised.definitions ?? advertised.$defs ?? {}) as Record<string, unknown>;
@@ -1262,10 +1326,12 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+
         const { tools } = await client.listTools();
         const advertised = JSON.stringify(tools[0]?.inputSchema);
         // `startsWith` belongs to `StringFilter` alone, so counting it counts how many times the type was written out.
         const expansions = advertised.split('"startsWith"').length - 1;
+
         assert.equal(expansions, 1, `StringFilter was written out ${expansions} times`);
         assert.ok(advertised.length < 2_000, `one filter argument rendered ${advertised.length} bytes`);
         await client.close();
@@ -1362,7 +1428,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
       test('include and exclude choose tools by their final name', async () => {
         const { schema } = makeTodoSchema();
+
         const factory = createServerFactory({ schema });
+
         assert.deepEqual(await names(factory(undefined, { include: ['todo', 'todos', 'create_todo'] })), [
           'create_todo',
           'todo',
@@ -1377,7 +1445,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
       test('an empty include offers no tools at all', async () => {
         const { schema } = makeTodoSchema();
+
         const client = await connect(createServerFactory({ schema })(undefined, { include: [] }));
+
         // The SDK declares the tools capability on the first registered tool, so a server with none says it has none.
         assert.equal(client.getServerCapabilities()?.tools, undefined);
         await client.close();
@@ -1392,7 +1462,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           tools: [{ name: 'ping', description: 'Answers pong.', handler: () => ({ content: [] }) }],
         });
         const left = ['ping', 'graphql_search', 'list_todos'];
+
         const every = await names(factory());
+
         assert.deepEqual(
           left.filter((name) => every.includes(name)),
           left,
@@ -1406,14 +1478,18 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       test('a call to a tool left out is answered as one to a tool that does not exist', async () => {
         const { schema, root } = makeTodoSchema();
         const factory = createServerFactory({ schema, executor: createLocalExecutor(schema, { rootValue: root }) });
+
         const client = await connect(factory(undefined, { exclude: ['todos'] }));
+
         await assert.rejects(client.callTool({ name: 'todos', arguments: {} }), /not found/);
         await client.close();
       });
 
       test('servers offering different tools are never handed each other’s listing', async () => {
         const { schema } = makeTodoSchema();
+
         const factory = createServerFactory({ schema });
+
         // Narrowed first, so a listing shared across the factory would leak it into the full one.
         assert.deepEqual(await names(factory(undefined, { include: ['todos'] })), ['todos']);
         assert.deepEqual(await names(factory()), TODO_TOOL_NAMES);
@@ -1466,6 +1542,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
       for (const [label, args] of malformed) {
         test(`${label} comes back as parseable JSON`, async () => {
           const { isError, errors } = await callTasks(args);
+
           assert.equal(isError, true);
           assert.ok(errors.length >= 1);
           for (const error of errors) {
@@ -1484,6 +1561,7 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         // The SDK's message carries one issue; an agent correcting one argument at a
         // time needs a round trip per mistake.
         const { errors } = await callTasks({ limit: 'ten', filter: { priority: 'URGENT' } });
+
         assert.ok(errors.length >= 2, `expected several errors, got ${errors.length}`);
         assert.ok(errors.some((error) => /limit/.test(error.message)));
         assert.ok(errors.some((error) => /priority/.test(error.message)));
@@ -1570,7 +1648,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
       test('curated tools stand alongside the generated ones', async () => {
         const client = await connect(curated());
+
         const { tools } = await client.listTools();
+
         assert.deepEqual(tools.map((t) => t.name).sort(), [
           'add_todo',
           'create_todo',
@@ -1587,15 +1667,19 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         // The headline shape of #21's zero-failure arm: nothing generated, only
         // documents someone wrote on purpose.
         const client = await connect(curated({ include: [], includeMutations: false }));
+
         const { tools } = await client.listTools();
+
         assert.deepEqual(tools.map((t) => t.name).sort(), ['add_todo', 'list_todos', 'one_todo']);
         await client.close();
       });
 
       test('an operation runs end to end, sending its variables', async () => {
         const client = await connect(curated());
+
         const result = await client.callTool({ name: 'one_todo', arguments: { id: 'todo-1' } });
         const data = payloadOf(result).data as { todo: { id: string; description: string } };
+
         assert.equal(data.todo.id, 'todo-1');
         // The hand-written selection, and only it: `completed` is spread in, and
         // `createdBy` — which the generated tool would have descended into — is not.
@@ -1639,7 +1723,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         // Proves an operation descriptor lands in `validators` like a generated one:
         // the guard answers above the handler, so one server shows one error shape.
         const client = await connect(curated());
+
         const result = await client.callTool({ name: 'one_todo', arguments: { id: 42 } });
+
         assert.equal(isErrorOf(result), true);
         const [error] = payloadOf(result).errors as Array<{ extensions: { code: string } }>;
         assert.equal(error.extensions.code, BAD_INPUT);
@@ -1654,8 +1740,10 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             operations: [`query board { open: todos(status: OPEN) { id } all: todos { id } }`],
           }),
         );
+
         const result = await client.callTool({ name: 'board', arguments: {} });
         const data = payloadOf(result).data as { open: unknown[]; all: unknown[] };
+
         assert.equal(data.open.length, 1);
         assert.equal(data.all.length, 2);
         await client.close();
@@ -1663,8 +1751,10 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
 
       test('operations and metaTools coexist, and execute still enforces include', async () => {
         const client = await connect(curated({ include: ['todos'], includeMutations: false, metaTools: true }));
+
         const { tools } = await client.listTools();
         const names = tools.map((t) => t.name);
+
         assert.ok(names.includes('list_todos'), 'the curated tool is missing');
         assert.ok(names.includes('graphql_execute'), 'the meta tools are missing');
         const denied = await client.callTool({
@@ -1700,7 +1790,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           operations: ['query howMany { todoCount }'],
         });
         const client = await connect(server);
+
         const result = await client.callTool({ name: 'how_many', arguments: {} });
+
         assert.deepEqual(payloadOf(result).data, { todoCount: 2 });
         await client.close();
       });
@@ -1727,7 +1819,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
           extensions: [audit(calls)],
         });
         const client = await connectEra(createMcpHttpHandler(factory));
+
         const extensions = (client.getServerCapabilities() as { extensions?: Record<string, unknown> }).extensions;
+
         assert.ok(extensions?.['com.example/audit']);
         const result = await client.callTool({ name: 'todos', arguments: {} });
         assert.equal(isErrorOf(result), false);
@@ -1752,7 +1846,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
             selection: { include: ['todos'] },
           }),
         );
+
         const client = await connectEra(createMcpHttpHandler(factory), { headers: { 'x-user': 'u3' } });
+
         assert.deepEqual(
           (await client.listTools()).tools.map((tool) => tool.name),
           ['todos'],

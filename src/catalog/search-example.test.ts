@@ -88,6 +88,7 @@ describe('exampleFor', () => {
         evidence: ['Media.averageScore', 'MediaSort.SCORE_DESC'],
       }),
     );
+
     assert.equal(example?.document, 'query($sort: [MediaSort]) { Page { media(sort: $sort) { averageScore id } } }');
     assert.deepEqual(example?.variables, { sort: ['SCORE_DESC'] });
   });
@@ -109,6 +110,7 @@ describe('exampleFor', () => {
 
   test('passes required arguments on every step, numbering a name taken twice', () => {
     const doc = exampleFor(schema, group(['Mutation.rate'], { evidence: ['Media.popularity'] }))?.document ?? '';
+
     assert.equal(doc, 'mutation($id: ID!, $score: Int!) { rate(id: $id, score: $score) { popularity id } }');
     assert.ok(valid(doc));
   });
@@ -143,7 +145,9 @@ describe('exampleFor', () => {
         item(id: ID!): Item
       }
     `);
+
     const doc = exampleFor(nested, group(['Query.item', 'Item.child']))?.document ?? '';
+
     assert.equal(doc, 'query($id: ID!, $id2: ID!) { item(id: $id) { child(id: $id2) { name } } }');
   });
 });

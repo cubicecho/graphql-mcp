@@ -7,11 +7,13 @@ describe('createLocalExecutor', () => {
   test('runs an operation in-process and returns data', async () => {
     const { schema, root } = makeTodoSchema();
     const exec = createLocalExecutor(schema, { rootValue: root });
+
     const result = await exec({
       query: 'query todo($id: String!) {\n  todo(id: $id) { id description __typename }\n}',
       variables: { id: 'todo-1' },
       operationName: 'todo',
     });
+
     assert.equal(result.errors, undefined);
     // graphql-js returns null-prototype objects; spread to a plain object to compare.
     assert.deepEqual(
@@ -23,12 +25,14 @@ describe('createLocalExecutor', () => {
   test('surfaces GraphQL errors in the result', async () => {
     const { schema, root } = makeTodoSchema();
     const exec = createLocalExecutor(schema, { rootValue: root });
+
     // A missing required variable is a coercion error that `execute` reports.
     const result = await exec({
       query: 'query todo($id: String!) {\n  todo(id: $id) { id __typename }\n}',
       variables: {},
       operationName: 'todo',
     });
+
     assert.ok(result.errors?.length);
   });
 
@@ -44,12 +48,14 @@ describe('createLocalExecutor', () => {
         },
       },
     });
+
     await exec({
       query: 'query todos {\n  todos { id __typename }\n}',
       variables: {},
       operationName: 'todos',
       context: { userId: 'u1' },
     });
+
     assert.deepEqual(seen, { userId: 'u1' });
   });
 });
@@ -82,7 +88,9 @@ describe('createHttpExecutor', () => {
   test('maps a non-OK HTTP response to a GraphQL error', async () => {
     const { fetch } = fakeFetch('', 502);
     const exec = createHttpExecutor('http://localhost/graphql', { fetch });
+
     const result = await exec({ query: '', variables: {}, operationName: 'x' });
+
     assert.match(result.errors?.[0]?.message ?? '', /502 Bad Gateway/);
   });
 
@@ -90,7 +98,9 @@ describe('createHttpExecutor', () => {
     test(`reports a 200 body that is not a GraphQL response: ${body}`, async () => {
       const { fetch } = fakeFetch(body);
       const exec = createHttpExecutor('http://localhost/graphql', { fetch });
+
       const result = await exec({ query: '{ ping }', variables: {} });
+
       assert.match(result.errors?.[0]?.message ?? '', /neither `data` nor `errors`/);
     });
   }
@@ -98,7 +108,9 @@ describe('createHttpExecutor', () => {
   test('reports a 200 body that is not JSON', async () => {
     const { fetch } = fakeFetch('<html>');
     const exec = createHttpExecutor('http://localhost/graphql', { fetch });
+
     const result = await exec({ query: '{ ping }', variables: {} });
+
     assert.match(result.errors?.[0]?.message ?? '', /not JSON/);
   });
 
@@ -106,7 +118,9 @@ describe('createHttpExecutor', () => {
     const body = JSON.stringify({ errors: [{ message: 'nope' }] });
     const { fetch } = fakeFetch(body);
     const exec = createHttpExecutor('http://localhost/graphql', { fetch });
+
     const result = await exec({ query: '{ ping }', variables: {} });
+
     assert.deepEqual(result, { errors: [{ message: 'nope' }] });
   });
 });

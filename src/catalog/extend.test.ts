@@ -63,7 +63,9 @@ describe('extendSchemaForMcp', () => {
   test('extension-added input types flow through the tool input schema', () => {
     const { schema } = makeTodoSchema();
     const extended = extendSchemaForMcp(schema, USAGE_EXTENSION);
+
     const summary = buildTools(extended).find((t) => t.name === 'todo_summary');
+
     assert.ok(summary?.inputSchema.input);
     assert.match(summary.description, /- `input`: `SummaryInput`/);
   });
@@ -128,7 +130,9 @@ describe('extend.typesOnly', () => {
 
   test('only the tool-specific root fields become tools', () => {
     const { schema } = makeTodoSchema();
+
     const merged = extendSchemaForMcp(schema, TOOL_SURFACE);
+
     assert.deepEqual(
       buildTools(merged).map((t) => t.name),
       ['agent_todos'],
@@ -138,7 +142,9 @@ describe('extend.typesOnly', () => {
   test('base types are reusable from the tool-specific SDL', () => {
     const { schema } = makeTodoSchema();
     const merged = extendSchemaForMcp(schema, TOOL_SURFACE);
+
     const tool = buildTools(merged)[0];
+
     assert.ok(tool);
     // `Todo`'s fields and the `TodoStatus` enum came from the base schema.
     assert.match(tool.query, /description/);
@@ -169,7 +175,9 @@ describe('extend.typesOnly', () => {
       typesOnly: false,
       typeDefs: 'extend type Query { agentTodos(status: TodoStatus): [Todo!]! }',
     });
+
     const names = buildTools(merged).map((t) => t.name);
+
     assert.ok(names.includes('agent_todos'));
     assert.ok(names.includes('todos'));
   });

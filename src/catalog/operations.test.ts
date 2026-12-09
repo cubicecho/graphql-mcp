@@ -65,6 +65,7 @@ describe('buildOperationTools', () => {
 
   test('keeps the operation name separate from the tool name', () => {
     const tool = named(todoOperations(), 'list_todos');
+
     // The tool is `list_todos`; the document still says `listTodos`, and that is
     // the name the executor has to send as `operationName`.
     assert.equal(tool.operationName, 'listTodos');
@@ -81,7 +82,9 @@ describe('buildOperationTools', () => {
 
   test('a query and a mutation get their kind and annotations', () => {
     const list = named(todoOperations(), 'list_todos');
+
     const add = named(todoOperations(), 'add_todo');
+
     assert.equal(list.kind, 'query');
     assert.equal(list.annotations.readOnlyHint, true);
     assert.equal(add.kind, 'mutation');
@@ -96,6 +99,7 @@ describe('buildOperationTools', () => {
     const [chosen] = tasks(`mutation retireTask($id: ID!) { deleteTask(id: $id) }`, {
       mutationHints: 'byName',
     });
+
     assert.equal(chosen.annotations.idempotentHint, false);
     const [conventional] = tasks(`mutation deleteTask($id: ID!) { deleteTask(id: $id) }`, {
       mutationHints: 'byName',
@@ -105,7 +109,9 @@ describe('buildOperationTools', () => {
 
   test('each descriptor carries its own transitive fragments', () => {
     const list = named(todoOperations(), 'list_todos');
+
     const add = named(todoOperations(), 'add_todo');
+
     // `separateOperations` collects what this operation reaches, and only that:
     // the mutation never spreads `TodoFields`, so it must not carry it.
     assert.match(list.query, /fragment TodoFields on Todo/);
@@ -123,7 +129,9 @@ describe('buildOperationTools', () => {
   test('an unused fragment is allowed, because a shared fragment file has some', () => {
     const { schema } = makeTodoSchema();
     const spare = new Source('fragment Unused on Todo { completed }', 'spare.graphql');
+
     const built = buildOperationTools(schema, [TODO_OPERATIONS, TODO_FRAGMENTS, spare]);
+
     assert.equal(built.length, 3);
   });
 
@@ -131,6 +139,7 @@ describe('buildOperationTools', () => {
     // `$limit: Int! = 10` means "you may omit it; it is never null". Requiring
     // it would make an agent send a value the document already chose.
     const [tool] = tasks(`query listTasks($limit: Int! = 10) { tasks(limit: $limit) { id } }`);
+
     assert.equal(z.object(tool.inputSchema).safeParse({}).success, true);
     assert.match(tool.description, /omit for the default `10`/);
     const rendered = renderedInput(tool.inputSchema);
@@ -147,6 +156,7 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(`query listTasks($status: Status = OPEN) {
       tasks(status: $status) { id }
     }`);
+
     assert.match(tool.description, /omit for the default `OPEN`/);
     assert.match(renderedInput(tool.inputSchema), /"default":"OPEN"/);
   });
@@ -156,7 +166,9 @@ describe('buildOperationTools', () => {
       tasks(status: $status) { id }
     }`;
     const [always] = tasks(document);
+
     const [never] = tasks(document, { nullBranches: 'never' });
+
     assert.match(renderedInput(always.inputSchema), /"null"/);
     assert.doesNotMatch(renderedInput(never.inputSchema), /"null"/);
     // The prose has to move with the schema: warning about an explicit `null`
@@ -175,7 +187,9 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(document, {
       nullBranches: { byType: (type) => (type.name === 'Status' ? 'never' : 'always') },
     });
+
     const rendered = renderedInput(tool.inputSchema);
+
     assert.doesNotMatch(rendered, /"status":\{"anyOf"/);
     assert.match(rendered, /"limit":\{"anyOf"/);
     // The prose is resolved per argument from the same setting.
@@ -186,6 +200,7 @@ describe('buildOperationTools', () => {
     const [tool] = tasks(`query listTasks($limit: Int, $offset: Int) {
       tasks(limit: $limit, offset: $offset) { id }
     }`);
+
     assert.match(tool.pageHint ?? '', /`limit` to cap the page size/);
     const [none] = tasks(`query listTasks { tasks { id } }`);
     assert.equal(none.pageHint, undefined);
@@ -193,7 +208,9 @@ describe('buildOperationTools', () => {
 
   test('an input variable gets the same shape example a field argument gets', () => {
     const tool = named(todoOperations(), 'add_todo');
+
     const [, json] = /shape: (.+)/.exec(tool.description) ?? [];
+
     assert.ok(json, `no shape example in:\n${tool.description}`);
     // The strongest assertion available: the example the prose shows has to
     // satisfy the schema the tool advertises.
@@ -202,14 +219,17 @@ describe('buildOperationTools', () => {
 
   test('exampleDepth 0 omits the examples', () => {
     const { schema } = makeTodoSchema();
+
     const built = buildOperationTools(schema, [TODO_OPERATIONS, TODO_FRAGMENTS], {
       exampleDepth: 0,
     });
+
     assert.doesNotMatch(named(built, 'add_todo').description, /shape:/);
   });
 
   test('the description ends with the operation it will run', () => {
     const tool = named(todoOperations(), 'one_todo');
+
     assert.match(tool.description, /Runs this operation \(written by hand/);
     assert.ok(tool.description.includes(tool.query), 'the printed query is not in the description verbatim');
   });
@@ -252,10 +272,12 @@ query oneTask($id: ID!) { task(id: $id) { id } }`);
     // The token chain is a lexer detail, not part of graphql-js's documented
     // surface. Losing it must degrade to a working tool, never to a crash.
     const schema = buildSchema(TASK_SDL);
+
     const [tool] = buildOperationTools(
       schema,
       parse('# The real doc.\nquery listTasks { tasks { id } }', { noLocation: true }),
     );
+
     assert.equal(tool.description.split('\n')[0], 'The `listTasks` query.');
   });
 });

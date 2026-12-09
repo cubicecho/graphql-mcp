@@ -92,7 +92,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('lists the schema tools over HTTP', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
+
         const { tools } = await client.listTools();
+
         assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
       });
@@ -117,7 +119,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('a call that omits its arguments is answered, not rejected', async (t) => {
         const { url } = await hostRecording(t);
         const client = await connect(url);
+
         const result = await client.callTool({ name: 'todos' });
+
         assert.equal(isErrorOf(result), false);
         assert.ok(payloadOf(result).data.todos.length > 0);
         await client.close();
@@ -126,7 +130,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('contextFromRequest is handed the Node request itself, socket and all', async (t) => {
         const { url, seenContexts } = await hostRecording(t);
         const client = await connect(url);
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         // The SDK rebuilds a web Request without the socket; the handler carries the Node one through.
         assert.ok(
           seenContexts.some((ctx) => /127\.0\.0\.1/.test(String((ctx as { address?: string }).address))),
@@ -138,7 +144,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('derives per-request context from the HTTP request', async (t) => {
         const { url, seenContexts } = await hostRecording(t);
         const client = await connect(url);
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         // The executor saw a context built from contextFromRequest (auth header absent ⇒ null).
         assert.ok(seenContexts.some((ctx) => ctx !== undefined && (ctx as { auth: unknown }).auth === null));
         await client.close();
@@ -169,7 +177,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       ] as const) {
         test(`${tool} answers with the JSON envelope`, async () => {
           const client = await connect(server.url);
+
           const result = await client.callTool({ name: tool, arguments: args });
+
           assert.equal(isErrorOf(result), true);
           assert.deepEqual(payloadOf(result), { errors: [{ message: 'missing bearer token' }] });
           await client.close();
@@ -204,20 +214,25 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('the prompt capability is advertised', async () => {
         const client = await connect(hosted.url);
+
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
         await client.close();
       });
 
       test('and the prompt round-trips', async () => {
         const client = await connect(hosted.url);
+
         const { messages } = await client.getPrompt({ name: 'triage' });
+
         assert.equal(messages.length, 1);
         await client.close();
       });
 
       test('the generated tools are untouched', async () => {
         const client = await connect(hosted.url);
+
         const { tools } = await client.listTools();
+
         assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
       });
@@ -240,15 +255,19 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('tools/list works with req.body unset', async () => {
         const client = await connect(hosted.url);
+
         const { tools } = await client.listTools();
+
         assert.ok(tools.some((tool) => tool.name === 'todos'));
         await client.close();
       });
 
       test('a tool call round-trips too', async () => {
         const client = await connect(hosted.url);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const payload = payloadOf(result);
+
         assert.ok(payload.data.todos.length > 0);
         await client.close();
       });
@@ -295,7 +314,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('each caller is listed the tools chosen for it, whoever asked first', async (t) => {
         const { url } = await hostByRole(t);
         const reader = await connectAs(url, 'reader');
+
         const writer = await connectAs(url, 'writer');
+
         assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
         assert.deepEqual((await writer.listTools()).tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         assert.deepEqual((await reader.listTools()).tools.map((t) => t.name).sort(), ['todo', 'todos']);
@@ -305,7 +326,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('a tool left out for a caller is not there to call', async (t) => {
         const { url } = await hostByRole(t);
+
         const reader = await connectAs(url, 'reader');
+
         await assert.rejects(
           reader.callTool({ name: 'create_todo', arguments: { input: { description: 'x' } } }),
           /not found/,
@@ -317,7 +340,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const { url, resolved, seenByCalls } = await hostByRole(t);
         const writer = await connectAs(url, 'writer');
         resolved.length = 0;
+
         await writer.callTool({ name: 'todos', arguments: {} });
+
         assert.equal(resolved.length, 1);
         assert.deepEqual(seenByCalls, resolved);
         assert.equal(seenByCalls[0], resolved[0]);
@@ -354,6 +379,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('the host’s server answers, prompts and tools as it built them', async () => {
         const reader = await connectAs(hosted.url, 'reader');
+
         assert.deepEqual(
           (await reader.listTools()).tools.map((t) => t.name),
           ['todos'],
@@ -405,7 +431,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       test('a body under the cap is read and answered', async () => {
         const client = await connect(hosted.url);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
+
         assert.equal(isErrorOf(result), false);
         await client.close();
       });
@@ -414,6 +442,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         const response = await post(
           JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2048) } }),
         );
+
         assert.equal(response.status, 413);
         const body = (await response.json()) as { jsonrpc: string; id: null; error: { code: number; message: string } };
         assert.equal(body.jsonrpc, '2.0');
@@ -431,6 +460,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
             controller.close();
           },
         });
+
         // `duplex` is required by undici for a streamed body and missing from the DOM types.
         const response = await fetch(hosted.url, {
           method: 'POST',
@@ -438,11 +468,13 @@ for (const [era, connectEra] of BOTH_ERAS) {
           body: stream,
           duplex: 'half',
         } as RequestInit);
+
         assert.equal(response.status, 413);
       });
 
       test('a body that is not JSON is a 400 parse error', async () => {
         const response = await post('{not json');
+
         assert.equal(response.status, 400);
         const body = (await response.json()) as { error: { code: number } };
         assert.equal(body.error.code, -32700);
@@ -473,7 +505,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('an extension is advertised under its id', async (t) => {
         const { url } = await hostAudited(t);
         const client = await connect(url);
+
         const extensions = (client.getServerCapabilities() as { extensions?: Record<string, unknown> }).extensions;
+
         assert.deepEqual(extensions?.['com.example/audit'], { kept: 'forever' });
         await client.close();
       });
@@ -481,7 +515,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('its tool middleware runs around a generated tool', async (t) => {
         const { url, calls } = await hostAudited(t);
         const client = await connect(url);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
+
         assert.equal(isErrorOf(result), false);
         assert.deepEqual(calls, ['todos']);
         await client.close();
@@ -501,7 +537,9 @@ describe('createHttpHandler options', () => {
 
   test('the handler carries fetch, notify and close', async () => {
     const { schema } = makeTodoSchema();
+
     const handler = createHttpHandler({ schema });
+
     assert.equal(typeof handler.fetch, 'function');
     assert.ok(handler.notify);
     await handler.close();

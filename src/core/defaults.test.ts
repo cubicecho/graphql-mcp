@@ -11,6 +11,7 @@ describe('defaults', () => {
 
   test('a write to a default is refused', () => {
     const { maxChars } = RESULT_DEFAULTS;
+
     assert.throws(() => {
       (RESULT_DEFAULTS as { maxChars: number }).maxChars = 1;
     }, TypeError);

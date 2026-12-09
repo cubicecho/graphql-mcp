@@ -39,6 +39,7 @@ describe('loadSchema', () => {
 
   test('reads introspection JSON from a file, with or without the data wrapper', async () => {
     const result = introspectionFromSchema(schema);
+
     assert.equal(printSchema(await loadSchema(file('bare.json', JSON.stringify(result)))), sdl);
     assert.equal(printSchema(await loadSchema(file('wrapped.JSON', JSON.stringify({ data: result })))), sdl);
   });
@@ -49,7 +50,9 @@ describe('loadSchema', () => {
 
   test('introspects an endpoint with the given headers', async () => {
     const { fetch, seen } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
+
     const loaded = await loadSchema('https://api.example.com/graphql', { fetch, headers: { authorization: 'x' } });
+
     assert.equal(printSchema(loaded), sdl);
     assert.equal(seen[0]?.headers.get('authorization'), 'x');
     assert.match((await seen[0]?.text()) ?? '', /__schema/);
@@ -57,7 +60,9 @@ describe('loadSchema', () => {
 
   test('accepts a URL object', async () => {
     const { fetch } = fakeFetch(JSON.stringify({ data: introspectionFromSchema(schema) }));
+
     const loaded = await loadSchema(new URL('http://localhost/graphql'), { fetch });
+
     assert.equal(printSchema(loaded), sdl);
   });
 

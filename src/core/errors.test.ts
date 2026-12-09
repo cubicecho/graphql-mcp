@@ -5,7 +5,9 @@ import { messageOf, packageError } from './errors.ts';
 describe('packageError', () => {
   test('prefixes the message and keeps the cause', () => {
     const cause = new Error('inner');
+
     const error = packageError('something broke', { cause });
+
     assert.equal(error.message, 'graphql-mcp: something broke');
     assert.equal(error.cause, cause);
   });

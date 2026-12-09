@@ -55,6 +55,7 @@ describe('parseCliArgs', () => {
       '--host',
       '0.0.0.0',
     ]);
+
     assert.equal(config.schema, 'schema.graphql');
     assert.equal(config.allowMutations, true);
     assert.equal(config.surface, 'both');

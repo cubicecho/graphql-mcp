@@ -8,6 +8,7 @@ describe('gatedInput', () => {
 
   test('lists the Zod schema it gates', () => {
     const listed = listedInputSchema(schema) as { properties: Record<string, unknown>; additionalProperties?: unknown };
+
     assert.deepEqual(Object.keys(listed.properties), ['limit']);
     assert.equal(listed.additionalProperties, false);
   });
@@ -27,6 +28,7 @@ describe('gatedInput', () => {
   // The SDK renders tools/list afresh on every request; a stateless server builds one per request.
   test('renders once per target and hands every listing the same object', () => {
     const converter = gatedInput(schema)['~standard'].jsonSchema;
+
     assert.equal(converter.input({ target: LISTED_TARGET }), converter.input({ target: LISTED_TARGET }));
     assert.equal(converter.output({ target: LISTED_TARGET }), converter.output({ target: LISTED_TARGET }));
     assert.notEqual(converter.input({ target: 'draft-07' }), converter.input({ target: LISTED_TARGET }));

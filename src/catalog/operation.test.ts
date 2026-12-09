@@ -16,7 +16,9 @@ describe('buildOperation', () => {
       'Mutation',
       'make',
     );
+
     const op = buildOperation('mutation', f);
+
     assert.equal(op.operationName, 'make');
     assert.deepEqual(op.argNames, ['input']);
     assert.equal(op.query, 'mutation make($input: In!) {\n  make(input: $input) { id __typename }\n}');
@@ -24,14 +26,18 @@ describe('buildOperation', () => {
 
   test('argument-less scalar query has no var block and no selection set', () => {
     const f = field(`type Query { ping: String }`, 'Query', 'ping');
+
     const op = buildOperation('query', f);
+
     assert.deepEqual(op.argNames, []);
     assert.equal(op.query, 'query ping {\n  ping\n}');
   });
 
   test('preserves the full GraphQL type SDL in variable definitions', () => {
     const f = field(`type Query { search(tags: [String!]): String }`, 'Query', 'search');
+
     const op = buildOperation('query', f);
+
     assert.match(op.query, /\$tags: \[String!\]/);
     assert.match(op.query, /search\(tags: \$tags\)/);
   });

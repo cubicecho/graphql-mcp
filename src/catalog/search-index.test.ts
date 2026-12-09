@@ -38,6 +38,7 @@ describe('buildSearchIndex', () => {
 
   test('ranks a name match over a description match', () => {
     const order = index.search(['due']).map((hit) => hit.id);
+
     assert.ok(order.indexOf('Query.due') < order.indexOf('Query.notice'), order.join(', '));
     assert.ok(order.indexOf('Loan.dueAt') < order.indexOf('Query.notice'), order.join(', '));
   });
@@ -69,7 +70,9 @@ describe('buildSearchIndex', () => {
         }
       `),
     );
+
     const newest = taken.search(['newest']).find((hit) => hit.id === 'Sort.NEWEST');
+
     assert.deepEqual(newest?.usedBy, [
       { type: 'Query', field: 'items', argument: 'filter' },
       { type: 'Query', field: 'ordered', argument: 'sort' },

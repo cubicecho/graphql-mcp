@@ -50,7 +50,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
               () => ({ messages: [{ role: 'user', content: { type: 'text', text: 'Triage it.' } }] }),
             ),
         });
+
         const client = await connect(handler);
+
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
         assert.equal((await client.getPrompt({ name: 'triage' })).messages.length, 1);
         await client.close();
@@ -60,7 +62,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('lists the schema tools', async () => {
         const handler = todoHandler();
         const client = await connect(handler);
+
         const { tools } = await client.listTools();
+
         assert.deepEqual(tools.map((t) => t.name).sort(), TODO_TOOL_NAMES);
         await client.close();
         await handler.close();
@@ -69,8 +73,10 @@ for (const [era, connectEra] of BOTH_ERAS) {
       test('runs a tool and returns the JSON envelope', async () => {
         const handler = todoHandler();
         const client = await connect(handler);
+
         const result = await client.callTool({ name: 'todos', arguments: {} });
         const payload = payloadOf(result);
+
         assert.ok(payload.data.todos.length > 0);
         await client.close();
         await handler.close();
@@ -89,7 +95,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           contextFromRequest: (request) => ({ auth: request.headers.get('x-test-user') }),
         });
         const client = await connect(handler, { 'x-test-user': 'u7' });
+
         await client.callTool({ name: 'todos', arguments: {} });
+
         assert.ok(seen.some((ctx) => (ctx as { auth: unknown }).auth === 'u7'));
         await client.close();
         await handler.close();
@@ -116,7 +124,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
             (context as { role: string | null }).role === 'writer' ? undefined : { include: ['todos'] },
         });
         const reader = await connectAs(handler, 'reader');
+
         const writer = await connectAs(handler, 'writer');
+
         assert.deepEqual(
           (await reader.listTools()).tools.map((t) => t.name),
           ['todos'],
@@ -133,7 +143,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
           schema,
           serverFor: () => createServerFactory({ schema, include: ['Query.todos'] })(),
         });
+
         const client = await connect(handler);
+
         assert.deepEqual(
           (await client.listTools()).tools.map((t) => t.name),
           ['todos'],

@@ -12,7 +12,9 @@ describe('closed-set objects', () => {
 
   test('a member is assignable where the literal is', () => {
     const kind: OperationKind = OperationKind.mutation;
+
     const branches: NullBranches = 'never';
+
     assert.equal(kind, 'mutation');
     assert.equal(branches, NullBranches.never);
   });

@@ -52,6 +52,7 @@ for (const [era, connect] of BOTH_ERAS) {
     describe('graphql-mcp over http, meta surface', () => {
       test('introspects the endpoint with the configured headers and lists only the meta tools', async (t) => {
         const { headers, mcpUrl } = await startFor(t);
+
         assert.equal(headers[0]?.['x-api-key'], 'configured');
         const client = await connect(overHttp(mcpUrl));
         const { tools } = await client.listTools();
@@ -67,10 +68,12 @@ for (const [era, connect] of BOTH_ERAS) {
       test("runs a query at the endpoint, forwarding the caller's Authorization", async (t) => {
         const { headers, mcpUrl } = await startFor(t);
         const client = await connect(overHttp(mcpUrl), { headers: { authorization: 'Bearer caller' } });
+
         const result = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: '{ todo(id: "todo-1") { description } }' },
         });
+
         assert.match(bodyOf(result), /write the wrapper/);
         const last = headers.at(-1);
         assert.equal(last?.authorization, 'Bearer caller');
@@ -81,10 +84,12 @@ for (const [era, connect] of BOTH_ERAS) {
       test('refuses a mutation', async (t) => {
         const { mcpUrl } = await startFor(t);
         const client = await connect(overHttp(mcpUrl));
+
         const result = await client.callTool({
           name: 'graphql_execute',
           arguments: { query: 'mutation { setCompleted(id: "todo-1", completed: true) { id } }' },
         });
+
         assert.equal(isErrorOf(result), true);
         assert.match(bodyOf(result), /mutation/i);
         await client.close();
@@ -97,7 +102,9 @@ for (const [era, connect] of BOTH_ERAS) {
       test('lists generated tools beside the meta tools and runs a mutation', async (t) => {
         const { mcpUrl } = await startFor(t, bothWithMutations);
         const client = await connect(overHttp(mcpUrl));
+
         const names = (await client.listTools()).tools.map((tool) => tool.name);
+
         assert.ok(names.includes('create_todo') && names.includes('graphql_execute'));
         const result = await client.callTool({
           name: 'set_completed',
@@ -109,7 +116,9 @@ for (const [era, connect] of BOTH_ERAS) {
 
       test('answers 404 off the MCP path', async (t) => {
         const { mcpUrl } = await startFor(t, bothWithMutations);
+
         const response = await fetch(new URL('/other', mcpUrl));
+
         assert.equal(response.status, 404);
       });
     });
@@ -119,6 +128,7 @@ for (const [era, connect] of BOTH_ERAS) {
 describe('runCli', () => {
   test('prints the usage for --help and serves nothing', async () => {
     const logged: string[] = [];
+
     assert.equal(await runCli(['--help'], {}, { log: (text) => logged.push(text) }), undefined);
     assert.match(logged.join(''), /Usage: graphql-mcp/);
   });
@@ -136,6 +146,7 @@ describe('serverOptions', () => {
 
   test('the generated surface turns the meta tools off and keeps mutations off unless allowed', () => {
     const command = parseCliArgs(['--endpoint', 'http://x/graphql', '--surface', 'generated'], {});
+
     assert.equal(command.kind, 'serve');
     const options = serverOptions(command.config, schema);
     assert.equal(options.metaTools, false);

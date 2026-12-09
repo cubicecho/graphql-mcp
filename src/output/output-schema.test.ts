@@ -32,6 +32,7 @@ function unwrap(schema: AnyZodType): { shape: ZodShape } {
 describe('buildOutputSchema leaf types', () => {
   test('a scalar return type maps to that scalar, not an object', () => {
     const schema = buildOutputSchema(fieldType('type Query { name: String }', 'name'));
+
     assert.equal(schema.parse('hi'), 'hi');
     assert.equal(schema.parse(null), null);
     assert.throws(() => schema.parse(42));
@@ -39,12 +40,14 @@ describe('buildOutputSchema leaf types', () => {
 
   test('a non-null scalar rejects null', () => {
     const schema = buildOutputSchema(fieldType('type Query { name: String! }', 'name'));
+
     assert.equal(schema.parse('hi'), 'hi');
     assert.throws(() => schema.parse(null));
   });
 
   test('an enum return type maps to the enum values', () => {
     const schema = buildOutputSchema(fieldType('enum S { A B } type Query { s: S! }', 's'));
+
     assert.equal(schema.parse('A'), 'A');
     assert.throws(() => schema.parse('C'));
   });
@@ -58,6 +61,7 @@ describe('buildOutputSchema leaf types', () => {
     const schema = buildOutputSchema(fieldType('scalar DateTime type Query { at: DateTime! }', 'at'), 2, {
       DateTime: z.string(),
     });
+
     assert.equal(schema.parse('2026-08-30'), '2026-08-30');
     assert.throws(() => schema.parse(123));
   });
@@ -66,7 +70,9 @@ describe('buildOutputSchema leaf types', () => {
 describe('buildOutputSchema object types', () => {
   test('scalar leaves are typed and __typename is a literal', () => {
     const schema = buildOutputSchema(fieldType('type T { a: String b: Int! } type Query { t: T! }', 't'));
+
     const shape = unwrap(schema).shape;
+
     assert.equal(shape.a.parse('hello'), 'hello');
     assert.equal(shape.b.parse(42), 42);
     assert.throws(() => shape.b.parse('nope'));
@@ -76,27 +82,35 @@ describe('buildOutputSchema object types', () => {
 
   test('list return types produce an array schema, not an object', () => {
     const sdl = 'type T { a: String! } type Query { ts: [T!]! }';
+
     const schema = buildOutputSchema(fieldType(sdl, 'ts'));
+
     assert.deepEqual(schema.parse([{ a: 'x', __typename: 'T' }]), [{ a: 'x', __typename: 'T' }]);
     assert.throws(() => schema.parse({ a: 'x', __typename: 'T' }));
   });
 
   test('nullable fields accept null, non-null fields do not', () => {
     const sdl = 'type T { maybe: String required: String! } type Query { t: T! }';
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 't'))).shape;
+
     assert.equal(shape.maybe.parse(null), null);
     assert.throws(() => shape.required.parse(null));
   });
 
   test('field descriptions are carried onto the schema', () => {
     const sdl = 'type T { "The id." id: String! } type Query { t: T! }';
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 't'))).shape;
+
     assert.equal(shape.id.description, 'The id.');
   });
 
   test('nested objects are expanded up to maxDepth', () => {
     const sdl = 'type B { x: String! } type A { id: String! b: B! } type Query { a: A! }';
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 'a'))).shape;
+
     assert.ok(shape.id);
     assert.ok(shape.b);
     assert.ok(unwrap(shape.b).shape.x);
@@ -104,7 +118,9 @@ describe('buildOutputSchema object types', () => {
 
   test('depth 1 omits nested objects entirely, matching the selection set', () => {
     const sdl = 'type B { x: String! } type A { id: String! b: B! } type Query { a: A! }';
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 'a'), 1)).shape;
+
     assert.ok(shape.id);
     assert.ok(shape.__typename);
     assert.equal(shape.b, undefined);
@@ -112,14 +128,18 @@ describe('buildOutputSchema object types', () => {
 
   test('skips fields that require non-null arguments without defaults', () => {
     const sdl = 'type A { id: String! child(n: Int!): String } type Query { a: A! }';
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 'a'))).shape;
+
     assert.ok(shape.id);
     assert.equal(shape.child, undefined);
   });
 
   test('cyclic types stop at the repeated type', () => {
     const sdl = 'type User { id: String! friends: [User!]! } type Query { user: User! }';
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 'user'), 10)).shape;
+
     assert.ok(shape.id);
     // `friends` expands once, and the User inside it drops its own `friends`.
     const friend = unwrap(shape.friends).shape;
@@ -135,7 +155,9 @@ describe('buildOutputSchema abstract types', () => {
       type T implements Node { id: String! name: String! }
       type Query { n: Node! }
     `;
+
     const shape = unwrap(buildOutputSchema(fieldType(sdl, 'n'))).shape;
+
     assert.ok(shape.id);
     assert.equal(shape.name, undefined);
     // The concrete implementation's name comes back, so only a string is known.
@@ -149,7 +171,9 @@ describe('buildOutputSchema abstract types', () => {
       union R = A | B
       type Query { r: R! }
     `;
+
     const schema = buildOutputSchema(fieldType(sdl, 'r'));
+
     assert.deepEqual(schema.parse({ x: 'hi', __typename: 'A' }), { x: 'hi', __typename: 'A' });
     assert.deepEqual(schema.parse({ y: 1, __typename: 'B' }), { y: 1, __typename: 'B' });
     // `x` belongs to A, so claiming to be B with A's shape fails.
@@ -210,7 +234,9 @@ describe('buildOutputSchema scalar descriptions', () => {
   // whichever direction it appears in.
   test('an unmapped scalar carries its SDL description on the output side too', () => {
     const sdl = '"An ISO-8601 timestamp." scalar DateTime type Query { at: DateTime! }';
+
     const schema = buildOutputSchema(fieldType(sdl, 'at'));
+
     assert.equal(schema.description, 'Custom scalar DateTime — An ISO-8601 timestamp.');
   });
 
@@ -280,7 +306,9 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
         test(`${field} at depth ${depth}, ${label}, describes exactly the fields it selects`, () => {
           const type = rootField(schema, field).type;
           const given = expanded ? schema : undefined;
+
           const selection = parse(buildSelectionSet(type, depth, given)).definitions[0];
+
           assert.equal(selection.kind, Kind.OPERATION_DEFINITION);
           const selected = new Set(selectedPaths(selection.selectionSet));
           const described = new Set(describedPaths(buildOutputSchema(type, depth, undefined, given)));
@@ -294,7 +322,9 @@ describe('buildOutputSchema agrees with buildSelectionSet', () => {
   test('an expanded interface is one object per implementation, told apart by __typename', () => {
     const type = rootField(schema, 'node').type;
     const output = buildOutputSchema(type, 2, undefined, schema);
+
     const post = { id: '1', status: null, author: { id: '2', name: null, __typename: 'User' }, __typename: 'Post' };
+
     assert.deepEqual(output.parse(post), post);
     assert.equal(output.safeParse({ id: '1', __typename: 'Nope' }).success, false);
   });

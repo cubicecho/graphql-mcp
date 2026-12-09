@@ -169,6 +169,7 @@ describe('buildArgExample', () => {
 
   test('depth bounds optional expansion only', () => {
     const where = args('filtered').get('where') as GraphQLArgument;
+
     // `where` is optional all the way down, so one level of budget reaches
     // `name` but cannot look inside it — and `{"name":{}}` names a key while
     // showing nothing, so the example is dropped rather than half-built.
@@ -196,12 +197,14 @@ describe('buildArgExample', () => {
     // The description prints that default as a GraphQL literal one line up, and
     // two literals in two syntaxes read as one.
     const prefilled = args('prefilled');
+
     assert.equal(buildArgExample(prefilled.get('where') as GraphQLArgument), undefined);
     assert.equal(buildArgExample(prefilled.get('tags') as GraphQLArgument), undefined);
   });
 
   test('an example that outgrows the budget is dropped, not truncated', () => {
     const created = args('created');
+
     assert.equal(buildArgExample(created.get('wide') as GraphQLArgument), undefined);
     // The same shape renders fine narrower, so it is the length that
     // disqualified it and not a rendering failure.
