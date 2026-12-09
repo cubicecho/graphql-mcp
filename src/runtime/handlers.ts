@@ -47,7 +47,7 @@ export async function checkArguments(
   return { failure: toCallToolResult({ errors: inputErrors(parsed.error) }, maxChars) };
 }
 
-/** A Zod issue, spelled to hold across both majors. */
+/** The parts of a Zod issue an error is made from. */
 interface ZodIssue {
   message: string;
   path?: ReadonlyArray<PropertyKey>;
@@ -62,7 +62,7 @@ interface ZodIssue {
  * @returns One `BAD_INPUT` error per issue, or a single one when the error carries no issues.
  */
 function inputErrors(error: unknown): GraphqlError[] {
-  // Cast: a `ZodError` under either major has `issues`; anything else has none.
+  // Cast: a `ZodError` has `issues`; anything else has none.
   const issues = (error as { issues?: ReadonlyArray<ZodIssue> } | undefined)?.issues;
   if (!issues?.length) {
     return [

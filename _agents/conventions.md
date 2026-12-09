@@ -168,19 +168,13 @@ that touch a change before making it, and keep them true. What always holds is l
   is the memo for one already finished — deleting from `pending` is not the same
   thing, and conflating them is what caused the blow-up.
 - **A hoisted input type carries its GraphQL name (`withName` in
-  `zod-compat.ts`).** Left anonymous, v4's render keys `definitions` by position
-  — `__schema0`, `__schema7` — and the reader is a model, for whom the type name
-  (`TaskFilters`, `StringFilter`) is the whole meaning. `.meta({ id })` is
-  v4-only and returns a *clone*, so the return value is what goes into `done`
-  and `holder.schema`; on v3 it is a no-op, which is right because v3 inlines
-  and never renders a `$ref`. Naming also makes v4 hoist a single-use type it
-  would otherwise inline — about +2% on a listing, for a name at every site.
-  It pays for that many times over on a *reused* type: v4 hoists only what it
-  must (cycles), so a non-cyclic filter shared by ten columns used to be written
-  out ten times, where v3's converter back-referenced every repeat. Six tables
-  of that rendered at 275 kB on v4 against v3's 149 kB; named, it is 106 kB.
-  `server.test.ts` guards the invariant — a shared type appears exactly once —
-  rather than a byte count, since where the copy lives differs by major.
+  `zod-compat.ts`).** Left anonymous, Zod's render keys `definitions` by
+  position (`__schema0`, `__schema7`), and the reader is a model, for whom the
+  type name (`TaskFilters`, `StringFilter`) is the meaning. `.meta({ id })`
+  returns a *clone*, so the return value is what goes into `done` and
+  `holder.schema`. Naming also makes Zod hoist a type it would otherwise write
+  out at every use, so a filter shared by ten columns appears once.
+  `server.test.ts` guards that a shared type appears exactly once.
 - **An argument's default is *advertised*, never applied (`withDefault` in
   `zod-compat.ts`).** The JSON Schema `default` keyword is advisory — it takes no
   part in validation — so it rides on `.meta()` rather than on Zod's
@@ -190,9 +184,8 @@ that touch a change before making it, and keep them true. What always holds is l
   this package would be two sources of truth for one value and the wrong one
   would win the moment the SDL changed. Apply it *after* nullability wrapping,
   or the keyword lands inside one branch of an `anyOf` instead of on the
-  property. Like `withName` this is v4-only; on v3 the prose in the description
-  is the only statement of the default, so tests check the prose
-  unconditionally and the keyword only where `.meta()` exists.
+  property. Like `withName` it returns a clone. Tests check both the prose and
+  the keyword.
   The value is read with `valueFromASTUntyped` off the AST literal, because an
   enum's internal value need not be its SDL name and the *name* is what crosses
   the wire. The description says "omit for the default" rather than "default:",
@@ -332,8 +325,7 @@ that touch a change before making it, and keep them true. What always holds is l
   A patch setting both `mapArgs` and `inputSchema` without a `description` is
   refused in `applyPatch` at boot, because the generated prose — down to the
   `shape:` literal from `arg-example.ts` — would confidently describe arguments
-  the tool now rejects. Regenerating that prose from the advertised Zod shape
-  would mean walking zod across the v3/v4 split; the throw is the cheaper guard.
+  the tool now rejects.
 - **Selection sets are auto-generated** (`buildSelectionSet`): all scalar/enum
   leaves at each level, descending into nested objects up to `selectionDepth`
   (default `TOOL_DEFAULTS.selectionDepth`, in `defaults.ts` so the depth a
@@ -388,8 +380,8 @@ that touch a change before making it, and keep them true. What always holds is l
   result, and a generated tool or `execute` reaches it through
   `runWithContext`, which does the same for a context factory that throws — an uncaught throw reaches the SDK, which emits the bare message as
   text and breaks the parseable-JSON promise on exactly the failure a client
-  most needs to read. These helpers are exported from `index.ts` on purpose: a
-  custom tool that runs GraphQL must be able to produce the same envelope
+  most needs to read. `runExecutor`, `toCallToolResult` and `text` are exported from `index.ts` on purpose
+  (`runWithContext` is internal): a custom tool that runs GraphQL must be able to produce the same envelope
   instead of hand-rolling `isError` and reintroducing the bugs they fix.
 - **Pure vs. bound.** `buildTools` produces pure `ToolDescriptor`s (no SDK, no
   executor). `server.ts` binds them to an executor + `McpServer`. Keep that split.

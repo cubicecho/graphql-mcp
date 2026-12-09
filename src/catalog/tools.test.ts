@@ -485,14 +485,6 @@ describe('buildTools deprecation', () => {
   });
 });
 
-/**
- * Whether the installed zod exposes `.meta()`. The JSON Schema `default`
- * keyword rides on it, so it is a v4-only affordance — on v3 the prose in the
- * tool description is the only statement of a default, which is why every test
- * here checks the prose unconditionally and the keyword only when it can exist.
- */
-const HAS_META = typeof (z.string() as { meta?: unknown }).meta === 'function';
-
 /** The rendered JSON Schema properties for a single-field schema's only tool. */
 function renderedArgs(sdl: string): Record<string, { default?: unknown }> {
   const tool = buildTools(buildSchema(sdl))[0];
@@ -558,9 +550,7 @@ describe('buildTools argument defaults', () => {
     assert.doesNotMatch(list?.description ?? '', /explicit `null`/);
   });
 
-  test('the default is advertised in the rendered JSON Schema, not just the prose', {
-    skip: HAS_META ? false : 'zod 3 has no `.meta()`, so there is no metadata channel',
-  }, () => {
+  test('the default is advertised in the rendered JSON Schema, not just the prose', () => {
     // Advisory metadata, not a Zod `.default()`: the keyword tells an agent what
     // it gets by omitting the argument, while the value stays absent on the wire
     // so GraphQL applies its own default rather than this package deciding it.
@@ -601,12 +591,10 @@ describe('buildTools argument defaults', () => {
       }),
     });
     assert.match(buildTools(schema)[0].description, /`limit`: `Int` \(omit for the default `25`/);
-    if (HAS_META) {
-      const rendered = listedInputSchema(z.object(buildTools(schema)[0].inputSchema)) as {
-        properties: Record<string, { default?: unknown }>;
-      };
-      assert.equal(rendered.properties.limit?.default, 25);
-    }
+    const rendered = listedInputSchema(z.object(buildTools(schema)[0].inputSchema)) as {
+      properties: Record<string, { default?: unknown }>;
+    };
+    assert.equal(rendered.properties.limit?.default, 25);
   });
 });
 

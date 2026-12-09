@@ -1201,11 +1201,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
         const { tools } = await client.listTools();
-        // The whole document, not just `properties`: sharing an input type is the
-        // point of the fix, and where the shared copy lands is a zod-version
-        // detail — v3 inlines the first occurrence under `properties`, v4 hoists it
-        // into `definitions` and leaves a `$ref` behind. Either way the relation
-        // filters have to be reachable from the schema a client is handed.
+        // The whole document, not just `properties`: a shared type is hoisted into `definitions`.
         const advertised = JSON.stringify(tools.find((tool) => tool.name === 'tasks')?.inputSchema);
         assert.ok(advertised.includes('runs'));
         assert.ok(advertised.includes('triggers'));
@@ -1217,14 +1213,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
         const { tools } = await client.listTools();
         const advertised = tools.find((tool) => tool.name === 'tasks')?.inputSchema as Record<string, unknown>;
-        // The fallback name for a hoisted anonymous schema is its position, which
-        // carries nothing: an agent reading a `where` argument has to resolve
-        // `#/definitions/__schema7` by hand, fifteen times, with nothing to anchor
-        // any of it to. The GraphQL type name is the meaning, and we have it.
         assert.doesNotMatch(JSON.stringify(advertised), /__schema\d/);
-        // Where a shared type lands is a zod-version detail — v3 inlines it, v4
-        // hoists it — so assert on the entries that exist rather than on there
-        // being any. Every one has to be a type the SDL declares.
         const declared = ['StringFilter', 'TaskFilters', 'RunFilters', 'StepFilters', 'TriggerFilters'];
         const hoisted = (advertised.definitions ?? advertised.$defs ?? {}) as Record<string, unknown>;
         for (const name of Object.keys(hoisted)) {
@@ -1234,14 +1223,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
     });
 
     describe('a filter type reused across columns is rendered once', () => {
-      // The other half of the size story, and the half the cyclic schema above
-      // cannot catch. `StringFilter` has no self-reference, so nothing about it
-      // *forces* a render to share it — the v3 converter did anyway, by pointing
-      // every repeat at the first occurrence, while v4 hoists only what it must and
-      // wrote the type out at all ten columns. Ten columns across six tables is an
-      // ordinary generated CRUD API, and that path rendered its listing at 275 kB
-      // against v3's 149 kB. Naming each input type (see `withName`) is what makes
-      // v4 hoist it too; this test is the guard on that not drifting back.
+      // `StringFilter` has no self-reference, so only its name (`withName`) makes Zod hoist it.
       const columns = ['id', 'name', 'slug', 'status', 'kind', 'owner', 'title', 'body', 'tag', 'note'];
       const schema = buildSchema(/* GraphQL */ `
     input StringFilter {
@@ -1268,15 +1250,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         );
         const { tools } = await client.listTools();
         const advertised = JSON.stringify(tools[0]?.inputSchema);
-        // `startsWith` belongs to `StringFilter` alone, so counting it counts how
-        // many times the type was written out. Where the single copy lives is a
-        // zod-version detail — inline plus back-references on v3, a named
-        // `definitions` entry on v4 — but there has to be exactly one.
+        // `startsWith` belongs to `StringFilter` alone, so counting it counts how many times the type was written out.
         const expansions = advertised.split('"startsWith"').length - 1;
         assert.equal(expansions, 1, `StringFilter was written out ${expansions} times`);
-        // The size that follows from it. Both majors land near 1.3 kB; the path
-        // that expanded per column took the same document to 3.4 kB, and the gap
-        // multiplies with every column and table a real schema adds.
         assert.ok(advertised.length < 2_000, `one filter argument rendered ${advertised.length} bytes`);
         await client.close();
       });
