@@ -4,19 +4,27 @@
  */
 
 import { messageOf } from '../core/errors.ts';
-import { runCli } from './serve.ts';
+import { ExitCode, runCli, stopWithin } from './serve.ts';
 
 // stdout carries the protocol under stdio, so everything for a person goes to stderr.
 const io = { log: (text: string) => console.error(text) };
 
 try {
   const running = await runCli(process.argv.slice(2), process.env, io);
+  let isStopping = false;
   const stop = (): void => {
-    void running?.close().finally(() => process.exit(0));
+    // A second signal while stopping means the person won't wait.
+    if (isStopping) {
+      process.exit(ExitCode.failed);
+    }
+    isStopping = true;
+    if (running) {
+      void stopWithin(running, io.log).then((code) => process.exit(code));
+    }
   };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
 } catch (error) {
   console.error(messageOf(error, 'graphql-mcp: failed to start'));
-  process.exitCode = 1;
+  process.exitCode = ExitCode.failed;
 }

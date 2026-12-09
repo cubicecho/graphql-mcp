@@ -62,9 +62,7 @@ describe('argsToZodShape', () => {
     // has to agree, and say which key was wrong.
     const result = shape.filter.safeParse({ tag: 't', taag: 'typo' });
     assert.equal(result.success, false);
-    // Asserted on the issue, not the sentence: v3 says "Unrecognized key(s) in
-    // object: 'taag'" and v4 says 'Unrecognized key: "taag"', but both carry the
-    // same code and name the key, which is the part an agent needs.
+    // Asserted on the issue's code and key, which an agent needs, not on Zod's wording.
     const issue = result.error?.issues[0] as { code?: string; keys?: string[] } | undefined;
     assert.equal(issue?.code, 'unrecognized_keys');
     assert.deepEqual(issue?.keys, ['taag']);
@@ -394,9 +392,7 @@ describe('nullBranches', () => {
  * The schema behind a field's optional/lazy wrappers, so two references to one
  * input type can be compared by identity.
  *
- * Written against the runtime rather than a Zod version: this package's peer
- * range spans v3 and v4, whose internals differ, but both expose `unwrap()` on
- * the nullability wrappers and `schema` on a lazy node.
+ * Follows `unwrap()` on the nullability wrappers and `schema` on a lazy node.
  */
 function unwrap(schema: unknown): unknown {
   let current = schema as { unwrap?: () => unknown; schema?: unknown };
@@ -502,7 +498,10 @@ describe('inputField', () => {
     // `StringFilter.contains` goes only where it is reached through TaskFilters.
     const rendered = render(
       argsOf('tasks', {
-        inputField: (field, parent) => !(parent.name === 'StringFilter' && field.name === 'eq'),
+        inputField: (field, parent) => {
+          const isStringEquals = parent.name === 'StringFilter' && field.name === 'eq';
+          return !isStringEquals;
+        },
       }),
     );
     assert.doesNotMatch(rendered, /"eq"/);
@@ -518,8 +517,6 @@ describe('inputField', () => {
     // than a throw, which would punish a broad predicate for a type the caller
     // may never have meant to reach.
     const rendered = render(argsOf('tasks', { inputField: (_field, parent) => parent.name !== 'StringFilter' }));
-    // Asserted as the empty shape rather than by name: `withName` is a no-op on
-    // zod 3, so the type has no `definitions` entry to point at there.
     assert.match(rendered, /"properties":\{\}/);
     assert.doesNotMatch(rendered, /"eq"/);
   });

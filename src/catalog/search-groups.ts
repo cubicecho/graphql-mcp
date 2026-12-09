@@ -14,6 +14,7 @@ import {
   isObjectType,
   isUnionType,
 } from 'graphql';
+import { hasOutputFields } from '../core/type-kinds.ts';
 import type { FieldUse, SearchHit } from './search-index.ts';
 
 /** Several hits on one field, ranked as one answer. */
@@ -72,7 +73,9 @@ interface Draft extends Omit<SearchGroup, 'path' | 'arguments'> {
  * @returns The groups, best first.
  */
 export function groupHits(schema: GraphQLSchema, hits: SearchHit[], allowed: RootFieldAllowed): SearchGroup[] {
-  const roots = new Set([schema.getQueryType()?.name, schema.getMutationType()?.name]);
+  const roots = new Set(
+    [schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()].map((root) => root?.name),
+  );
   const drafts = new Map<string, Draft>();
   const credit = (owner: string, field: string | undefined, hit: SearchHit, argument?: string) => {
     const key = field === undefined ? owner : `${owner}.${field}`;
@@ -178,7 +181,7 @@ function shownArguments(args: Set<string>): string[] {
  */
 function returnTypeOf(schema: GraphQLSchema, use: FieldUse): GraphQLNamedType | undefined {
   const type = schema.getType(use.type);
-  if (!(isObjectType(type) || isInterfaceType(type))) {
+  if (!hasOutputFields(type)) {
     return undefined;
   }
   const field = type.getFields()[use.field];
@@ -203,7 +206,7 @@ function entryPaths(schema: GraphQLSchema, allowed: RootFieldAllowed): Map<strin
   }
   for (let i = 0; i < queue.length; i += 1) {
     const type = queue[i];
-    if (!(isObjectType(type) || isInterfaceType(type))) {
+    if (!hasOutputFields(type)) {
       continue;
     }
     const here = paths.get(type.name) ?? [];

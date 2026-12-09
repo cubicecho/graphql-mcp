@@ -28,3 +28,9 @@ export const SEARCH_DEFAULTS: Readonly<{
   /** Answer lines returned when the caller gives no limit: on the benchmark, 15 or 20 found no more than 10. */
   limit: number;
 }> = Object.freeze({ limit: 10 });
+
+/** Calls to a remote GraphQL endpoint: tool calls through the HTTP executor, and introspection by `loadSchema`. */
+export const UPSTREAM_DEFAULTS: Readonly<{
+  /** Seconds a request may take before it is abandoned. */
+  timeoutSeconds: number;
+}> = Object.freeze({ timeoutSeconds: 30 });

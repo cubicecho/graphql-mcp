@@ -126,3 +126,29 @@ describe('createHttpExecutor', () => {
     assert.deepEqual(result, { errors: [{ message: 'nope' }] });
   });
 });
+
+describe('createHttpExecutor time limits', () => {
+  /** A `fetch` that never answers, and rejects when its signal aborts, as the real one does. */
+  const hangingFetch = ((_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    })) as typeof fetch;
+
+  test('reports an endpoint that does not answer within timeoutSeconds', async () => {
+    const exec = createHttpExecutor('http://localhost/graphql', { fetch: hangingFetch, timeoutSeconds: 0.01 });
+
+    const result = await exec({ query: '{ ping }', variables: {} });
+
+    assert.match(result.errors?.[0]?.message ?? '', /did not answer within 0\.01 seconds/);
+  });
+
+  test('stops the request when the call is cancelled', async () => {
+    const exec = createHttpExecutor('http://localhost/graphql', { fetch: hangingFetch });
+    const cancel = new AbortController();
+
+    const pending = exec({ query: '{ ping }', variables: {}, signal: cancel.signal });
+    cancel.abort();
+
+    await assert.rejects(pending, { name: 'AbortError' });
+  });
+});

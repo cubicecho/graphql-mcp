@@ -61,7 +61,7 @@ Query.Page → Page.media(sort, type): [Media] — Media.averageScore, MediaSort
 - A scalar counts toward the field that returns its object, and a deeper field scores a little lower than a shallow one.
 - The best five answers are each followed by a document to run, indented. It passes the arguments the path requires and up to two matched ones as variables, and fills an enum argument with the value that matched. It selects the matched fields, one level down too, and an identifying field such as `id`. A document is shown only if it validates, so an agent can go from search straight to `execute`.
 - Plain substring matches follow the ranked lines, so a fragment such as `urned` still finds `returnedAt`.
-- Root fields the rules refuse are left out, and so are mutations when `allowMutations` is off, as `execute` would refuse them.
+- Root fields the rules refuse are left out, and so are subscription fields, and mutations when `allowMutations` is off, as `execute` would refuse them.
 
 Names split at case changes and underscores, so `availableCopies` matches "copies". A match counts most in a name, then in a type, then in a parent type or argument name, then in a description.
 

@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { introspectionFromSchema, printSchema } from 'graphql';
 import { makeTodoSchema, TODO_SDL } from '../core/fixtures.test.ts';
 import { loadSchema } from './load-schema.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'graphql-mcp-load-'));
+let dir = '';
+
+before(() => {
+  dir = mkdtempSync(join(tmpdir(), 'graphql-mcp-load-'));
+});
+
+after(() => rmSync(dir, { recursive: true, force: true }));
 
 /**
  * Writes a file into the suite's temporary folder.
@@ -80,5 +86,41 @@ describe('loadSchema', () => {
   test('reports a failing status', async () => {
     const { fetch } = fakeFetch({}, 401);
     await assert.rejects(loadSchema('https://api.example.com/graphql', { fetch }), /responded 401/);
+  });
+
+  test('names the endpoint that does not answer within timeoutSeconds', async () => {
+    const hanging = ((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      })) as typeof fetch;
+
+    const loading = loadSchema('http://localhost/graphql', { fetch: hanging, timeoutSeconds: 0.01 });
+
+    await assert.rejects(
+      loading,
+      /^Error: graphql-mcp: introspecting http:\/\/localhost\/graphql failed: it did not answer/,
+    );
+  });
+
+  test('names the endpoint whose answer is not JSON', async () => {
+    const html = (async () => new Response('<html>Sign in</html>', { status: 200 })) as typeof fetch;
+
+    const loading = loadSchema('http://localhost/graphql', { fetch: html });
+
+    await assert.rejects(loading, /graphql-mcp: http:\/\/localhost\/graphql did not give JSON/);
+  });
+
+  test('names the file that is not JSON', async () => {
+    const path = join(dir, 'broken.json');
+    writeFileSync(path, '{ not json');
+
+    await assert.rejects(loadSchema(path), new RegExp(`graphql-mcp: ${path} did not give JSON`));
+  });
+
+  test('names the file that is not SDL', async () => {
+    const path = join(dir, 'broken.graphql');
+    writeFileSync(path, 'type {');
+
+    await assert.rejects(loadSchema(path), new RegExp(`graphql-mcp: ${path} is not a schema in SDL`));
   });
 });

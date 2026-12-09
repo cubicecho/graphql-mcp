@@ -10,7 +10,6 @@
  */
 
 import {
-  type GraphQLField,
   type GraphQLInterfaceType,
   type GraphQLNamedType,
   type GraphQLObjectType,
@@ -25,6 +24,7 @@ import {
   isUnionType,
 } from 'graphql';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
+import type { AnyGraphQLField } from '../core/types.ts';
 import { defaultJsonOf } from '../input/zod-schema.ts';
 
 /**
@@ -212,8 +212,7 @@ function joinFields(fields: readonly ReturnedField[], schema: GraphQLSchema | un
  * @param field - A field of an object or interface type.
  * @returns Those arguments, in declared order; empty when the field can be selected as it stands.
  */
-// biome-ignore lint/suspicious/noExplicitAny: a field's source/context types are irrelevant to its arguments
-function requiredArguments(field: GraphQLField<any, any>) {
+function requiredArguments(field: AnyGraphQLField) {
   // `defaultJsonOf`, not `arg.defaultValue`: graphql 17 leaves that unset for an SDL default.
   return field.args.filter((arg) => isNonNullType(arg.type) && defaultJsonOf(arg) === undefined);
 }

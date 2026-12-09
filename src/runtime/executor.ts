@@ -10,6 +10,8 @@
  */
 
 import { execute, type GraphQLSchema, parse } from 'graphql';
+import { MS_PER_SECOND } from '../core/consts.ts';
+import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
 import type { GraphqlExecutor, GraphqlResult } from '../core/types.ts';
 
 /** Options for {@link createLocalExecutor}. */
@@ -54,6 +56,55 @@ export interface HttpExecutorOptions {
   headers?: Record<string, string> | ((context: unknown) => Record<string, string>);
   /** Override the `fetch` implementation (defaults to the global `fetch`). */
   fetch?: typeof fetch;
+  /**
+   * Seconds a call may take before it is abandoned with an error.
+   *
+   * @defaultValue `UPSTREAM_DEFAULTS.timeoutSeconds`
+   */
+  timeoutSeconds?: number;
+}
+
+/** What a JSON POST to an endpoint is sent with. */
+export interface PostJsonOptions {
+  /** Request headers beside the JSON content type. */
+  headers?: Record<string, string>;
+  /** The `fetch` to send it with. */
+  fetch?: typeof fetch;
+  /** Aborts the request. */
+  signal?: AbortSignal;
+  /** Seconds before the request is abandoned. */
+  timeoutSeconds?: number;
+}
+
+/**
+ * POSTs a JSON body to an endpoint, abandoning it after a time limit or when `signal` aborts.
+ *
+ * @param endpoint - The URL.
+ * @param body - The value to send as JSON.
+ * @param options - Headers, `fetch`, the cancel signal and the time limit.
+ * @returns The response.
+ * @throws A `TimeoutError` past the time limit, an `AbortError` when `signal` aborts, or what `fetch` throws.
+ */
+export function postJson(endpoint: string, body: unknown, options: PostJsonOptions = {}): Promise<Response> {
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const timeoutMs = (options.timeoutSeconds ?? UPSTREAM_DEFAULTS.timeoutSeconds) * MS_PER_SECOND;
+  const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])];
+  return doFetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', ...options.headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.any(signals),
+  });
+}
+
+/**
+ * Tells whether an error is a request abandoned for taking too long.
+ *
+ * @param error - What a `fetch` threw.
+ * @returns `true` for the `TimeoutError` that `AbortSignal.timeout` raises.
+ */
+export function isTimeout(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TimeoutError';
 }
 
 /**
@@ -61,19 +112,27 @@ export interface HttpExecutorOptions {
  * `{ query, variables, operationName }` body) and returns the parsed JSON.
  *
  * @param endpoint - The GraphQL endpoint URL.
- * @param options - Header and `fetch` overrides.
+ * @param options - Header, `fetch` and time-limit overrides.
  * @returns The executor, which resolves with a single-error result when the response is not OK, not JSON or not a
- * GraphQL response.
+ * GraphQL response, or the endpoint does not answer in time.
  */
 export function createHttpExecutor(endpoint: string, options: HttpExecutorOptions = {}): GraphqlExecutor {
-  const doFetch = options.fetch ?? globalThis.fetch;
-  return async ({ query, variables, operationName, context }) => {
-    const extra = typeof options.headers === 'function' ? options.headers(context) : options.headers;
-    const response = await doFetch(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json', ...extra },
-      body: JSON.stringify({ query, variables, operationName }),
-    });
+  const timeoutSeconds = options.timeoutSeconds ?? UPSTREAM_DEFAULTS.timeoutSeconds;
+  return async ({ query, variables, operationName, context, signal }) => {
+    const headers = typeof options.headers === 'function' ? options.headers(context) : options.headers;
+    let response: Response;
+    try {
+      response = await postJson(
+        endpoint,
+        { query, variables, operationName },
+        { headers, fetch: options.fetch, signal, timeoutSeconds },
+      );
+    } catch (error) {
+      if (isTimeout(error)) {
+        return failure(`GraphQL endpoint did not answer within ${timeoutSeconds} seconds.`);
+      }
+      throw error;
+    }
     if (!response.ok) {
       return failure(`GraphQL endpoint responded ${response.status} ${response.statusText}`);
     }

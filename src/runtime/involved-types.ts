@@ -130,5 +130,6 @@ function typesInScope(node: ASTNode, typeInfo: TypeInfo): GraphQLNamedType[] {
  * @returns `false` for introspection types and the built-in scalars.
  */
 function isApiType(type: GraphQLNamedType): boolean {
-  return !(isIntrospectionType(type) || isSpecifiedScalarType(type) || type.name.startsWith('__'));
+  const isGraphqlOwn = isIntrospectionType(type) || isSpecifiedScalarType(type) || type.name.startsWith('__');
+  return !isGraphqlOwn;
 }

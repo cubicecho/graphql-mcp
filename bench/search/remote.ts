@@ -40,7 +40,8 @@ function fromEndpoint(endpoint: string): () => Promise<GraphQLSchema> {
  * @returns True when `body.data.__schema` is an object; `buildClientSchema` checks the rest.
  */
 function hasIntrospection(body: unknown): body is { data: IntrospectionQuery } {
-  if (typeof body !== 'object' || body === null || !('data' in body)) {
+  const hasData = typeof body === 'object' && body !== null && 'data' in body;
+  if (!hasData) {
     return false;
   }
   const { data } = body;

@@ -541,7 +541,12 @@ function registerGeneratedTool(
       }
       const result = await runWithContext(
         executor,
-        { query: descriptor.query, variables: mapped.variables, operationName: descriptor.operationName },
+        {
+          query: descriptor.query,
+          variables: mapped.variables,
+          operationName: descriptor.operationName,
+          signal: extra.mcpReq.signal,
+        },
         () => resolveContext(context, extra),
       );
       return toCallToolResult(result, maxChars, descriptor.pageHint);

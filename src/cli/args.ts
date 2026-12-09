@@ -47,6 +47,9 @@ export const HEADERS_FILE_ENV = 'GRAPHQL_MCP_HEADERS_FILE';
 /** The port the HTTP transport listens on by default. */
 export const DEFAULT_PORT = 3000;
 
+/** The highest TCP port. */
+const MAX_PORT = 65_535;
+
 /** The interface the HTTP transport listens on by default: this machine only. */
 export const DEFAULT_HOST = '127.0.0.1';
 
@@ -186,8 +189,8 @@ function portOf(value: string | undefined): number {
     return DEFAULT_PORT;
   }
   const port = Number(value);
-  if (!/^\d+$/.test(value) || port > 65_535) {
-    throw packageError(`--port must be a number from 0 to 65535; got "${value}".`);
+  if (!/^\d+$/.test(value) || port > MAX_PORT) {
+    throw packageError(`--port must be a number from 0 to ${MAX_PORT}; got "${value}".`);
   }
   return port;
 }

@@ -107,6 +107,25 @@ for (const [era, connectEra] of BOTH_ERAS) {
         await client.close();
       });
 
+      test('passes the MCP request signal to the executor', async () => {
+        const { schema, root } = makeTodoSchema();
+        const local = createLocalExecutor(schema, { rootValue: root });
+        const signals: Array<AbortSignal | undefined> = [];
+        const server = createMcpServer({
+          schema,
+          executor: (request) => {
+            signals.push(request.signal);
+            return local(request);
+          },
+        });
+        const client = await connect(server);
+
+        await client.callTool({ name: 'todo', arguments: { id: 'todo-1' } });
+        await client.close();
+
+        assert.ok(signals[0] instanceof AbortSignal);
+      });
+
       test('calling a query tool runs the operation and returns data', async () => {
         const { schema, root } = makeTodoSchema();
         const server = createMcpServer({
@@ -778,40 +797,45 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // `params.arguments` is optional in the MCP schema, and a field taking no
       // arguments gives a client nothing to put there — so this is the natural call,
       // not a malformed one. SDK 1 rejected it; SDK 2 hands the schema `{}`.
-      test('a no-argument tool is callable with no arguments at all', async () => {
+      test('a no-argument tool is callable with no arguments at all', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const result = parseResult(await client.callTool({ name: 'schedule' }));
         assert.notEqual(result.isError, true, JSON.stringify(result));
         assert.deepEqual(result.data, { schedule: null });
       });
 
-      test('so is a tool whose arguments are all optional', async () => {
+      test('so is a tool whose arguments are all optional', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const result = parseResult(await client.callTool({ name: 'tasks' }));
         assert.notEqual(result.isError, true, JSON.stringify(result));
         assert.deepEqual(result.data, { tasks: null });
       });
 
-      test('arguments that are sent still reach the operation', async () => {
+      test('arguments that are sent still reach the operation', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const result = parseResult(await client.callTool({ name: 'tasks', arguments: { limit: 3 } }));
         assert.notEqual(result.isError, true, JSON.stringify(result));
       });
 
-      test('a request that is not a tool call passes through untouched', async () => {
+      test('a request that is not a tool call passes through untouched', async (t) => {
         const client = await connect(server());
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((tool) => tool.name).sort(), ['schedule', 'tasks']);
       });
 
       // `prompts/get` had the same shape of bug under SDK 1: a prompt registered
       // with an empty argument schema was uncallable by a client that sent nothing.
-      test('a prompt with an empty argument schema is gettable with no arguments at all', async () => {
+      test('a prompt with an empty argument schema is gettable with no arguments at all', async (t) => {
         const mcp = server();
         mcp.registerPrompt('triage', { title: 'Triage', description: 'How to triage a task.', argsSchema: {} }, () => ({
           messages: [{ role: 'user', content: { type: 'text', text: 'Triage it.' } }],
         }));
         const client = await connect(mcp);
+        t.after(() => client.close());
         const result = await client.getPrompt({ name: 'triage' });
         assert.equal(result.messages.length, 1);
       });
@@ -1043,13 +1067,15 @@ for (const [era, connectEra] of BOTH_ERAS) {
       // capability once a transport is attached, so a prompt added after `connect`
       // answers `prompts/get` while the capabilities told the client there were none —
       // and a client that reads capabilities never asks.
-      test('a prompt registered in the hook is advertised in the capabilities', async () => {
+      test('a prompt registered in the hook is advertised in the capabilities', async (t) => {
         const client = await connect(factory(addPrompt)());
+        t.after(() => client.close());
         assert.ok(client.getServerCapabilities()?.prompts, 'prompts capability was not advertised');
       });
 
-      test('and the client can fetch it', async () => {
+      test('and the client can fetch it', async (t) => {
         const client = await connect(factory(addPrompt)());
+        t.after(() => client.close());
         const { prompts } = await client.listPrompts();
         assert.deepEqual(
           prompts.map((prompt) => prompt.name),
@@ -1057,14 +1083,16 @@ for (const [era, connectEra] of BOTH_ERAS) {
         );
       });
 
-      test('the hook runs once per server the factory mints', async () => {
+      test('the hook runs once per server the factory mints', async (t) => {
         let calls = 0;
         const build = factory((server) => {
           calls += 1;
           addPrompt(server);
         });
         const first = await connect(build());
+        t.after(() => first.close());
         const second = await connect(build());
+        t.after(() => second.close());
         assert.equal(calls, 2);
         assert.equal((await first.listPrompts()).prompts.length, 1);
         assert.equal((await second.listPrompts()).prompts.length, 1);
@@ -1077,8 +1105,9 @@ for (const [era, connectEra] of BOTH_ERAS) {
 
       const names = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
 
-      test('a tool registered in the hook is listed alongside the generated ones', async () => {
+      test('a tool registered in the hook is listed alongside the generated ones', async (t) => {
         const client = await connect(factory((server) => registerTool(server, 'ping'))());
+        t.after(() => client.close());
         assert.deepEqual(await names(client), ['ping', 'tasks']);
       });
 
@@ -1165,10 +1194,11 @@ for (const [era, connectEra] of BOTH_ERAS) {
     }
   `);
 
-      test('the whole listing is something a client can actually read', async () => {
+      test('the whole listing is something a client can actually read', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         const size = JSON.stringify(tools).length;
         // The bound is the order of magnitude, not the byte: four tables render at
@@ -1177,35 +1207,26 @@ for (const [era, connectEra] of BOTH_ERAS) {
         assert.ok(size < 20_000, `tools/list rendered ${size} bytes`);
       });
 
-      test('and the relation filters are still there to be used', async () => {
+      test('and the relation filters are still there to be used', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+        t.after(() => client.close());
         const { tools } = await client.listTools();
-        // The whole document, not just `properties`: sharing an input type is the
-        // point of the fix, and where the shared copy lands is a zod-version
-        // detail — v3 inlines the first occurrence under `properties`, v4 hoists it
-        // into `definitions` and leaves a `$ref` behind. Either way the relation
-        // filters have to be reachable from the schema a client is handed.
+        // The whole document, not just `properties`: a shared type is hoisted into `definitions`.
         const advertised = JSON.stringify(tools.find((tool) => tool.name === 'tasks')?.inputSchema);
         assert.ok(advertised.includes('runs'));
         assert.ok(advertised.includes('triggers'));
       });
 
-      test('a shared filter is named after its GraphQL type, not by position', async () => {
+      test('a shared filter is named after its GraphQL type, not by position', async (t) => {
         const client = await connect(
           createMcpServer({ schema, executor: createLocalExecutor(schema), name: 't', version: '0' }),
         );
+        t.after(() => client.close());
         const { tools } = await client.listTools();
         const advertised = tools.find((tool) => tool.name === 'tasks')?.inputSchema as Record<string, unknown>;
-        // The fallback name for a hoisted anonymous schema is its position, which
-        // carries nothing: an agent reading a `where` argument has to resolve
-        // `#/definitions/__schema7` by hand, fifteen times, with nothing to anchor
-        // any of it to. The GraphQL type name is the meaning, and we have it.
         assert.doesNotMatch(JSON.stringify(advertised), /__schema\d/);
-        // Where a shared type lands is a zod-version detail — v3 inlines it, v4
-        // hoists it — so assert on the entries that exist rather than on there
-        // being any. Every one has to be a type the SDL declares.
         const declared = ['StringFilter', 'TaskFilters', 'RunFilters', 'StepFilters', 'TriggerFilters'];
         const hoisted = (advertised.definitions ?? advertised.$defs ?? {}) as Record<string, unknown>;
         for (const name of Object.keys(hoisted)) {
@@ -1215,14 +1236,7 @@ for (const [era, connectEra] of BOTH_ERAS) {
     });
 
     describe('a filter type reused across columns is rendered once', () => {
-      // The other half of the size story, and the half the cyclic schema above
-      // cannot catch. `StringFilter` has no self-reference, so nothing about it
-      // *forces* a render to share it — the v3 converter did anyway, by pointing
-      // every repeat at the first occurrence, while v4 hoists only what it must and
-      // wrote the type out at all ten columns. Ten columns across six tables is an
-      // ordinary generated CRUD API, and that path rendered its listing at 275 kB
-      // against v3's 149 kB. Naming each input type (see `withName`) is what makes
-      // v4 hoist it too; this test is the guard on that not drifting back.
+      // `StringFilter` has no self-reference, so only its name (`withName`) makes Zod hoist it.
       const columns = ['id', 'name', 'slug', 'status', 'kind', 'owner', 'title', 'body', 'tag', 'note'];
       const schema = buildSchema(/* GraphQL */ `
     input StringFilter {
@@ -1249,15 +1263,9 @@ ${columns.map((column) => `      ${column}: StringFilter`).join('\n')}
         );
         const { tools } = await client.listTools();
         const advertised = JSON.stringify(tools[0]?.inputSchema);
-        // `startsWith` belongs to `StringFilter` alone, so counting it counts how
-        // many times the type was written out. Where the single copy lives is a
-        // zod-version detail — inline plus back-references on v3, a named
-        // `definitions` entry on v4 — but there has to be exactly one.
+        // `startsWith` belongs to `StringFilter` alone, so counting it counts how many times the type was written out.
         const expansions = advertised.split('"startsWith"').length - 1;
         assert.equal(expansions, 1, `StringFilter was written out ${expansions} times`);
-        // The size that follows from it. Both majors land near 1.3 kB; the path
-        // that expanded per column took the same document to 3.4 kB, and the gap
-        // multiplies with every column and table a real schema adds.
         assert.ok(advertised.length < 2_000, `one filter argument rendered ${advertised.length} bytes`);
         await client.close();
       });

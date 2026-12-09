@@ -148,7 +148,33 @@ export function buildOperationTools(
   }
 
   const separated = separateOperations(merged);
-  return definitions.map((definition) => toDescriptor(schema, definition, separated[definition.name.value], options));
+  const descriptors = definitions.map((definition) =>
+    toDescriptor(schema, definition, separated[definition.name.value], options),
+  );
+  assertUniqueNames(descriptors, definitions);
+  return descriptors;
+}
+
+/**
+ * Checks that no two operations became the same tool name once cased.
+ *
+ * @param descriptors - The tools, in the order of `definitions`.
+ * @param definitions - The operations they were built from.
+ * @throws When two operations share a tool name, naming both operations.
+ */
+function assertUniqueNames(descriptors: readonly ToolDescriptor[], definitions: readonly NamedOperation[]): void {
+  const firstWithName = new Map<string, string>();
+  descriptors.forEach((descriptor, i) => {
+    const operation = definitions[i].name.value;
+    const earlier = firstWithName.get(descriptor.name);
+    if (earlier !== undefined) {
+      throw packageError(
+        `operations '${earlier}' and '${operation}' both become the tool '${descriptor.name}'. ` +
+          "Rename one, or keep the names as written with `nameCase: 'preserve'`.",
+      );
+    }
+    firstWithName.set(descriptor.name, operation);
+  });
 }
 
 /** An operation {@link assertUsable} has passed: it has a name. */
