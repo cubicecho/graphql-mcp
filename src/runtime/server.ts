@@ -7,9 +7,10 @@
  * plain servers from it; {@link createMcpServerFactory} gives `@cubicecho/mcp-host` a factory, which is how
  * extensions get installed and how both protocol eras are served.
  *
- * A descriptor's {@link ToolDescriptor.outputSchema} is deliberately not registered with the SDK, because registering
- * it obliges the handler to return matching `structuredContent`, and a resolver error leaves `data` partially null, so
- * a conforming result cannot be promised.
+ * A descriptor's {@link ToolDescriptor.outputSchema} is registered with the SDK only under the `structuredContent`
+ * option, because a registered schema obliges every non-error result to carry matching `structuredContent`. So it is
+ * registered as the whole result envelope, an object even for a list field, with `data` deep-nullable, since a partial
+ * result is validated and may hold `null` anywhere (`output/result-schema.ts`).
  */
 
 import {
@@ -34,7 +35,8 @@ import { isRecord } from '../core/values.ts';
 import { VERSION } from '../core/version.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { gatedInput } from '../input/gated-input.ts';
-import { runWithContext, toCallToolResult } from '../output/result.ts';
+import { runWithContext, toCallToolResult, toStructuredResult } from '../output/result.ts';
+import { resultEnvelopeSchema } from '../output/result-schema.ts';
 import { createLocalExecutor } from './executor.ts';
 import { checkArguments, ErrorCode } from './handlers.ts';
 import { buildMetaTools, type MetaToolsOptions } from './meta.ts';
@@ -60,6 +62,12 @@ export interface CustomTool {
   inputSchema?: ZodShape;
   /** Behaviour hints such as `readOnlyHint`. */
   annotations?: ToolAnnotations;
+  /**
+   * What the result's `data` holds, as a Zod schema. Under the `structuredContent` option it is registered inside the
+   * result envelope, so the handler must then answer with `structuredContent`, as {@link toStructuredResult} does.
+   * Ignored without the option, and a tool without one registers no output schema.
+   */
+  outputSchema?: AnyZodType;
   /** Answers a call with the validated arguments and the SDK's per-request context. */
   handler: ToolHandler;
 }
@@ -167,6 +175,15 @@ export interface CreateMcpServerOptions extends BuildToolsOptions {
    * fetch handlers; {@link createServerFactory} mints plain servers and refuses this option.
    */
   extensions?: readonly McpExtension[];
+  /**
+   * Registers each generated and operation tool's result envelope as its output schema, and answers every call that is
+   * not an error with that envelope as `structuredContent` beside the text body. `data` is deep-nullable in the
+   * registered schema, because a partial result may hold `null` anywhere. A custom tool takes part only when it
+   * declares an {@link CustomTool.outputSchema}; the meta tools never do.
+   *
+   * @defaultValue `RESULT_DEFAULTS.structuredContent`
+   */
+  structuredContent?: boolean;
 }
 
 /**
@@ -279,6 +296,7 @@ interface PreparedServer {
   executor: GraphqlExecutor;
   customTools: CustomTool[];
   maxChars: number;
+  structuredContent: boolean;
   metaOptions: MetaToolsOptions | null;
   /** Built once here rather than per server, because building it costs ten times a search. */
   searchIndex: SearchIndex | undefined;
@@ -311,6 +329,7 @@ function prepareServer(options: CreateMcpServerOptions): PreparedServer {
     executor: options.executor ?? createLocalExecutor(schema),
     customTools: options.tools ?? [],
     maxChars: options.maxChars ?? RESULT_DEFAULTS.maxChars,
+    structuredContent: options.structuredContent ?? RESULT_DEFAULTS.structuredContent,
     metaOptions,
     searchIndex:
       metaOptions && (metaOptions.tools ?? ['search']).includes('search') ? buildSearchIndex(schema) : undefined,
@@ -332,7 +351,8 @@ function populate(
   context: unknown | ContextFactory,
   selection: ToolSelection | undefined,
 ): void {
-  const { schema, descriptors, executor, customTools, maxChars, metaOptions, searchIndex } = prepared;
+  const { schema, descriptors, executor, customTools, maxChars, structuredContent, metaOptions, searchIndex } =
+    prepared;
   const offers = offeredBy(selection);
   // Built per server: `execute` closes over this server's GraphQL context.
   const metaTools = metaOptions
@@ -356,11 +376,12 @@ function populate(
       executor,
       context,
       maxChars,
+      structuredContent,
     });
   }
   for (const tool of byName.values()) {
     if (offers(tool.name)) {
-      registerCustomTool(server, tool, maxChars);
+      registerCustomTool(server, tool, maxChars, structuredContent);
     }
   }
   runServerDecorator(server, prepared.decorateServer);
@@ -492,6 +513,13 @@ export interface RegisterGraphqlToolsOptions {
    * @defaultValue `RESULT_DEFAULTS.maxChars`
    */
   maxChars?: number;
+  /**
+   * Registers each tool's result envelope as its output schema and answers with `structuredContent`, as
+   * {@link CreateMcpServerOptions.structuredContent} does.
+   *
+   * @defaultValue `RESULT_DEFAULTS.structuredContent`
+   */
+  structuredContent?: boolean;
 }
 
 /**
@@ -503,7 +531,13 @@ export interface RegisterGraphqlToolsOptions {
  */
 export function registerGraphqlTools(
   server: McpServer,
-  { descriptors, executor, context, maxChars = RESULT_DEFAULTS.maxChars }: RegisterGraphqlToolsOptions,
+  {
+    descriptors,
+    executor,
+    context,
+    maxChars = RESULT_DEFAULTS.maxChars,
+    structuredContent = RESULT_DEFAULTS.structuredContent,
+  }: RegisterGraphqlToolsOptions,
 ): void {
   for (const descriptor of descriptors) {
     registerGeneratedTool(server, {
@@ -512,6 +546,7 @@ export function registerGraphqlTools(
       executor,
       context,
       maxChars,
+      structuredContent,
     });
   }
 }
@@ -524,6 +559,8 @@ interface GeneratedTool {
   executor: GraphqlExecutor;
   context: unknown | ContextFactory;
   maxChars: number;
+  /** Whether the tool registers its envelope as an output schema and answers with `structuredContent`. */
+  structuredContent: boolean;
 }
 
 /**
@@ -535,14 +572,16 @@ interface GeneratedTool {
  */
 function registerGeneratedTool(
   server: McpServer,
-  { descriptor, input, executor, context, maxChars }: GeneratedTool,
+  { descriptor, input, executor, context, maxChars, structuredContent }: GeneratedTool,
 ): void {
+  const answer = structuredContent ? toStructuredResult : toCallToolResult;
   server.registerTool(
     descriptor.name,
     {
       title: descriptor.title,
       description: descriptor.description,
       inputSchema: gatedInput(input),
+      ...(structuredContent ? { outputSchema: envelopeOf(descriptor) } : {}),
       annotations: descriptor.annotations,
     },
     async (sent: unknown, extra: ServerContext) => {
@@ -564,7 +603,7 @@ function registerGeneratedTool(
         },
         () => resolveContext(context, extra),
       );
-      return toCallToolResult(result, maxChars, descriptor.pageHint);
+      return answer(result, maxChars, descriptor.pageHint);
     },
   );
 }
@@ -677,15 +716,55 @@ function cachedInput(cache: WeakMap<ZodShape, AnyZodType>, shape: ZodShape, buil
   return schema;
 }
 
+/** The registered output schema of each descriptor or custom tool, built once and reused by every server. */
+const envelopes = new WeakMap<ToolDescriptor | CustomTool, AnyZodType>();
+
+/**
+ * Gives the result envelope schema a tool registers, building it on first use.
+ *
+ * @param tool - A descriptor, or a custom tool that declares an output schema.
+ * @returns The cached envelope schema.
+ */
+function envelopeOf(tool: ToolDescriptor | CustomTool): AnyZodType {
+  const cached = envelopes.get(tool);
+  if (cached) {
+    return cached;
+  }
+  const envelope = resultEnvelopeSchema(dataSchemaOf(tool));
+  envelopes.set(tool, envelope);
+  return envelope;
+}
+
+/**
+ * What a tool's result `data` holds, before it is made deep-nullable. A descriptor's `outputSchema` describes the
+ * value under its `dataKey` (the root field of a generated tool or of a one-root operation tool), so it is placed under
+ * that key; without a key, as for a custom tool or an operation with several root fields, it describes `data` itself.
+ *
+ * @param tool - A descriptor, or a custom tool that declares an output schema.
+ * @returns The schema of `data`.
+ */
+function dataSchemaOf(tool: ToolDescriptor | CustomTool): AnyZodType {
+  const described = tool.outputSchema ?? z.unknown();
+  const dataKey = 'dataKey' in tool ? tool.dataKey : undefined;
+  return dataKey === undefined ? described : z.object({ [dataKey]: described });
+}
+
 /**
  * Registers a user-supplied tool on a server, checking its arguments in the same envelope as a generated tool's.
  *
  * @param server - The MCP server to register the tool on.
  * @param tool - The tool to register.
  * @param maxChars - Character budget for a rejected call's error body.
+ * @param structuredContent - Whether a tool that declares an output schema registers its envelope.
  */
-function registerCustomTool(server: McpServer, tool: CustomTool, maxChars: number): void {
-  const config = { title: tool.title, description: tool.description, annotations: tool.annotations };
+function registerCustomTool(server: McpServer, tool: CustomTool, maxChars: number, structuredContent: boolean): void {
+  const outputSchema = structuredContent && tool.outputSchema ? envelopeOf(tool) : undefined;
+  const config = {
+    title: tool.title,
+    description: tool.description,
+    annotations: tool.annotations,
+    ...(outputSchema ? { outputSchema } : {}),
+  };
   if (tool.inputSchema === undefined) {
     server.registerTool(tool.name, config, async (extra: ServerContext) => tool.handler({}, extra));
     return;

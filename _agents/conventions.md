@@ -121,7 +121,8 @@ that touch a change before making it, and keep them true. What always holds is l
   `argsToZodShape`'s NonNull ⇒ required is still right for a field argument,
   which never carries a variable default); and `outputSchema` comes from the
   document's own selection set (`selection-output-schema.ts`, #24) rather than
-  from `selectionDepth`. Descriptions come from
+  from `selectionDepth`, with `dataKey` set to the root's response key when the
+  schema is unwrapped to one root field. Descriptions come from
   `#` comments via `loc.startToken.prev` — a lexer detail, not documented
   graphql-js surface, so a `noLocation` document degrades to a generic summary
   rather than crashing. Input types are **not** deduplicated across operations;
@@ -358,6 +359,17 @@ that touch a change before making it, and keep them true. What always holds is l
   `implementationsOf` and `implementationFields` (`selection.ts`), which both
   modules walk; a test in `output-schema.test.ts` compares the two path by path,
   with and without interface expansion.
+- **A registered output schema is the deep-nullable envelope, and only on request.**
+  Registering a schema makes the SDK demand `structuredContent` on every result
+  without `isError`, and refuse the call when it does not match. So it is opt-in
+  (`structuredContent`), always attached once on, an object envelope (a list
+  field's value is an array), and deep-nullable (a partial result is validated and
+  a server may null any field it failed on). `structuredContent` is parsed back
+  from the text body, so truncation cannot make the two disagree.
+  `dataSchemaOf` (`runtime/server.ts`) is the one place that turns a descriptor's
+  `outputSchema` into the schema of `data`: under `dataKey` when set. The meta
+  tools register none: three answer in prose, and `execute`'s `data` depends on
+  the document, so its schema would say nothing.
 - **`selection-output-schema.ts` walks a document, not a type (#24).** An
   operation tool's `outputSchema` collects fields per concrete type the way
   graphql-js executes them, and types with the same collected fields share one

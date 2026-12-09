@@ -41,7 +41,7 @@ import {
   type ZodShapeOptions,
 } from '../input/zod-schema.ts';
 import { paginationHint } from '../output/pagination.ts';
-import { buildSelectionOutputSchema } from '../output/selection-output-schema.ts';
+import { buildSelectionOutputSchema, unwrappedRootKey } from '../output/selection-output-schema.ts';
 import { kindOf } from './operation.ts';
 import {
   annotationsFor,
@@ -333,6 +333,7 @@ function toDescriptor(
     }),
     inputSchema: toInputSchema(args, variables, options, nullBranches),
     outputSchema: buildSelectionOutputSchema(schema, definition, document, options.scalars),
+    dataKey: unwrappedRootKey(schema, definition, document),
     // `byName` reads the *operation* name here, which is a better signal than a
     // generated field name: the author chose it.
     annotations: annotationsFor(kind, operationName, title, options.mutationHints),

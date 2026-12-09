@@ -2,6 +2,10 @@
 
 Add a tool of your own or replace a generated one with `tools`, and register prompts and resources on every server with `decorateServer`.
 
+- [Custom tools](#custom-tools)
+- [Structured content](#structured-content)
+- [Prompts and resources](#prompts-and-resources)
+
 ## Custom tools
 
 A `tools` entry with the name of a generated tool, an operation or a meta tool replaces it.
@@ -63,6 +67,29 @@ export const server = createMcpServer({
 ```
 
 `runExecutor` turns a thrown error into an `{ errors }` result, and `toCallToolResult` makes the [envelope](results.md), truncated to 50,000 characters unless given another budget. `text` makes a plain text result.
+
+## Structured content
+
+Under the server's [`structuredContent`](results.md#structured-content) option, a custom tool that declares an `outputSchema`, the Zod schema of its `data`, lists the envelope around it. Its handler must then answer with `structuredContent`, which `toStructuredResult` adds; a result without it is turned into an error by the SDK. A tool without `outputSchema` is unchanged.
+
+```ts
+import { createMcpServer, toStructuredResult } from '@cubicecho/graphql-mcp';
+import { z } from 'zod';
+import { schema } from './schema.js';
+
+export const server = createMcpServer({
+  schema,
+  structuredContent: true,
+  tools: [
+    {
+      name: 'count_todos',
+      description: 'How many todos there are.',
+      outputSchema: z.object({ count: z.number() }),
+      handler: async () => toStructuredResult({ data: { count: 3 } }),
+    },
+  ],
+});
+```
 
 ## Prompts and resources
 

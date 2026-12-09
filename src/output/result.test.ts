@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { RESULT_DEFAULTS } from '../core/defaults.ts';
 import { bodyOf, payloadOf } from '../core/fixtures.test.ts';
-import { clamp, invalidDocumentResult, runExecutor, type TruncationRecord, text, toCallToolResult } from './result.ts';
+import {
+  clamp,
+  invalidDocumentResult,
+  runExecutor,
+  type TruncationRecord,
+  text,
+  toCallToolResult,
+  toStructuredResult,
+} from './result.ts';
 
 describe('toCallToolResult failure signalling', () => {
   test('does not mark a clean result as an error', () => {
@@ -468,5 +476,31 @@ describe('invalidDocumentResult', () => {
     assert.match(out, /Types involved:\nenum Small \{/);
     assert.doesNotMatch(out, /type Big/);
     assert.match(out, /Also involved, left out for size: Big\. Look it up\.$/);
+  });
+});
+
+describe('toStructuredResult', () => {
+  test('attaches the parsed text body as structuredContent', () => {
+    const result = toStructuredResult({ data: { todo: { id: '1' } } });
+
+    assert.deepEqual(result.structuredContent, payloadOf(result));
+  });
+
+  test('attaches the clamped body when the result is truncated', () => {
+    const result = toStructuredResult({ data: { ids: Array.from({ length: 100 }, (_, index) => index) } }, 120);
+
+    assert.deepEqual(result.structuredContent, payloadOf(result));
+  });
+
+  test('carries a value JSON rewrites as the JSON the text holds', () => {
+    const result = toStructuredResult({ data: { at: new Date(0) } });
+
+    assert.deepEqual(result.structuredContent, { data: { at: '1970-01-01T00:00:00.000Z' } });
+  });
+
+  test('attaches nothing to an error result', () => {
+    const result = toStructuredResult({ errors: [{ message: 'down' }] });
+
+    assert.equal(result.structuredContent, undefined);
   });
 });

@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { CLI_DEFAULTS } from '../core/defaults.ts';
+import { CLI_DEFAULTS, RESULT_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 
 /** Which tools the command serves: the four schema-exploration tools, one tool per root field, or both. */
@@ -28,6 +28,8 @@ export interface CliConfig {
   allowMutations: boolean;
   /** Which tools to serve. */
   surface: Surface;
+  /** Whether generated tools list a typed result envelope and answer with `structuredContent`. */
+  structuredContent: boolean;
   /** Which transport to serve over. */
   transport: Transport;
   /** The interface the HTTP transport listens on. */
@@ -60,6 +62,8 @@ Options:
   --allow-mutations       Let tools run mutations (refused by default)
   --surface <surface>     meta (default): 4 tools to search, read and run the schema
                           generated: one tool per root field; both: the two together
+  --structured-content    Generated tools list a typed output schema and answer with
+                          structuredContent (off by default; the meta tools list none)
   --transport <name>      stdio (default) or http
   --port <port>           The HTTP port (default ${CLI_DEFAULTS.port})
   --host <host>           The HTTP interface (default ${CLI_DEFAULTS.host})
@@ -94,6 +98,7 @@ export function parseCliArgs(
       schema: { type: 'string' },
       header: { type: 'string', multiple: true },
       'allow-mutations': { type: 'boolean' },
+      'structured-content': { type: 'boolean' },
       surface: { type: 'string' },
       transport: { type: 'string' },
       port: { type: 'string' },
@@ -121,6 +126,7 @@ export function parseCliArgs(
       headers,
       allowMutations: values['allow-mutations'] ?? false,
       surface: oneOf(Surface, values.surface ?? Surface.Meta, '--surface'),
+      structuredContent: values['structured-content'] ?? RESULT_DEFAULTS.structuredContent,
       transport: oneOf(Transport, values.transport ?? Transport.Stdio, '--transport'),
       host: values.host ?? CLI_DEFAULTS.host,
       port: portOf(values.port),

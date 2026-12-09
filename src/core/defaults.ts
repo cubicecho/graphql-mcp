@@ -34,10 +34,19 @@ export interface ResultSettings {
   maxChars: number;
   /** Characters kept free for the note that says what a truncated result left out. */
   omittedNoteRoom: number;
+  /**
+   * Whether a tool registers its result envelope as an output schema and answers with `structuredContent`. Off,
+   * because it changes what every client receives.
+   */
+  structuredContent: boolean;
 }
 
 /** The defaults for {@link ResultSettings}. */
-export const RESULT_DEFAULTS: Readonly<ResultSettings> = Object.freeze({ maxChars: 50_000, omittedNoteRoom: 300 });
+export const RESULT_DEFAULTS: Readonly<ResultSettings> = Object.freeze({
+  maxChars: 50_000,
+  omittedNoteRoom: 300,
+  structuredContent: false,
+});
 
 /** How the `search` meta tool ranks and writes its answers. */
 export interface SearchSettings {

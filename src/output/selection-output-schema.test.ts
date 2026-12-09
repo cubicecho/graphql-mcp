@@ -7,7 +7,7 @@ import { makeTodoSchema, named, TODO_FRAGMENTS, TODO_OPERATIONS } from '../core/
 import type { AnyZodType } from '../core/zod-compat.ts';
 import type { ScalarMapping } from '../input/zod-schema.ts';
 import { createLocalExecutor } from '../runtime/executor.ts';
-import { buildSelectionOutputSchema } from './selection-output-schema.ts';
+import { buildSelectionOutputSchema, unwrappedRootKey } from './selection-output-schema.ts';
 
 /** Books and films, behind both a union and an interface. */
 const MEDIA_SDL = /* GraphQL */ `
@@ -57,6 +57,16 @@ function outputOf(document: string, scalars?: ScalarMapping): AnyZodType {
   );
   assert.ok(operation);
   return buildSelectionOutputSchema(buildSchema(MEDIA_SDL), operation, parsed, scalars);
+}
+
+/** {@link unwrappedRootKey} for the first operation in `document`, over {@link MEDIA_SDL}. */
+function rootKeyOf(document: string): string | undefined {
+  const parsed = parse(document);
+  const operation = parsed.definitions.find(
+    (definition): definition is OperationDefinitionNode => definition.kind === 'OperationDefinition',
+  );
+  assert.ok(operation);
+  return unwrappedRootKey(buildSchema(MEDIA_SDL), operation, parsed);
 }
 
 /** Whether `schema` accepts `value`. */
@@ -345,4 +355,31 @@ describe('buildSelectionOutputSchema on real results', () => {
 
     assert.equal(parsed.success, true);
   });
+});
+
+describe('unwrappedRootKey', () => {
+  const ROWS = [
+    { label: 'the field name of one root field', document: '{ count }', expected: 'count' },
+    { label: 'the alias of one aliased root field', document: '{ total: count }', expected: 'total' },
+    { label: 'nothing for two root fields', document: '{ count book { title } }', expected: undefined },
+    {
+      label: 'nothing for one conditional root field',
+      document: 'query ($on: Boolean!) { count @include(if: $on) }',
+      expected: undefined,
+    },
+    {
+      label: 'the key of a root field only a literal @include keeps',
+      document: '{ count @include(if: true) }',
+      expected: 'count',
+    },
+    { label: 'nothing when the schema has no such root type', document: 'mutation { count }', expected: undefined },
+  ];
+
+  for (const row of ROWS) {
+    test(`gives ${row.label}`, () => {
+      const key = rootKeyOf(row.document);
+
+      assert.equal(key, row.expected);
+    });
+  }
 });

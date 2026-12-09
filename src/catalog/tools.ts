@@ -58,13 +58,17 @@ export interface ToolDescriptor {
   /** Zod raw shape for the field's arguments (the tool `inputSchema`). */
   inputSchema: ZodShape;
   /**
-   * Zod schema describing the field's return type, mirroring the selection set
-   * this tool sends. For an operation tool, the value of its one root field, or
-   * an object keyed by its root fields when it has several. A structural hint
-   * for introspection — the server does not validate results against it (see
-   * issue #15).
+   * Zod schema describing what the tool returns, mirroring the selection set it sends: the root field's value when
+   * {@link ToolDescriptor.dataKey} is set (a generated tool, or an operation tool with one unconditional root field),
+   * otherwise the whole of `data` (an operation with several root fields). Registered with the SDK, deep-nullable and
+   * inside the result envelope, only under the `structuredContent` server option.
    */
   outputSchema: AnyZodType;
+  /**
+   * The key under the result's `data` that {@link ToolDescriptor.outputSchema} describes: the root field, for a
+   * generated tool. Absent when the schema describes `data` itself, as an operation tool's does.
+   */
+  dataKey?: string;
   /** MCP behaviour hints, defaulted from the operation kind. */
   annotations: ToolAnnotations;
   /** The pre-built operation document this tool runs. */
@@ -666,6 +670,7 @@ function toDescriptor(field: AnyGraphQLField, options: DescriptorOptions): ToolD
     // `nullBranches` is an input concern, the ability to send an explicit null. An output schema describes what
     // comes back, which the caller does not choose, so it keeps its null branches.
     outputSchema: buildOutputSchema(field.type, selectionDepth, shape.scalars, schema),
+    dataKey: field.name,
     annotations: annotationsFor(kind, field.name, humanize(field.name), mutationHints),
     query,
     operationName,
