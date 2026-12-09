@@ -95,4 +95,26 @@ describe('loadSchema', () => {
       /^Error: graphql-mcp: introspecting http:\/\/localhost\/graphql failed: it did not answer/,
     );
   });
+
+  test('names the endpoint whose answer is not JSON', async () => {
+    const html = (async () => new Response('<html>Sign in</html>', { status: 200 })) as typeof fetch;
+
+    const loading = loadSchema('http://localhost/graphql', { fetch: html });
+
+    await assert.rejects(loading, /graphql-mcp: http:\/\/localhost\/graphql did not give JSON/);
+  });
+
+  test('names the file that is not JSON', async () => {
+    const path = join(dir, 'broken.json');
+    writeFileSync(path, '{ not json');
+
+    await assert.rejects(loadSchema(path), new RegExp(`graphql-mcp: ${path} did not give JSON`));
+  });
+
+  test('names the file that is not SDL', async () => {
+    const path = join(dir, 'broken.graphql');
+    writeFileSync(path, 'type {');
+
+    await assert.rejects(loadSchema(path), new RegExp(`graphql-mcp: ${path} is not a schema in SDL`));
+  });
 });
