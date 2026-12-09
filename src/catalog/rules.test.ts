@@ -52,3 +52,7 @@ describe('compileRules', () => {
     assert.equal(matches('todos', 'query'), false);
   });
 });
+
+test('refuses a prefix that is only an Object property, such as constructor', () => {
+  assert.throws(() => compileRules(['constructor.x']), /prefix must be 'Query' or 'Mutation'/);
+});

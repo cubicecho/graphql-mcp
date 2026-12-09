@@ -38,6 +38,12 @@ describe('buildMetaTools', () => {
     );
   });
 
+  test('builds nothing for a name that is only an Object property, such as toString', () => {
+    const tools = makeTools({ tools: ['toString' as never] });
+
+    assert.equal(tools.size, 0);
+  });
+
   test('tools selects a subset and prefix renames them', () => {
     const tools = makeTools({ tools: ['introspect', 'execute'], prefix: 'api__' });
     assert.deepEqual([...tools.keys()], ['api__introspect', 'api__execute']);

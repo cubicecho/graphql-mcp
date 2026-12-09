@@ -140,10 +140,9 @@ export function buildMetaTools(deps: MetaToolDeps, options: MetaToolsOptions = {
   const context: MetaToolContext = { prefix, deps, allows, shows, allowMutations, maxChars };
   const built: CustomTool[] = [];
   for (const name of wanted) {
-    // A name from untyped JavaScript may not be one of ours; it builds nothing.
-    const build = META_TOOL_BUILDERS[name] as MetaToolBuilder | undefined;
-    if (build) {
-      built.push(build(context));
+    // A name from untyped JavaScript may not be one of ours, such as `toString`; it builds nothing.
+    if (Object.hasOwn(META_TOOL_BUILDERS, name)) {
+      built.push(META_TOOL_BUILDERS[name](context));
     }
   }
   return built;
@@ -472,8 +471,7 @@ function executeTool(context: MetaToolContext): CustomTool {
         deps.executor,
         {
           query,
-          // Cast: the input schema has already checked this is a record.
-          variables: (args.variables as Record<string, unknown> | undefined) ?? {},
+          variables: isRecord(args.variables) ? args.variables : {},
           ...(operationName ? { operationName } : {}),
           signal: requestSignal(extra),
         },

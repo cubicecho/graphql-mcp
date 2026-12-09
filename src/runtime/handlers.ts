@@ -7,6 +7,7 @@
 import type { CallToolResult } from '@cubicecho/mcp-host';
 import { messageOf } from '../core/errors.ts';
 import type { GraphqlError } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 import type { AnyZodType } from '../core/zod-compat.ts';
 import { toCallToolResult } from '../output/result.ts';
 
@@ -54,6 +55,18 @@ interface ZodIssue {
 }
 
 /**
+ * Tells whether a value has the parts of a Zod issue an error is made from.
+ *
+ * @param value - One entry of a `ZodError`'s `issues`.
+ * @returns `true` when it has a string `message` and, if any, an array `path`.
+ */
+function isZodIssue(value: unknown): value is ZodIssue {
+  return (
+    isRecord(value) && typeof value.message === 'string' && (value.path === undefined || Array.isArray(value.path))
+  );
+}
+
+/**
  * A Zod failure as GraphQL-shaped errors: one per issue, so a call that got two
  * arguments wrong is told about both rather than only the first (which is all
  * the SDK's message carries).
@@ -62,9 +75,8 @@ interface ZodIssue {
  * @returns One `BAD_INPUT` error per issue, or a single one when the error carries no issues.
  */
 function inputErrors(error: unknown): GraphqlError[] {
-  // Cast: a `ZodError` has `issues`; anything else has none.
-  const issues = (error as { issues?: ReadonlyArray<ZodIssue> } | undefined)?.issues;
-  if (!issues?.length) {
+  const issues = isRecord(error) && Array.isArray(error.issues) ? error.issues.filter(isZodIssue) : [];
+  if (!issues.length) {
     return [
       {
         message: messageOf(error, 'The arguments were rejected.'),

@@ -33,7 +33,7 @@ import { z } from 'zod';
 import { TOOL_DEFAULTS } from '../core/defaults.ts';
 import { messageOf, packageError } from '../core/errors.ts';
 import type { OperationKind } from '../core/types.ts';
-import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
+import type { ZodShape } from '../core/zod-compat.ts';
 import {
   argsToZodShape,
   type InputFieldFilter,
@@ -367,8 +367,7 @@ function toInputSchema(
       return;
     }
     const name = args[index].name;
-    // Cast: every Zod schema has `optional()`; the cross-major alias does not declare it.
-    shape[name] = (shape[name] as AnyZodType & { optional(): AnyZodType }).optional();
+    shape[name] = shape[name].optional();
   });
   return shape;
 }

@@ -30,6 +30,7 @@ import { type BuildToolsOptions, buildTools, type ToolDescriptor } from '../cata
 import { META_DEFAULTS, RESULT_DEFAULTS, SERVER_DEFAULTS } from '../core/defaults.ts';
 import { packageError } from '../core/errors.ts';
 import type { GraphqlExecutor, ToolAnnotations } from '../core/types.ts';
+import { isRecord } from '../core/values.ts';
 import { VERSION } from '../core/version.ts';
 import type { AnyZodType, ZodShape } from '../core/zod-compat.ts';
 import { gatedInput } from '../input/gated-input.ts';
@@ -450,8 +451,9 @@ function runServerDecorator(server: McpServer, hook: ServerDecorator | undefined
       { cause },
     );
   }
-  // Cast: the hook is typed `void`; this reads what an async one actually returned.
-  if (result && typeof (result as { then?: unknown }).then === 'function') {
+  // The hook is typed `void`; this reads what an async one actually returned.
+  const returnedPromise = isRecord(result) && typeof result.then === 'function';
+  if (returnedPromise) {
     throw packageError(
       'decorateServer must be synchronous. The server is returned as soon as the hook does, so anything ' +
         'registered after an await would be missing from what the client was told the server offers. Do the async ' +

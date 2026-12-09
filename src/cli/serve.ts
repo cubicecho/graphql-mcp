@@ -9,6 +9,7 @@ import type { GraphQLSchema } from 'graphql';
 import { MS_PER_SECOND, PACKAGE_NAME } from '../core/consts.ts';
 import { CLI_DEFAULTS } from '../core/defaults.ts';
 import { ERROR_PREFIX, messageOf } from '../core/errors.ts';
+import { isRecord } from '../core/values.ts';
 import { createHttpExecutor } from '../runtime/executor.ts';
 import { loadSchema } from '../runtime/load-schema.ts';
 import { createMcpServerFactory } from '../runtime/server.ts';
@@ -185,6 +186,6 @@ export async function serveHttp(options: HttpHandlerOptions, host: string, port:
  * @returns A header record holding it, or an empty one.
  */
 function forwardedAuth(context: unknown): Record<string, string> {
-  const authorization = (context as ForwardedAuth | undefined)?.authorization;
-  return authorization ? { authorization } : {};
+  const authorization = isRecord(context) ? context.authorization : undefined;
+  return typeof authorization === 'string' && authorization ? { authorization } : {};
 }
