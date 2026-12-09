@@ -11,10 +11,10 @@ remove its entry.
   of the selection, and descriptions drop the default.
 - **Cause:** graphql 17 stores an argument's default as `arg.default = { literal }` or `{ value }`, leaves the
   deprecated `defaultValue` unset, and an introspected schema has no `astNode`.
-- **Avoid it by:** reading a default through one function that tries `astNode`, then `default`, then
-  `defaultValue`, and testing on a client schema so the graphql 17 CI leg covers it.
-- **Where:** `defaultJsonOf` (`input/zod-schema.ts`) still misses it; `defaultOf` (`catalog/tools.ts`) and
-  `isRequired` (`catalog/search-example.ts`) handle it. Tracked as: #58.
+- **Avoid it by:** reading a default only through `declaredDefault` or `isRequiredArgument`
+  (`core/declared-default.ts`), never `defaultValue` or `default` directly. `declared-default.test.ts` runs on a
+  client schema, so the graphql 17 CI leg covers it.
+- **Where:** fixed in #58; `defaultJsonOf`, `defaultOf`, the selection and search examples all read through it.
 
 ## graphql 16 and 17 print differently
 

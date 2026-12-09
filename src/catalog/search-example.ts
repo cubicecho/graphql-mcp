@@ -21,8 +21,8 @@ import {
   parse,
   validate,
 } from 'graphql';
+import { isRequiredArgument } from '../core/declared-default.ts';
 import type { AnyGraphQLField } from '../core/types.ts';
-import { defaultJsonOf } from '../input/zod-schema.ts';
 import type { SearchGroup } from './search-groups.ts';
 
 /** A document that answers one search group, and the variables that make it answer the words. */
@@ -69,7 +69,7 @@ export function exampleFor(schema: GraphQLSchema, group: SearchGroup): SearchExa
     }
     const isLast = i === group.path.length - 1;
     const passed = field.args.filter(
-      (arg) => isRequired(arg) || (isLast && matchedArguments(group).includes(arg.name)),
+      (arg) => isRequiredArgument(arg) || (isLast && matchedArguments(group).includes(arg.name)),
     );
     const args = passed.map((arg) => {
       const name = uniqueName(arg.name, names);
@@ -152,7 +152,7 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
   const fields = type.getFields();
   for (const id of evidence) {
     const [owner, member] = id.split('.');
-    if (owner === type.name && fields[member] && !fields[member].args.some(isRequired)) {
+    if (owner === type.name && fields[member] && !fields[member].args.some(isRequiredArgument)) {
       const sub = getNamedType(fields[member].type);
       const leaves = isLeafType(sub) ? [] : selectableNames(sub);
       if (isLeafType(sub) || leaves.length) {
@@ -162,7 +162,7 @@ function matchedSelections(type: GraphQLObjectType | GraphQLInterfaceType, evide
     }
     // A matched field one level down, such as `MediaTitle.romaji` under `Media.title`.
     const via = Object.values(fields).find(
-      (field) => getNamedType(field.type).name === owner && !field.args.some(isRequired),
+      (field) => getNamedType(field.type).name === owner && !field.args.some(isRequiredArgument),
     );
     const child = via && getNamedType(via.type);
     if (via && (isObjectType(child) || isInterfaceType(child)) && child.getFields()[member]) {
@@ -200,7 +200,7 @@ function selectableNames(type: GraphQLNamedType): string[] {
  */
 function leafNames(type: GraphQLObjectType | GraphQLInterfaceType): string[] {
   const leaves = Object.values(type.getFields())
-    .filter((field) => isLeafType(getNamedType(field.type)) && !field.args.some(isRequired))
+    .filter((field) => isLeafType(getNamedType(field.type)) && !field.args.some(isRequiredArgument))
     .map((field) => field.name);
   return [
     ...leaves.filter((name) => IDENTIFYING_RE.test(name)),
@@ -253,18 +253,6 @@ function matchedValue(schema: GraphQLSchema, group: SearchGroup, arg: GraphQLArg
   }
   const unwrapped = isNonNullType(arg.type) ? arg.type.ofType : arg.type;
   return isListType(unwrapped) ? [value] : value;
-}
-
-/**
- * Tells whether an argument must be given: non-null and without a default.
- *
- * @param arg - The argument.
- * @returns True when a document that leaves it out is invalid.
- */
-function isRequired(arg: GraphQLArgument): boolean {
-  // graphql 17 keeps a default from introspection in `default`, not `defaultValue`.
-  const graphql17Default = (arg as { default?: unknown }).default;
-  return isNonNullType(arg.type) && defaultJsonOf(arg) === undefined && graphql17Default === undefined;
 }
 
 /**
