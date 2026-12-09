@@ -83,7 +83,7 @@ export function createHttpExecutor(endpoint: string, options: HttpExecutorOption
     } catch {
       return failure(`GraphQL endpoint responded ${response.status} with a body that is not JSON.`);
     }
-    if (isGraphqlResult(body) === false) {
+    if (!isGraphqlResult(body)) {
       return failure(
         `GraphQL endpoint responded ${response.status} with a body that has neither \`data\` ` +
           'nor `errors`, so it is not a GraphQL response. Check the endpoint URL and its auth.',

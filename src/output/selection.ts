@@ -246,7 +246,7 @@ export function selectionGaps(
   const note = (owner: GraphQLObjectType | GraphQLInterfaceType, skip: (name: string) => boolean): void => {
     for (const field of Object.values(owner.getFields())) {
       const required = requiredArguments(field);
-      if (required.length > 0 && skip(field.name) === false) {
+      if (required.length > 0 && !skip(field.name)) {
         const args = required.map((arg) => `${arg.name}: ${arg.type.toString()}`).join(', ');
         needArguments.add(`${owner.name}.${field.name}(${args})`);
       }
@@ -254,7 +254,7 @@ export function selectionGaps(
   };
   const descend = (fields: readonly ReturnedField[]): void => {
     for (const field of fields) {
-      if (field.isLeaf === false) {
+      if (!field.isLeaf) {
         visit(field.named, field.depth, field.path);
       }
     }
@@ -264,7 +264,7 @@ export function selectionGaps(
       note(owner, () => false);
       descend(returnedFields(owner, depth, path));
     }
-    if (isInterfaceType(named) === false) {
+    if (!isInterfaceType(named)) {
       return;
     }
     const all = schema?.getPossibleTypes(named) ?? [];

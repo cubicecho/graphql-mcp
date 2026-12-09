@@ -61,7 +61,7 @@ export function stripRootTypes(schema: GraphQLSchema): GraphQLSchema {
   const types = Object.values(schema.getTypeMap()).filter((type) => {
     const isBuiltIn = isIntrospectionType(type) || isSpecifiedScalarType(type);
     const isDropped = rootNames.has(type.name) || isBuiltIn;
-    return isDropped === false;
+    return !isDropped;
   });
   return new GraphQLSchema({ types, directives: schema.getDirectives() });
 }

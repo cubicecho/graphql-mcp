@@ -186,7 +186,7 @@ function portOf(value: string | undefined): number {
     return DEFAULT_PORT;
   }
   const port = Number(value);
-  if (/^\d+$/.test(value) === false || port > 65_535) {
+  if (!/^\d+$/.test(value) || port > 65_535) {
     throw packageError(`--port must be a number from 0 to 65535; got "${value}".`);
   }
   return port;

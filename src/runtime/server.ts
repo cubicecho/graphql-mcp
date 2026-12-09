@@ -330,7 +330,7 @@ function populate(
     byName.set(tool.name, tool);
   }
   for (const descriptor of descriptors) {
-    if (byName.has(descriptor.name) || offers(descriptor.name) === false) {
+    if (byName.has(descriptor.name) || !offers(descriptor.name)) {
       continue;
     }
     registerGeneratedTool(server, {
@@ -358,7 +358,7 @@ function populate(
 function offeredBy(selection: ToolSelection | undefined): (name: string) => boolean {
   const include = selection?.include === undefined ? undefined : new Set(selection.include);
   const exclude = new Set(selection?.exclude ?? []);
-  return (name) => (include === undefined || include.has(name)) && exclude.has(name) === false;
+  return (name) => (include === undefined || include.has(name)) && !exclude.has(name);
 }
 
 /**
@@ -579,7 +579,7 @@ async function toVariables(
       return { failure: failureOf(message, BAD_INPUT, maxChars) };
     }
     const declared = new Set(descriptor.argNames);
-    const undeclared = Object.keys(source).filter((key) => declared.has(key) === false);
+    const undeclared = Object.keys(source).filter((key) => !declared.has(key));
     if (undeclared.length) {
       // graphql-js silently drops an undeclared variable, so the call would succeed with the mapped intent discarded.
       // The message blames the server so that an agent stops instead of retrying its own input.

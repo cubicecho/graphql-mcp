@@ -42,7 +42,7 @@ export function exampleForType(type: GraphQLInputType, depth: number = TOOL_DEFA
   if (depth < 1) {
     return undefined;
   }
-  if (isInputObjectType(getNamedType(type)) === false) {
+  if (!isInputObjectType(getNamedType(type))) {
     return undefined;
   }
   const value = renderType(type, depth, new Set(), true);
@@ -123,7 +123,7 @@ function renderNamed(
   path: ReadonlySet<string>,
   top = false,
 ): unknown | typeof ABANDON {
-  if (isInputObjectType(type) === false) {
+  if (!isInputObjectType(type)) {
     return leafValue(type);
   }
   // A type that contains itself has no finite literal. A non-null field abandons the example on this, and the
@@ -137,7 +137,7 @@ function renderNamed(
   let required = 0;
 
   for (const field of fields) {
-    if (isNonNullType(field.type) === false) {
+    if (!isNonNullType(field.type)) {
       continue;
     }
     required += 1;
@@ -158,7 +158,7 @@ function renderNamed(
     // Drop a fallback that rendered empty, so the example is suppressed instead of shipped half-built. A scalar is
     // dropped only at the top level, where it names one arbitrary key, and deeper down it is the nesting being shown.
     const worthShowing = !top || isStructural(value);
-    if (value !== ABANDON && worthShowing && isEmptyShape(value) === false) {
+    if (value !== ABANDON && worthShowing && !isEmptyShape(value)) {
       shape[first.name] = value;
     }
   }
