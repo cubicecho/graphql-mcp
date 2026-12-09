@@ -137,6 +137,14 @@ describe('toCallToolResult error condensing', () => {
     assert.deepEqual(error, { message: 'kaboom', path: ['boom'] });
   });
 
+  test('drops extensions that are not an object, which the spec does not allow', () => {
+    const result = toCallToolResult({ data: null, errors: [{ message: 'kaboom', extensions: 'UNAUTHENTICATED' }] });
+
+    const error = payloadOf(result).errors[0];
+
+    assert.deepEqual(error, { message: 'kaboom' });
+  });
+
   test('drops an empty path array too', () => {
     const error = payloadOf(toCallToolResult({ data: null, errors: [{ message: 'kaboom', path: [] }] })).errors[0];
 
