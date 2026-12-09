@@ -96,6 +96,7 @@ export function serverOptions(config: CliConfig, schema: GraphQLSchema): HttpHan
     includeQueries: generated,
     includeMutations: generated && config.allowMutations,
     metaTools: config.surface === Surface.Generated ? false : { allowMutations: config.allowMutations },
+    structuredContent: config.structuredContent,
   };
 }
 

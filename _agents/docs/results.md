@@ -106,5 +106,7 @@ export const server = createMcpServer({ schema, structuredContent: true });
 - A result with `isError` has no `structuredContent`, as the SDK does not check it.
 - Generated and operation tools take part. A [custom tool](custom-tools.md#structured-content) takes part only when it declares an `outputSchema`. The [meta tools](meta-tools.md) list none.
 - `registerGraphqlTools` takes the same option.
+- A `scalars` mapping written with `.transform()` is listed as the wire value it reads, the transform's input side, since `structuredContent` holds the parsed JSON and a transform has no JSON Schema.
+- The CLI turns it on with [`--structured-content`](cli.md).
 
 `descriptor.outputSchema` describes the tool's value: the root field under `descriptor.dataKey` for a generated tool or a one-root [operation](operations.md), and all of `data` when there is no `dataKey` (an operation with several root fields). `deepNullable` and `resultEnvelopeSchema` build what is registered, for a tool you register yourself.

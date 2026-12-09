@@ -33,6 +33,7 @@ describe('parseCliArgs', () => {
       headers: {},
       allowMutations: false,
       surface: 'meta',
+      structuredContent: false,
       transport: 'stdio',
       host: CLI_DEFAULTS.host,
       port: CLI_DEFAULTS.port,
@@ -46,6 +47,7 @@ describe('parseCliArgs', () => {
       '--schema',
       'schema.graphql',
       '--allow-mutations',
+      '--structured-content',
       '--surface',
       'both',
       '--transport',
@@ -59,6 +61,7 @@ describe('parseCliArgs', () => {
     assert.equal(config.schema, 'schema.graphql');
     assert.equal(config.allowMutations, true);
     assert.equal(config.surface, 'both');
+    assert.equal(config.structuredContent, true);
     assert.equal(config.transport, 'http');
     assert.equal(config.port, 0);
     assert.equal(config.host, '0.0.0.0');
