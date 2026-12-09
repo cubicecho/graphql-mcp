@@ -10,27 +10,8 @@ coverage 99.35% lines / 96.41% branches, build clean.
 
 ## Model
 
-**Purpose.** Turn a GraphQL schema into an MCP server: each root field (or hand-written
-operation) becomes a tool whose input is validated, whose call runs through an executor, and
-whose result is shaped into one text envelope.
-
-**Flow.** schema → (extend) → per-field pipeline → tool descriptor → folded with operation,
-meta and custom tools → registered on an `McpServer` → served over stdio, Node HTTP or fetch,
-optionally with sessions and replay.
-
-Concepts that have two owners today, and the single owner proposed:
-
-- **M1 — Session lifecycle.** `http.ts` and `fetch.ts` each resolve session options, look a
-  session up, answer 404 with the owner, and mint a session with the same callbacks. To be: one
-  owner of the lifecycle; each adapter only translates its request and response types.
-- **M2 — Returnable-field walk.** `selection.ts` and `output-schema.ts` each decide which fields
-  are returned (skip fields with required arguments, stop at depth, stop on a cycle). The output
-  schema is only true while both agree. To be: one walk, two renderers.
-- **M3 — Argument listing.** `tools.ts` and `operations.ts` each build the same "Arguments"
-  block of a tool description. To be: one builder.
-
-**Explain test.** After M1–M3: "a field is projected once into a descriptor; one walk decides
-what it returns; one session lifecycle serves both transports."
+The domain model is in [domain-model.md](domain-model.md). M1–M3 below are done: one session lifecycle (since
+moved to `@cubicecho/mcp-host`), one returnable-field walk, one argument listing.
 
 ## Summary
 
@@ -80,15 +61,7 @@ Status is `open`, `approved`, `declined` or `done`.
 
 ## Conventions
 
-- Failures throw with a teaching message prefixed `graphql-mcp: `; tool-call failures return an
-  error envelope through `toCallToolResult` instead of throwing.
-- Tests are co-located as `src/**/*.test.ts` on `node --test` (AGENTS.md; overrides P21's
-  separate test folders).
-- Shared test fixtures live in `src/core/fixtures.test.ts`.
-- `index.ts` is the only re-exporter; anything exported there is public API.
-- Generated files: `CHANGELOG.md` (semantic-release), `dist/` (`npm run build`, ignored).
-- Every change runs the AGENTS.md gate, including the `zod@^3.25` + `graphql@^17` leg.
-- Commit types: `refactor:`/`test:`/`docs:`/`chore:` do not publish; `fix:` and `feat:` do.
+Moved to [conventions.md](conventions.md).
 
 ## Refactoring
 
